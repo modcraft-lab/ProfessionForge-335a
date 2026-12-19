@@ -1,0 +1,122 @@
+local _, PF = ...
+local UI, L, Core = PF.UI, PF.L, PF.Core
+local C, G = UI.colors, UI.grid
+local Queue, Shopping = PF.Game.Queue, PF.Game.Shopping
+
+-- The list opens by itself in these places.
+local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
+
+local window
+local openedHere -- the place that opened the window, so it closes together with that place
+
+local function refresh()
+    local _, missing, take = Queue.Plan()
+    local place = Shopping.Place()
+    local offers, cost = Shopping.Offers(missing)
+    window.missing, window.take, window.offers = missing, take, offers
+    window.title:SetText(L["Shopping list"])
+    window.list:SetValues(UI.ShoppingItems(missing, take), true)
+    window.empty:SetText(#window.list.values == 0 and L["Everything for the queue is in the bags."] or "")
+
+    local hint, action, usable = L["Open a merchant, the bank or the auction house, and the list will help there."], nil, false
+    if place == "merchant" then
+        hint = next(offers) and L["The merchant sells what is priced in the list."] or L["This merchant sells nothing from the list."]
+        action = next(offers) and L["Buy: %s"]:format(GetCoinTextureString(cost)) or L["Buy"]
+        usable = next(offers) ~= nil and Shopping.CanPay(cost)
+        if next(offers) and not usable then hint = L["Not enough money"] end
+    elseif place == "bank" then
+        hint = next(take) and L["Exact amounts will move to your bags."] or L["The bank has nothing from the list."]
+        action, usable = L["Take from the bank"], next(take) ~= nil
+    elseif place == "auction" then
+        hint = L["Click an item to search for it at the auction."]
+    end
+    window.hint:SetText(hint)
+    window.go.label:SetText(action or L["Close"])
+    window.go:SetUsable(action == nil or usable and not Shopping.IsBusy())
+end
+
+local function create()
+    window = UI.Panel(UIParent, "ProfessionForgeShopping", true)
+    window:SetWidth(G.column + 2 * G.margin)
+    window:SetHeight(420)
+    window:SetFrameStrata("DIALOG")
+    UI.Movable(window, "shoppingPosition", { "RIGHT", "RIGHT", -60, 40 })
+    window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
+    window.title:SetPoint("TOP", 0, -14)
+    local close = UI.Button(window, 22, function() window:Hide() end)
+    close.label:SetText("X")
+    close:SetPoint("TOPRIGHT", -10, -10)
+
+    local panel = UI.Panel(window)
+    panel:SetPoint("TOPLEFT", G.margin, -40)
+    panel:SetPoint("BOTTOMRIGHT", -G.margin, 78)
+    window.list = UI.List(panel, function(row)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetWidth(20)
+        row.icon:SetHeight(20)
+        row.icon:SetPoint("LEFT", 4, 0)
+        row.count = UI.Text(row, nil, nil, "RIGHT")
+        row.count:SetPoint("RIGHT", -6, 0)
+        row.name = UI.Text(row)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+        row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
+        row.name:SetHeight(14)
+        row:SetScript("OnEnter", function(self) Core.ShowItemTooltip(self, self.value, UI.ItemName(self.value)) end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end, function(row, item)
+        local offer = window.offers[item]
+        UI.SetIcon(row.icon, PF.Data.items[item][1])
+        row.name:SetText(UI.ItemName(item))
+        row.count:SetText(UI.ShoppingAmounts(window.missing[item], window.take[item])
+            .. (offer and "  " .. GetCoinTextureString(offer.cost) or ""))
+    end, function(item)
+        Shopping.Search(GetItemInfo(item) or UI.ItemName(item))
+    end)
+    window.list:SetPoint("TOPLEFT", G.margin, -G.margin)
+    window.list:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
+    window.empty = UI.Lines(window.list, G.inner - 40, nil, C.muted, "CENTER")
+    window.empty:SetPoint("TOP", 0, -40)
+
+    window.hint = UI.Lines(window, G.inner, nil, C.muted, "CENTER")
+    window.hint:SetPoint("BOTTOM", 0, 42)
+    window.go = UI.Button(window, G.column, function()
+        local place = Shopping.Place()
+        if place == "merchant" then
+            Shopping.Buy(window.missing)
+        elseif place == "bank" then
+            Shopping.Take(window.take)
+        else
+            window:Hide()
+        end
+    end)
+    window.go:SetPoint("BOTTOM", 0, 12)
+end
+
+local function open(place)
+    if not window then create() end
+    openedHere = place
+    window:Show()
+    refresh()
+end
+
+function UI.ToggleShopping()
+    if window and window:IsShown() then window:Hide() else open() end
+end
+
+local function update()
+    if window and window:IsShown() then refresh() end
+end
+for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
+
+Core.On("PLACE_CHANGED", function(place)
+    local _, missing, take = Queue.Plan()
+    local useful = place == "bank" and next(take) or place and place ~= "bank" and next(missing)
+    if useful and Core.Option(OPENS[place]) and not (window and window:IsShown()) then
+        open(place)
+    elseif not place and openedHere then
+        openedHere = nil
+        window:Hide()
+    else
+        update()
+    end
+end)

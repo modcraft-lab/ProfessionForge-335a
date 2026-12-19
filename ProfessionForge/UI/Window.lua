@@ -1,22 +1,52 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
-local C = UI.colors
+local C, G = UI.colors, UI.grid
+local TradeSkill = PF.Game.TradeSkill
 
-local WIDTH, HEIGHT, QUEUE = 1070, 620, 250
+local EDGE, HEADER, HEIGHT, ICON = 12, 56, 620, 26
+local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns
 local window
+
+local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
 local function refreshHeader()
     local profession = Core.char.profession
-    local state = PF.Game.TradeSkill.State(profession)
-    window.title:SetText((Locales.Name("professions", profession)))
-    window.rank:SetText(state and L["Skill: %d / %d"]:format(state.rank, state.max) or "")
+    local state = not isFavourites() and TradeSkill.State(profession)
+    local settings = window.settings:IsShown()
+    window.title:SetText(isFavourites() and L["Favourites"] or (Locales.Name("professions", profession)))
+    window.skill:SetMinMaxValues(0, state and state.max or 1)
+    window.skill:SetValue(state and state.rank or 0)
+    window.skill.text:SetText(state and L["Skill: %d / %d"]:format(state.rank, state.max)
+        or isFavourites() and L["All professions"] or L["Skill unknown"])
     window.standard.label:SetText(L["Standard window"])
-    UI.Toggle(window.standard, PF.Game.TradeSkill.Current() ~= nil)
-    local learned = PF.Game.TradeSkill.Learned()
+    window.standard:SetUsable(TradeSkill.Current() ~= nil)
+    window.options.label:SetText(L["Settings"])
+    window.options:SetActive(settings)
+    UI.Toggle(window.recipes, not settings)
+    UI.Toggle(window.queue, not settings)
+
+    local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
-        button.hint = Locales.Name("professions", line)
-        button:SetActive(line == profession)
-        button:SetAlpha((learned[line] or line == profession) and 1 or 0.4)
+        local favourites = line == UI.FAVOURITES
+        button.hint = favourites and L["Favourites"] or Locales.Name("professions", line)
+        button:SetActive(line == profession and not settings)
+        button:SetAlpha((favourites or learned[line] or line == profession) and 1 or 0.4)
+    end
+end
+
+local function applyLook()
+    window:SetScale(math.min(Core.account.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- never wider than the screen
+    window:SetAlpha(Core.account.opacity)
+end
+
+local function refresh(languageChanged)
+    if not window or not window:IsShown() then return end
+    refreshHeader()
+    if window.settings:IsShown() then
+        window.settings:Refresh()
+    else
+        window.recipes:Refresh(languageChanged)
+        window.queue:Refresh()
     end
 end
 
@@ -24,63 +54,76 @@ local function create()
     window = UI.Panel(UIParent, "ProfessionForgeWindow", true)
     window:SetWidth(WIDTH)
     window:SetHeight(HEIGHT)
-    window:SetScale(math.min(Core.account.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- fits narrow screens too
     window:SetFrameStrata("HIGH")
-    window:SetToplevel(true)
-    window:EnableMouse(true)
-    window:SetMovable(true)
-    window:SetClampedToScreen(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relative, x, y = self:GetPoint()
-        Core.char.position = { point, relative, x, y }
-    end)
-    local p = Core.char.position or { "CENTER", "CENTER", 0, 0 }
-    window:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-    table.insert(UISpecialFrames, "ProfessionForgeWindow") -- closes on Escape
+    UI.Movable(window, "position", { "CENTER", "CENTER", 0, 0 })
 
-    window.professions = {}
+    -- Left: favourites and professions, exactly as wide as the first column.
     local lines = {}
     for line in pairs(PF.Data.professions) do table.insert(lines, line) end
     table.sort(lines)
+    table.insert(lines, 1, UI.FAVOURITES)
+    window.professions = {}
+    local step = (G.column - ICON) / (#lines - 1)
     for i, line in ipairs(lines) do
-        local b = UI.IconButton(window, 32, function()
+        local button = UI.IconButton(window, ICON, function()
+            window.settings:Hide()
             UI.OpenProfession(line)
-            PF.Game.TradeSkill.Open(line)
+            if line ~= UI.FAVOURITES then TradeSkill.Open(line) end
         end)
-        b:SetPoint("TOPLEFT", 14 + (i - 1) * 36, -14)
-        UI.SetIcon(b.icon, PF.Data.professions[line][2])
-        window.professions[line] = b
+        button:SetPoint("TOPLEFT", EDGE + (i - 1) * step, -17)
+        if line == UI.FAVOURITES then
+            button.icon:SetTexture(UI.STAR)
+            button.icon:SetVertexColor(unpack(C.star))
+        else
+            UI.SetIcon(button.icon, PF.Data.professions[line][2])
+        end
+        window.professions[line] = button
     end
-    window.title = UI.Text(window, "GameFontNormalLarge", C.title)
-    window.title:SetPoint("TOPLEFT", 14 + #lines * 36 + 12, -16)
-    window.rank = UI.Text(window)
-    window.rank:SetPoint("TOPLEFT", window.title, "BOTTOMLEFT", 0, -4)
-    local close = UI.Button(window, 24, function() window:Hide() end)
+
+    -- Middle: name and skill.
+    window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
+    window.title:SetPoint("TOP", 0, -13)
+    window.skill = UI.Bar(window, G.inner, 14)
+    window.skill:SetPoint("TOP", 0, -34)
+
+    -- Right: two equal buttons and the cross.
+    local close = UI.Button(window, 22, function() window:Hide() end)
     close.label:SetText("X")
-    close:SetPoint("TOPRIGHT", -12, -12)
-    window.standard = UI.Button(window, 130, function()
-        PF.Game.TradeSkill.ShowStandard()
+    close:SetPoint("TOPRIGHT", -EDGE, -19)
+    local wide = (G.column - 22 - 2 * G.space) / 2
+    window.standard = UI.Button(window, wide, function()
+        TradeSkill.ShowStandard()
         window:Hide()
     end)
-    window.standard:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    window.standard:SetPoint("RIGHT", close, "LEFT", -G.space, 0)
+    window.options = UI.Button(window, wide, function()
+        UI.Toggle(window.settings, not window.settings:IsShown())
+        refresh(true)
+    end)
+    window.options:SetPoint("RIGHT", window.standard, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
         -- Also runs when the whole interface is hidden; the window is still "shown" then.
-        if not self:IsShown() then PF.Game.TradeSkill.Close() end
+        if not self:IsShown() then TradeSkill.Close() end
     end)
 
     window.recipes = UI.RecipesView(window)
-    window.recipes:SetPoint("TOPLEFT", 12, -56)
-    window.recipes:SetPoint("BOTTOMRIGHT", -12 - QUEUE - 8, 12)
+    window.recipes:SetPoint("TOPLEFT", EDGE, -HEADER)
+    window.recipes:SetPoint("BOTTOMRIGHT", -EDGE - G.column - G.gap, EDGE)
     window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
-    window.queue:SetPoint("TOPRIGHT", -12, -56)
-    window.queue:SetPoint("BOTTOMRIGHT", -12, 12)
-    window.queue:SetWidth(QUEUE)
+    window.queue:SetPoint("TOPRIGHT", -EDGE, -HEADER)
+    window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
+    window.queue:SetWidth(G.column)
+    window.settings = UI.SettingsView(window, function()
+        applyLook()
+        refresh()
+    end)
+    window.settings:SetPoint("TOPLEFT", EDGE, -HEADER)
+    window.settings:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
+    window.settings:Hide()
+    applyLook()
 end
 
--- recipe: optional, the recipe to select.
+-- line: a skill line or UI.FAVOURITES. recipe: optional, the recipe to select.
 function UI.OpenProfession(line, recipe)
     if not window then create() end
     Core.char.profession = line
@@ -94,26 +137,22 @@ local function toggle()
     if window and window:IsShown() then
         window:Hide()
     else
-        UI.OpenProfession(Core.char.profession or next(PF.Game.TradeSkill.Learned()) or next(PF.Data.professions))
-    end
-end
-
-local function refresh(languageChanged)
-    if window and window:IsShown() then
-        refreshHeader()
-        window.recipes:Refresh(languageChanged)
-        window.queue:Refresh()
+        UI.OpenProfession(Core.char.profession or next(TradeSkill.Learned()) or next(PF.Data.professions))
     end
 end
 
 Core.On("READY", function() Locales.SetLanguage(Core.account.language) end)
 Core.On("TRADE_OPENED", function(line)
-    if not window or not window:IsShown() or line ~= Core.char.profession then UI.OpenProfession(line) else refresh() end
+    local shown = window and window:IsShown()
+    -- The favourites stay on screen when the profession was opened for the recipe chosen there.
+    local here = shown and (line == Core.char.profession
+        or isFavourites() and PF.Engine.Recipes.Profession(window.recipes:Selected()) == line)
+    if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-Core.On("TRADE_CHANGED", function() refresh() end)
-Core.On("BAGS_CHANGED", function() refresh() end)
-Core.On("QUEUE_CHANGED", function() if window and window:IsShown() then window.recipes:Refresh() end end)
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
+    Core.On(message, function() refresh() end)
+end
 
 local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
 SLASH_PROFESSIONFORGE1 = "/pf"

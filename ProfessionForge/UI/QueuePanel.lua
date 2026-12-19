@@ -1,35 +1,42 @@
 local _, PF = ...
 local UI, L, Locales = PF.UI, PF.L, PF.Locales
-local C = UI.colors
-local Recipes, Queue, TradeSkill, Bags = PF.Engine.Recipes, PF.Game.Queue, PF.Game.TradeSkill, PF.Game.Bags
+local C, G = UI.colors, UI.grid
+local Recipes, Queue, TradeSkill = PF.Engine.Recipes, PF.Game.Queue, PF.Game.TradeSkill
 
-local MISSING_LINES = 5
+local MISSING_LINES = 4
 
 _G.BINDING_HEADER_PROFESSIONFORGE = "ProfessionForge"
 
--- Words for PF.Game.Queue.Reason(); an error of the game comes with its own text.
-local function reasonText(reason)
-    if type(reason) == "table" then return reason.text end
-    if reason == "target" then return L["Choose an item to enchant"] end
-    return reason == "stopped" and L["Stopped"] or L["Interrupted"]
+-- Items to bring, the largest shortage first.
+function UI.ShoppingItems(missing, take)
+    local items = {}
+    for item in pairs(missing) do table.insert(items, item) end
+    for item in pairs(take) do if not missing[item] then table.insert(items, item) end end
+    local function amount(item) return (missing[item] or 0) * 1000 + (take[item] or 0) end
+    table.sort(items, function(a, b)
+        if amount(a) ~= amount(b) then return amount(a) > amount(b) end
+        return a < b
+    end)
+    return items
+end
+
+-- "4  in bank: 2": red is what is nowhere yet, blue waits in the bank.
+function UI.ShoppingAmounts(missing, take)
+    local parts = {}
+    if missing then table.insert(parts, UI.Paint(missing, C.short)) end
+    if take then table.insert(parts, UI.Paint(L["bank: %d"]:format(take), C.bank)) end
+    return table.concat(parts, "  ")
 end
 
 -- What is missing for the whole queue: a few lines, the rest as a number.
-local function missingText(missing)
-    local items, lines = {}, {}
-    for item in pairs(missing) do table.insert(items, item) end
-    table.sort(items, function(a, b)
-        if missing[a] ~= missing[b] then return missing[a] > missing[b] end
-        return a < b
-    end)
+local function missingText(missing, take)
+    local items, lines = UI.ShoppingItems(missing, take), {}
     for i, item in ipairs(items) do
         if i == MISSING_LINES and #items > MISSING_LINES then
             table.insert(lines, L["and %d more"]:format(#items - i + 1))
             break
         end
-        local bank = Bags.CountWithBank(item) - Bags.Count(item)
-        table.insert(lines, UI.ItemName(item) .. "  " .. UI.Paint(missing[item], C.short)
-            .. (bank > 0 and "  " .. UI.Paint(L["bank: %d"]:format(bank), C.bank) or ""))
+        table.insert(lines, UI.ItemName(item) .. "  " .. UI.ShoppingAmounts(missing[item], take[item]))
     end
     return table.concat(lines, "\n")
 end
@@ -38,19 +45,20 @@ end
 function UI.QueuePanel(parent, onOpen)
     local panel = UI.Panel(parent)
     local selected -- entry that the buttons under the list change
+    local nextRow
     local refresh
 
     local title = UI.Text(panel, "GameFontNormal", C.title)
-    title:SetPoint("TOPLEFT", 12, -12)
-    local clear = UI.Button(panel, 76, Queue.Clear)
-    clear:SetPoint("TOPRIGHT", -8, -8)
+    title:SetPoint("TOPLEFT", G.margin + 4, -G.margin - 4)
+    local clear = UI.Button(panel, G.third, Queue.Clear)
+    clear:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
     local list = UI.List(panel, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetWidth(18)
         row.icon:SetHeight(18)
         row.count = UI.Text(row, nil, nil, "RIGHT")
-        row.count:SetPoint("RIGHT", -4, 0)
+        row.count:SetPoint("RIGHT", -6, 0)
         row.name = UI.Text(row)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
@@ -72,54 +80,41 @@ function UI.QueuePanel(parent, onOpen)
         onOpen(value.recipe)
         refresh()
     end)
-    list:SetPoint("TOPLEFT", 6, -38)
-    list:SetPoint("BOTTOMRIGHT", -6, 218)
-
-    local empty = UI.Text(list, nil, C.muted, "CENTER")
-    empty:SetPoint("TOPLEFT", 14, -30)
-    empty:SetPoint("TOPRIGHT", -14, -30)
+    list:SetPoint("TOPLEFT", G.margin, -36)
+    list:SetPoint("BOTTOMRIGHT", -G.margin, 202)
+    local empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
+    empty:SetPoint("TOP", 0, -40)
 
     -- Changes of the selected entry.
-    local tools, previous = {}, nil
-    for _, tool in ipairs({
-        { "Up", 50, function() Queue.Move(selected, -1) end },
-        { "Down", 50, function() Queue.Move(selected, 1) end },
-        { "-", 24, function() Queue.Change(selected, -1) end },
-        { "+", 24, function() Queue.Change(selected, 1) end },
-        { "Remove", 70, function() Queue.Remove(selected) end },
-    }) do
-        local button = UI.Button(panel, tool[2], tool[3])
-        if previous then button:SetPoint("LEFT", previous, "RIGHT", 4, 0) else button:SetPoint("BOTTOMLEFT", 8, 188) end
-        button.key, previous = tool[1], button
-        table.insert(tools, button)
-    end
-
+    local tools = UI.ButtonRow(panel, 176, {
+        { "Up", function() Queue.Move(selected, -1) end },
+        { "Down", function() Queue.Move(selected, 1) end },
+        { "-", function() Queue.Change(selected, -1) end },
+        { "+", function() Queue.Change(selected, 1) end },
+        { "Remove", function() Queue.Remove(selected) end },
+    })
     local missingTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
-    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 12, 178)
-    local missingList = UI.Text(panel)
+    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 168)
+    local missingList = UI.Lines(panel, G.inner - 8)
     missingList:SetPoint("TOPLEFT", missingTitle, "BOTTOMLEFT", 0, -4)
-    missingList:SetPoint("RIGHT", -10, 0)
-    missingList:SetSpacing(2)
 
-    local status = UI.Text(panel, nil, C.muted)
-    status:SetPoint("BOTTOMLEFT", 12, 42)
-    status:SetPoint("BOTTOMRIGHT", -12, 42)
-    status:SetHeight(28)
-    status:SetJustifyV("BOTTOM")
-
+    local status = UI.Status(panel)
+    local secondary = UI.ButtonRow(panel, G.upper, {
+        { "Shopping list", function() UI.ToggleShopping() end },
+        { "Skip", function() Queue.Move(nextRow.entry, "last") end },
+    })
     -- Named, so a key can press it, see Bindings.xml.
-    local go = UI.Button(panel, 160, function()
+    local go = UI.Button(panel, G.inner, function()
         if Queue.IsCrafting() then Queue.Stop() else Queue.Next() end
     end, "ProfessionForgeNext")
-    go:SetPoint("BOTTOMLEFT", 8, 10)
-    local skip = UI.Button(panel, 70)
-    skip:SetPoint("LEFT", go, "RIGHT", 4, 0)
+    go:SetPoint("BOTTOMLEFT", G.margin, G.lower)
 
     function refresh()
         local entries = Queue.Entries()
-        local rows, missing = Queue.Plan()
-        local batch, crafting = Queue.Batch(), Queue.IsCrafting()
-        local nextRow = PF.Engine.Queue.Next(rows)
+        local rows, missing, take = Queue.Plan()
+        local crafting = Queue.IsCrafting()
+        local byHand = crafting and Queue.Batch().byHand
+        nextRow = PF.Engine.Queue.Next(rows)
         local found
         for _, entry in ipairs(entries) do found = found or entry == selected end
         if not found then selected = entries[1] end
@@ -127,42 +122,35 @@ function UI.QueuePanel(parent, onOpen)
         _G.BINDING_NAME_PROFESSIONFORGE_NEXT = L["Queue: next or stop"]
         title:SetText(#entries > 0 and L["Queue: %d"]:format(#entries) or L["Queue"])
         clear.label:SetText(L["Clear"])
-        UI.Toggle(clear, #entries > 0)
+        clear:SetUsable(#entries > 0)
         list:SetValues(rows, true)
         empty:SetText(#entries == 0 and L["The queue is empty. Choose a recipe and press \"To queue\"."] or "")
-        for _, button in ipairs(tools) do
-            button.label:SetText(button.key:match("%a") and L[button.key] or button.key)
-            UI.Toggle(button, #entries > 0)
+        for key, button in pairs(tools) do
+            button.label:SetText(key:match("%a") and L[key] or key)
+            button:SetUsable(#entries > 0)
         end
-        missingTitle:SetText(next(missing) and L["Missing for the queue:"] or "")
-        missingList:SetText(missingText(missing))
+        missingTitle:SetText((next(missing) or next(take)) and L["Missing in the bags:"] or "")
+        missingList:SetText(missingText(missing, take))
 
-        local text, color = "", C.muted
-        if crafting then
-            text = L["Crafting: %s, %d left"]:format((Locales.Name("recipes", batch.recipe)), batch.left)
-            local seconds = batch.finish and math.ceil(batch.finish - GetTime()) or 0
-            if seconds > 0 then text = text .. " (" .. SecondsToTime(seconds) .. ")" end
-        elseif Queue.Reason() then
-            text, color = reasonText(Queue.Reason()), C.short
-        elseif nextRow then
+        local text, color = UI.CraftStatus(false)
+        if not text and nextRow then
             text = L["Next: %s, %d"]:format((Locales.Name("recipes", nextRow.recipe)), nextRow.count)
-        elseif #entries > 0 then
+        elseif not text and #entries > 0 then
             text, color = L["Not enough reagents"], C.short
         end
-        status:SetText(text)
-        status:SetTextColor(unpack(color))
+        status:SetText(text or "")
+        status:SetTextColor(unpack(color or C.muted))
 
         local line = nextRow and Recipes.Profession(nextRow.recipe)
-        go.label:SetText(crafting and L["Stop"]
+        go.label:SetText(crafting and not byHand and L["Stop"]
             or line and line ~= TradeSkill.Current() and L["Open: %s"]:format((Locales.Name("professions", line)))
             or L["Craft next"])
-        go:SetUsable(crafting or nextRow ~= nil)
-        skip.label:SetText(L["Skip"])
-        skip.hint = L["Move this craft to the end of the queue"]
-        skip:SetScript("OnClick", function() Queue.Move(nextRow.entry, "last") end)
-        UI.Toggle(skip, not crafting and nextRow ~= nil and #entries > 1)
+        go:SetUsable(not byHand and (crafting or nextRow ~= nil))
+        secondary["Shopping list"].label:SetText(L["Shopping list"])
+        secondary.Skip.label:SetText(L["Skip"])
+        secondary.Skip.hint = L["Move this craft to the end of the queue"]
+        secondary.Skip:SetUsable(not crafting and nextRow ~= nil and #entries > 1)
     end
     panel.Refresh = refresh
-    PF.Core.On("QUEUE_CHANGED", function() if panel:IsVisible() then refresh() end end)
     return panel
 end

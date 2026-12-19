@@ -11,8 +11,8 @@ function UI.List(parent, create, fill, onClick)
     list.rows, list.values, list.offset = {}, {}, 0
 
     local bar = CreateFrame("Slider", nil, list)
-    bar:SetPoint("TOPRIGHT", -2, -2)
-    bar:SetPoint("BOTTOMRIGHT", -2, 2)
+    bar:SetPoint("TOPRIGHT", 0, -2)
+    bar:SetPoint("BOTTOMRIGHT", 0, 2)
     bar:SetWidth(8)
     bar:SetOrientation("VERTICAL")
     bar:SetMinMaxValues(0, 0)
@@ -28,8 +28,7 @@ function UI.List(parent, create, fill, onClick)
     local function newRow(i)
         local row = CreateFrame("Button", nil, list)
         row:SetHeight(ROW)
-        row:SetPoint("TOPLEFT", 2, -(i - 1) * ROW)
-        row:SetPoint("TOPRIGHT", -14, -(i - 1) * ROW)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW)
         row.mark = row:CreateTexture(nil, "BACKGROUND")
         row.mark:SetTexture(FLAT)
         row.mark:SetAllPoints()
@@ -46,6 +45,7 @@ function UI.List(parent, create, fill, onClick)
             self.rows[i] = row
             row.value = self.values[i + self.offset]
             UI.Toggle(row, row.value ~= nil)
+            row:SetPoint("TOPRIGHT", bar:IsShown() and -12 or 0, -(i - 1) * ROW) -- full width without the scroll bar
             if row.value ~= nil then
                 row.mark:SetVertexColor(1, 0.75, 0.25, row.value == self.selected and 0.18 or ((i + self.offset) % 2) * 0.03)
                 fill(row, row.value)

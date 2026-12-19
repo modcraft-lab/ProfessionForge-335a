@@ -13,7 +13,11 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - The window opens instead of the standard one when a profession is opened. "Standard window" switches back; other players' professions and runeforging always use the standard window.
 - How many times a recipe can be made: from the bags, with the bank, and with missing reagents crafted first. Counted from the items themselves, so spells of other addons cannot change it.
 - "Create" with an amount and "Max"; the amount counts down while crafting.
-- "Can make" filter.
+- Filters that combine: can make, gives skill, favourites.
+- Favourites: a star on every recipe and one list for all professions.
+- Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.
+- Settings: what opens by itself, counting the bank, crafting of missing reagents, purchases without a click (off by default), window size, opacity, language.
+- The reason why "Create" did not work, next to the button. The game shows it behind the window.
 - Collapsible groups for all recipes: gear by material and slot, enchants by slot, other items by kind. A button switches to a plain list by skill level.
 - Required character level of the crafted item.
 - Crafting queue for different recipes and professions. Missing reagents are crafted first, one click starts each batch. It shows what is missing, what is in the bank and why crafting stopped.
@@ -22,7 +26,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
 - Russian names for every item; the name the game server gives is used first.
 - `tools/build_data.mjs`: builds the recipe, item and name tables from the client and AzerothCore.
-- `tools/test/addon.test.mjs`: audits all recipes and tests the addon outside the game in both languages.
+- `tools/preview.mjs`: draws the windows outside the game to check alignment.
+- `tools/test/addon.lua`: audits all recipes and tests the addon outside the game in both languages.
 - `tools/check.mjs` now rejects widget methods that 3.3.5a does not have.
 - Project documentation, session journal and roadmap.
 - `tools/check.mjs`: checks Lua 5.1 syntax, 3.3.5a names, layer rules, the `.toc`, translations and the documentation.

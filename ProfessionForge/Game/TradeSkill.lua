@@ -5,6 +5,7 @@ local Core, Recipes = PF.Core, PF.Engine.Recipes
 
 local current        -- skill line open in the client now
 local openedAt = 0
+local askedFor       -- skill line our own button is opening
 
 local function RecipeAt(i)
     local link = GetTradeSkillRecipeLink(i)
@@ -72,17 +73,22 @@ end
 -- Works only from a click. Casting an open profession again would close it.
 function TradeSkill.Open(line)
     local name = line ~= current and LearnedSpell(line)
-    if name then CastSpellByName(name) end
+    if name then
+        askedFor = line
+        CastSpellByName(name)
+    end
 end
 
 -- Works only from a click. The list position changes, so it is looked up right before the call.
+-- Returns false when the game does not list the recipe.
 function TradeSkill.Craft(recipe, count)
     for i = 1, GetNumTradeSkills() do
         if RecipeAt(i) == recipe then
             DoTradeSkill(i, count)
-            return
+            return true
         end
     end
+    return false
 end
 
 function TradeSkill.ShowStandard() TradeSkillFrame_Show() end
@@ -93,14 +99,16 @@ function TradeSkill.Close()
 end
 
 -- The standard window opens from this event. We decide instead: ours for the character's own professions,
--- the standard one for everything else (another player's link, runeforging).
+-- the standard one for everything else (another player's link, runeforging) and when the player prefers it.
 UIParent:UnregisterEvent("TRADE_SKILL_SHOW")
 Core.OnEvent("TRADE_SKILL_SHOW", function()
     TradeSkillFrame_LoadUI() -- other addons expect the frame to exist by now
     openedAt = GetTime()
     if not IsTradeSkillLinked() then ShowAll() end
     current = Scan()
-    if current and not TradeSkillFrame:IsShown() then
+    local ours = Core.Option("replaceWindow") or askedFor == current
+    askedFor = nil
+    if current and ours and not TradeSkillFrame:IsShown() then
         Core.Emit("TRADE_OPENED", current)
     else
         TradeSkillFrame_Show()

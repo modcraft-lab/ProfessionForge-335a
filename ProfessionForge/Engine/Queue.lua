@@ -35,14 +35,16 @@ function Queue.Move(queue, entry, step)
     table.insert(queue, to, table.remove(queue, i))
 end
 
--- Returns rows in crafting order and what is missing for the whole queue.
+-- have(item): amount in the bags, where crafting takes it from. haveAll(item): with the bank.
+-- Returns rows in crafting order, what is missing for the whole queue, and what lies in the bank.
 --   row = { recipe, count, entry }          a reagent to craft first, for that entry
 --   row = { recipe, entry, count, wanted }  the entry itself; count of the wanted crafts are possible now
---   missing = { [item] = amount }
+--   missing = { [item] = amount } to buy or gather, take = { [item] = amount } to bring from the bank
 -- An entry without reagents keeps its place, does not hold the others, and nothing is crafted in vain for it.
-function Queue.Plan(queue, have, knows)
-    local rows, missing = {}, {}
-    local stock, whole = Craftable.Stock(have), Craftable.Stock(have)
+function Queue.Plan(queue, have, knows, haveAll)
+    local rows, missing, take = {}, {}, {}
+    haveAll = haveAll or have
+    local stock, whole = Craftable.Stock(have), Craftable.Stock(haveAll)
     for _, entry in ipairs(queue) do
         local id = entry.recipe
         local product, made = not Recipes.IsEnchant(id) and Recipes.Product(id), Recipes.Made(id)
@@ -61,7 +63,11 @@ function Queue.Plan(queue, have, knows)
             whole[product] = whole[product] + entry.left * made
         end
     end
-    return rows, missing
+    for item, rest in pairs(whole) do -- what is left over stays in the bank
+        local needed = haveAll(item) - have(item) - rest
+        if needed > 0 then take[item] = needed end
+    end
+    return rows, missing, take
 end
 
 -- The first row that can be crafted now. Everything it needs is already in the stock.

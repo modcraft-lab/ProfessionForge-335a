@@ -4,12 +4,14 @@ local Recipes, TradeSkill, Bags = PF.Engine.Recipes, PF.Game.TradeSkill, PF.Game
 PF.Game.Queue = {}
 local Queue = PF.Game.Queue
 
--- The batch the client is crafting for the queue now:
---   { recipe, name, left, wanted = it is the entry itself, entry, at = time of the last sign of life,
+-- The batch the client is crafting now, for the queue or by hand:
+--   { recipe, name, left, at = time of the last sign of life, byHand,
+--     entry = entry of the queue, wanted = it is the entry itself and not a reagent for it,
 --     started = the client accepted it, cast = number of the current cast, finish = expected end }
 -- nil while nothing runs. Other casts of the player, also by other addons, do not match it and change nothing.
 local batch
-local reason   -- why nothing is crafted: "target", "stopped", "interrupted" or { text = the game's own error }
+-- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent" or { text = the game's own error }.
+local reason, reasonByHand
 local lastError, lastErrorAt = nil, 0
 
 -- How long after a click or a finished craft the client may take to start the next one or to refuse.
@@ -17,19 +19,32 @@ local ANSWER = 3
 
 local function changed() Core.Emit("QUEUE_CHANGED") end
 
+local function explain(why)
+    reason, reasonByHand = why, batch and batch.byHand or false
+end
+
 local function stop(why)
-    batch, reason = nil, why
+    explain(why)
+    batch = nil
     changed()
 end
 
 -- The last error text of the game, if it belongs to this batch.
 local function gameError() return lastErrorAt >= batch.at and { text = lastError } or nil end
 
+local function nobody() return false end
+
 function Queue.Entries() return Core.char.queue end
-function Queue.Plan() return Plan.Plan(Core.char.queue, Bags.Count, TradeSkill.Knows) end
+
+-- Rows to craft from the bags, what is missing even with the bank, and what to take from the bank.
+function Queue.Plan()
+    return Plan.Plan(Core.char.queue, Bags.Count, Core.Option("craftReagents") and TradeSkill.Knows or nobody, Bags.CountWithBank)
+end
 function Queue.Batch() return batch end
-function Queue.Reason() return reason end
 function Queue.IsCrafting() return batch ~= nil and batch.started == true end
+
+-- byHand: for the "Create" button, otherwise for the queue.
+function Queue.Reason(byHand) return reasonByHand == byHand and reason or nil end
 
 function Queue.Add(recipe, count)
     local entry = Plan.Add(Core.char.queue, recipe, count)
@@ -55,32 +70,48 @@ function Queue.Clear()
     changed()
 end
 
+-- Watches that the batch does not die in silence: full bags, a closed window, moving, no answer at all.
+local function watch()
+    local mine, at = batch, batch.at
+    Core.After(ANSWER, function()
+        if batch ~= mine or batch.cast or batch.at ~= at then return end
+        if batch.started then
+            stop(gameError() or "stopped")
+        elseif not reason then
+            explain("silent") -- a late start still counts
+            changed()
+        end
+    end)
+end
+
+local function start(new)
+    batch = new
+    batch.name, batch.at = GetSpellInfo(batch.recipe), GetTime()
+    local enchant = Recipes.IsEnchant(batch.recipe) -- goes to one item the player picks
+    if enchant then batch.left = 1 end
+    explain(enchant and "target" or nil)
+    changed()
+    if TradeSkill.Craft(batch.recipe, batch.left) then watch() else stop("absent") end
+end
+
 -- Works only from a click: crafts the next batch, or opens the profession it needs.
 function Queue.Next()
     if Queue.IsCrafting() then return end
     local row = Plan.Next((Queue.Plan()))
     if not row then return end
-    batch, reason = nil, nil
     local line = Recipes.Profession(row.recipe)
     if TradeSkill.Current() ~= line then
+        batch, reason = nil, nil
         TradeSkill.Open(line)
         return
     end
-    local enchant = Recipes.IsEnchant(row.recipe) -- goes to one item the player picks
-    local count = enchant and 1 or row.count
-    batch = { recipe = row.recipe, name = GetSpellInfo(row.recipe), left = count, entry = row.entry, wanted = row.wanted ~= nil,
-        at = GetTime() }
-    reason = enchant and "target" or nil
-    changed()
-    TradeSkill.Craft(row.recipe, count)
+    start({ recipe = row.recipe, left = row.count, entry = row.entry, wanted = row.wanted ~= nil, byHand = false })
 end
 
 -- Works only from a click: a craft outside the queue, so it is not counted there.
 function Queue.CraftByHand(recipe, count)
     if Queue.IsCrafting() then return end
-    batch, reason = nil, nil
-    changed()
-    TradeSkill.Craft(recipe, count)
+    start({ recipe = recipe, left = count, byHand = true })
 end
 
 -- Lets the current craft finish and cancels the rest of the batch.
@@ -89,14 +120,6 @@ function Queue.Stop()
     StopTradeSkillRepeat()
     batch.left = 1
     changed()
-end
-
--- A batch that gave no sign of life for ANSWER seconds is over: full bags, a closed window, moving.
-local function watch()
-    local mine, at = batch, batch.at
-    Core.After(ANSWER, function()
-        if batch == mine and not batch.cast and batch.at == at then stop(gameError() or "stopped") end
-    end)
 end
 
 local function matches(unit, name, cast)
@@ -113,7 +136,7 @@ end)
 
 Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
     if not matches(unit, name, cast) then return end
-    batch.cast, batch.at, batch.left = nil, GetTime(), batch.left - 1
+    batch.started, batch.cast, batch.at, batch.left = true, nil, GetTime(), batch.left - 1
     if batch.wanted then
         batch.entry.left = batch.entry.left - 1
         if batch.entry.left <= 0 then Plan.Remove(Core.char.queue, batch.entry) end
@@ -136,7 +159,7 @@ Core.OnEvent("UI_ERROR_MESSAGE", function(text)
     lastError, lastErrorAt = text, GetTime()
     -- The client may refuse without any cast event, for example when an anvil is missing.
     if batch and not batch.started and GetTime() - batch.at < ANSWER then
-        reason = { text = text }
+        explain({ text = text })
         changed()
     end
 end)

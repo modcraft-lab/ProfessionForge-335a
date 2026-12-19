@@ -1,8 +1,9 @@
 local _, PF = ...
 local UI, L, Locales, Recipes = PF.UI, PF.L, PF.Locales, PF.Engine.Recipes
-local C = UI.colors
+local C, G = UI.colors, UI.grid
 
 local MAX_REAGENTS = 8
+local SIDE = 30 -- width of the - and + buttons
 
 -- The name from the game server wins, so the window says the same as the bags. The own table covers items not seen yet.
 function UI.ItemName(item)
@@ -19,12 +20,10 @@ end
 
 local function hideTooltip() GameTooltip:Hide() end
 
--- Amount, "Max", "To queue" and "Create" at the bottom of the recipe, with the reason when crafting is impossible.
+-- Two rows on the common grid: amount and "Max", then "To queue" and "Create". The status above says what
+-- is being crafted or why it cannot be.
 local function CraftBar(view)
-    local bar = CreateFrame("Frame", nil, view)
-    bar:SetPoint("BOTTOMLEFT", 14, 12)
-    bar:SetPoint("BOTTOMRIGHT", -14, 12)
-    bar:SetHeight(52)
+    local bar = {}
     local TradeSkill, Bags, Queue = PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Queue
     local recipe, limit, opens = nil, 0, false
 
@@ -32,23 +31,31 @@ local function CraftBar(view)
     local function set(n) amount:SetText(tostring(math.max(1, math.min(n, 999)))) end
     local function get() return tonumber(amount:GetText()) or 1 end
 
-    local less = UI.Button(bar, 24, function() set(get() - 1) end)
+    local less = UI.Button(view, SIDE, function() set(get() - 1) end)
     less.label:SetText("-")
-    less:SetPoint("TOPLEFT", 0, 0)
-    amount = UI.EditBox(bar, 48, function() end)
+    less:SetPoint("BOTTOMLEFT", G.margin, G.upper)
+    amount = UI.EditBox(view, G.half - 2 * (SIDE + G.space), function() end)
     amount:SetNumeric(true)
     amount:SetJustifyH("CENTER")
-    amount.panel:SetPoint("LEFT", less, "RIGHT", 4, 0)
-    local more = UI.Button(bar, 24, function() set(get() + 1) end)
+    amount.panel:SetPoint("LEFT", less, "RIGHT", G.space, 0)
+    local more = UI.Button(view, SIDE, function() set(get() + 1) end)
     more.label:SetText("+")
-    more:SetPoint("LEFT", amount.panel, "RIGHT", 4, 0)
+    more:SetPoint("LEFT", amount.panel, "RIGHT", G.space, 0)
     -- Without ready reagents it counts what the queue can make, reagents included.
-    local max = UI.Button(bar, 56, function() set(limit > 0 and limit or Bags.CraftableDeep(recipe, true)) end)
-    max:SetPoint("LEFT", more, "RIGHT", 4, 0)
+    local max = UI.Button(view, G.half, function() set(limit > 0 and limit or Bags.CraftableDeep(recipe, true)) end)
+    max:SetPoint("BOTTOMRIGHT", -G.margin, G.upper)
 
-    local create = UI.Button(bar, 150, function()
+    local toQueue = UI.Button(view, G.half, function()
         amount:ClearFocus()
-        if opens then
+        set(get())
+        Queue.Add(recipe, get())
+    end)
+    toQueue:SetPoint("BOTTOMLEFT", G.margin, G.lower)
+    local create = UI.Button(view, G.half, function()
+        amount:ClearFocus()
+        if Queue.IsCrafting() then
+            Queue.Stop()
+        elseif opens then
             TradeSkill.Open(Recipes.Profession(recipe))
         else
             local count = Recipes.IsEnchant(recipe) and 1 or math.min(get(), limit)
@@ -56,20 +63,15 @@ local function CraftBar(view)
             Queue.CraftByHand(recipe, count)
         end
     end)
-    create:SetPoint("BOTTOMRIGHT", 0, 0)
-    local toQueue = UI.Button(bar, 150, function()
-        amount:ClearFocus()
-        set(get())
-        Queue.Add(recipe, get())
-    end)
-    toQueue:SetPoint("BOTTOMLEFT", 0, 0)
-    local reason = UI.Text(bar, nil, C.short)
-    reason:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 6)
+    create:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
+    local status = UI.Status(view)
 
     function bar:SetRecipe(id)
         local line = Recipes.Profession(id)
         local fromBags, withBank = Bags.Craftable(id)
-        local learned = TradeSkill.Learned()[line]
+        local learned, knows = TradeSkill.Learned()[line], TradeSkill.Knows(id)
+        local crafting = Queue.IsCrafting()
+        local byHand = crafting and Queue.Batch().byHand
         opens = learned and TradeSkill.Current() ~= line or false
         limit = fromBags
         if id ~= recipe then amount:SetText("1") end
@@ -78,32 +80,38 @@ local function CraftBar(view)
         local why
         if not learned then
             why = L["Profession not learned"]
-        elseif not opens and not TradeSkill.Knows(id) then
+        elseif not opens and not knows then
             why = L["Not learned"]
+        elseif crafting and not byHand then
+            why = L["The queue is crafting"]
         elseif not opens and fromBags == 0 then
             why = withBank > 0 and L["Reagents are in the bank"] or L["Not enough reagents"]
-        elseif not opens and Queue.IsCrafting() then
-            why = L["The queue is crafting"]
         end
-        reason:SetText(why or "")
-        create.label:SetText(opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"])
-        create:SetUsable(not why)
+        local text, color = UI.CraftStatus(true)
+        status:SetText(text or why or "")
+        status:SetTextColor(unpack(color or C.short))
+        create.label:SetText(byHand and L["Stop"] or opens and L["Open profession"]
+            or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"])
+        create:SetUsable(byHand or not why)
         max.label:SetText(L["Max"])
         toQueue.label:SetText(L["To queue"])
-        for _, part in ipairs({ less, amount.panel, more, max, toQueue }) do UI.Toggle(part, TradeSkill.Knows(id)) end
+        for _, part in ipairs({ less, more, max, toQueue }) do part:SetUsable(knows) end
     end
 
-    PF.Core.On("REPEAT_CHANGED", function(left) if left > 0 and not Queue.Batch() then amount:SetText(tostring(left)) end end)
+    PF.Core.On("REPEAT_CHANGED", function(left)
+        local batch = Queue.Batch()
+        if left > 0 and batch and batch.byHand then amount:SetText(tostring(left)) end
+    end)
     return bar
 end
 
--- onOpen(recipe) is called when a reagent with its own recipe is clicked.
-function UI.RecipeDetails(parent, onOpen)
+-- onOpen(recipe) is called when a reagent with its own recipe is clicked, onStar(recipe) by the favourites star.
+function UI.RecipeDetails(parent, onOpen, onStar)
     local view = UI.Panel(parent)
     local recipe
 
     view.icon = UI.IconButton(view, 44)
-    view.icon:SetPoint("TOPLEFT", 14, -14)
+    view.icon:SetPoint("TOPLEFT", G.margin, -G.margin)
     view.icon:SetScript("OnEnter", function(self)
         local product = not Recipes.IsEnchant(recipe) and Recipes.Product(recipe)
         if product then
@@ -115,13 +123,15 @@ function UI.RecipeDetails(parent, onOpen)
     view.icon:SetScript("OnLeave", hideTooltip)
     view.name = UI.Text(view, "GameFontNormalLarge", C.title)
     view.name:SetPoint("TOPLEFT", view.icon, "TOPRIGHT", 10, -2)
-    view.name:SetPoint("TOPRIGHT", -14, -16)
+    view.name:SetPoint("TOPRIGHT", -G.margin - 30, -10)
+    view.star = UI.IconButton(view, 24, function() onStar(recipe) end)
+    view.star:SetPoint("TOPRIGHT", -G.margin, -G.margin)
+    view.star.icon:SetTexture(UI.STAR)
     view.status = UI.Text(view, nil, C.muted)
     view.status:SetPoint("TOPLEFT", view.name, "BOTTOMLEFT", 0, -6)
 
-    view.info = UI.Text(view)
-    view.info:SetPoint("TOPLEFT", 14, -72)
-    view.info:SetPoint("TOPRIGHT", -14, -72)
+    view.info = UI.Lines(view, G.inner - 8)
+    view.info:SetPoint("TOPLEFT", G.margin + 4, -64)
     view.info:SetSpacing(4)
 
     view.reagentsTitle = UI.Text(view, "GameFontNormal", C.title)
@@ -154,7 +164,7 @@ function UI.RecipeDetails(parent, onOpen)
         rows[i] = row
     end
     view.hint = UI.Text(view, nil, C.muted)
-    view.hint:SetPoint("BOTTOMLEFT", 14, 90)
+    view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, 96)
     local craft = CraftBar(view)
 
     -- known: true, false, or nil when the profession was never opened.
@@ -162,6 +172,10 @@ function UI.RecipeDetails(parent, onOpen)
         recipe = id
         UI.SetIcon(self.icon.icon, Recipes.Icon(id))
         self.name:SetText((Locales.Name("recipes", id)))
+        local favourite = PF.Core.char.favourites[id]
+        self.star.hint = favourite and L["Remove from favourites"] or L["Add to favourites"]
+        self.star:SetActive(favourite)
+        self.star.icon:SetVertexColor(unpack(favourite and C.star or C.muted))
         self.status:SetText(known == false and L["Not learned"] or "")
 
         local lines = { string.format("%s:  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", L["Skill levels"], Recipes.Thresholds(id)) }

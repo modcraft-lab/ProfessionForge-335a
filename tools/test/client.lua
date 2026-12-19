@@ -22,10 +22,19 @@ end
 function CreateFrame(kind, name, parent)
     local f = new(kind, parent)
     if name then _G[name] = f end
+    f.name = name
     return f
 end
-function Widget:CreateTexture() return new("Texture", self) end
-function Widget:CreateFontString() return new("FontString", self) end
+function Widget:CreateTexture(_, layer)
+    local region = new("Texture", self)
+    region.layer = layer
+    return region
+end
+function Widget:CreateFontString(_, layer, font)
+    local region = new("FontString", self)
+    region.layer, region.font = layer, font
+    return region
+end
 function Widget:SetHighlightTexture() self.highlight = new("Texture", self) end
 function Widget:GetHighlightTexture() return self.highlight end
 function Widget:SetThumbTexture() self.thumb = new("Texture", self) end
@@ -42,6 +51,7 @@ function Widget:Hide()
     if self.scripts.OnHide then self.scripts.OnHide(self) end
 end
 function Widget:IsShown() return self.shown end
+function Widget:GetName() return self.name end
 function Widget:IsVisible()
     local w = self
     while w do
@@ -51,8 +61,81 @@ function Widget:IsVisible()
     return true
 end
 function Widget:GetWidth() return self.width or 1365 end
+function Widget:GetMinMaxValues() return self.min or 0, self.max or 0 end
 function Widget:SetHeight(height) self.height = height end
-function Widget:GetHeight() return self.height or 436 end
+function Widget:SetWidth(width) self.width = width end
+function Widget:ClearAllPoints() self.points = {} end
+-- SetPoint(point, [relative frame, [relative point,]] [x, y])
+function Widget:SetPoint(point, relative, relativePoint, x, y)
+    if type(relative) == "number" then relative, relativePoint, x, y = nil, nil, relative, relativePoint end
+    if type(relativePoint) == "number" then relativePoint, x, y = nil, relativePoint, x end
+    self.points = self.points or {}
+    self.points[point] = { relative or self.parent or UIParent, relativePoint or point, x or 0, y or 0 }
+end
+function Widget:SetAllPoints()
+    self:SetPoint("TOPLEFT")
+    self:SetPoint("BOTTOMRIGHT")
+end
+
+-- Position of a widget on a screen of 1365 x 768: left, bottom, right, top. Text sizes are estimates.
+local function plain(text) return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function textSize(w)
+    local widest, lines = 0, 0
+    for line in (plain(w.text or "") .. "\n"):gmatch("(.-)\n") do
+        local width = utf8.len(line) * ((w.font or ""):find("Large") and 8.6 or 6.1)
+        widest = math.max(widest, width)
+        lines = lines + (w.width and math.max(1, math.ceil(width / w.width)) or 1)
+    end
+    return widest, lines * 13
+end
+local SIDES = { LEFT = 0, RIGHT = 1, TOP = 1, BOTTOM = 0 }
+local function along(point, low, high)
+    for name, at in pairs(SIDES) do if (name == low or name == high) and point:find(name, 1, true) then return at end end
+    return 0.5
+end
+-- One axis of a widget; memo keeps every widget to one calculation per question.
+local function span(w, low, high, memo)
+    local across = low == "LEFT"
+    if w == UIParent then return 0, across and 1365 or 768 end
+    if memo[w] then return memo[w][1], memo[w][2] end
+    local at = {}
+    for point, p in pairs(w.points or {}) do
+        local from, to = span(p[1], low, high, memo)
+        at[along(point, low, high)] = from + (to - from) * along(p[2], low, high) + (across and p[3] or p[4])
+    end
+    local from, to = at[0], at[1]
+    if not (from and to) then
+        local textWidth, textHeight = textSize(w)
+        local size = across and (w.width or textWidth) or not across and (w.height or textHeight)
+        if from then to = from + size elseif to then from = to - size else
+            from = (at[0.5] or 0) - size / 2
+            to = from + size
+        end
+    end
+    memo[w] = { from, to }
+    return from, to
+end
+function Client.Rect(w)
+    local left, right = span(w, "LEFT", "RIGHT", {})
+    local bottom, top = span(w, "BOTTOM", "TOP", {})
+    return left, bottom, right, top
+end
+function Widget:GetHeight()
+    if self.height or not self.points then return self.height or 436 end
+    local bottom, top = span(self, "BOTTOM", "TOP", {})
+    return top - bottom
+end
+
+-- What tools/preview.mjs needs to draw the widget.
+function Widget:SetTexture(file) self.texture = file end
+function Widget:SetVertexColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
+function Widget:SetTextColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
+function Widget:SetStatusBarColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
+function Widget:SetBackdropColor(r, g, b, a) self.back = { r, g, b, a or 1 } end
+function Widget:SetBackdropBorderColor(r, g, b) self.border = { r, g, b, 1 } end
+function Widget:SetJustifyH(side) self.justify = side end
+function Widget:SetJustifyV(side) self.justifyV = side end
+function Widget:SetAlpha(alpha) self.alpha = alpha end
 function Widget:SetText(text)
     self.text = text or ""
     if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
@@ -99,7 +182,10 @@ end
 
 function GetTime() return Client.now end
 function SecondsToTime(seconds) return math.floor(seconds / 3600) .. " h" end
-function GetItemInfo(item) return Client.cached[item] end
+function GetItemInfo(item)
+    local name = Client.cached[item]
+    if name then return name, "link", 1, 1, 1, "type", "subtype", 20 end
+end
 function GetItemCount(item, withBank) return (Client.bags[item] or 0) + (withBank and Client.bank[item] or 0) end
 function GetSpellInfo(spell) return type(spell) == "number" and "spell" .. spell or Client.learned[spell] end
 
@@ -133,4 +219,72 @@ function GetTradeSkillLine() return "name", Client.trade.rank, Client.trade.max 
 function GetTradeSkillRecipeLink(i)
     local id = Client.trade.recipes[i]
     return id ~= "header" and "|cffffd000|Henchant:" .. id .. "|h[name]|h|r" or nil
+end
+
+-- Client.goods = { { item, price, bundle, available, otherCurrency }, ... }
+Client.goods, Client.money = {}, 0
+function GetMerchantNumItems() return #Client.goods end
+function GetMerchantItemLink(i) return "|cffffffff|Hitem:" .. Client.goods[i][1] .. ":0|h[name]|h|r" end
+function GetMerchantItemInfo(i)
+    local g = Client.goods[i]
+    return "name", "texture", g[2], g[3], g[4] or -1, 1, g[5]
+end
+function GetMerchantItemMaxStack() return 20 end
+BuyMerchantItem = record("buy")
+function GetMoney() return Client.money end
+function GetCoinTextureString(copper) return copper .. "c" end
+
+-- Client.slots[bag][slot] = { item, count } or false for an empty slot.
+NUM_BAG_SLOTS, NUM_BANKBAGSLOTS, BANK_CONTAINER = 4, 7, -1
+Client.slots = {}
+function GetContainerNumSlots(bag) return Client.slots[bag] and #Client.slots[bag] or 0 end
+function GetContainerNumFreeSlots() return 1, 0 end
+function GetContainerItemID(bag, slot) return Client.slots[bag][slot] and Client.slots[bag][slot][1] or nil end
+function GetContainerItemInfo(bag, slot)
+    local s = Client.slots[bag][slot]
+    if s then return "texture", s[2] end
+end
+function CursorHasItem() return Client.cursor ~= nil end
+function SplitContainerItem(bag, slot, count)
+    local s = Client.slots[bag][slot]
+    assert(not Client.cursor and count < s[2], "split")
+    s[2], Client.cursor = s[2] - count, { s[1], count }
+end
+function PickupContainerItem(bag, slot)
+    local s = Client.slots[bag][slot]
+    if not Client.cursor then
+        Client.cursor, Client.slots[bag][slot] = s, false
+        return
+    end
+    assert(not s or s[1] == Client.cursor[1] and s[2] + Client.cursor[2] <= 20, "no room in the slot")
+    Client.slots[bag][slot] = { Client.cursor[1], (s and s[2] or 0) + Client.cursor[2] }
+    Client.cursor = nil
+end
+
+-- Visible widgets in drawing order, one per line, fields separated by tabs.
+local LAYERS = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4 }
+function Client.Draw()
+    local children, out = {}, {}
+    for _, w in ipairs(Client.frames) do
+        if w.parent then
+            children[w.parent] = children[w.parent] or {}
+            table.insert(children[w.parent], w)
+        end
+    end
+    local function rgba(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", c[1], c[2], c[3], c[4]) or "" end
+    local function draw(w, alpha)
+        if not w.shown then return end
+        alpha = alpha * (w.alpha or 1)
+        local l, b, r, t = Client.Rect(w)
+        if w.kind == "StatusBar" and w.max then r = l + (r - l) * (w.value or 0) / w.max end
+        table.insert(out, table.concat({ w.kind, l, b, r, t, string.format("%.2f", alpha), rgba(w.color), rgba(w.back), rgba(w.border),
+            w.texture or "", w.justify or "", w.justifyV or "", w.font or "", w.width and "wrap" or "", (tostring(w.text or ""):gsub("\n", "\\n")) }, "\t"))
+        local own = children[w] or {}
+        for layer = 1, 4 do
+            for _, c in ipairs(own) do if c.layer and LAYERS[c.layer] == layer then draw(c, alpha) end end
+        end
+        for _, c in ipairs(own) do if not c.layer and c.kind ~= "Texture" then draw(c, alpha) end end
+    end
+    for _, w in ipairs(children[UIParent] or {}) do if w.name then draw(w, 1) end end
+    return table.concat(out, "\n")
 end

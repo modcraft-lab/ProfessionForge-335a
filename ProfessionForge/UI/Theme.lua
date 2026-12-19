@@ -4,6 +4,7 @@ local UI = PF.UI
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local ICONS = "Interface\\Icons\\"
+UI.STAR = "Interface\\AddOns\\ProfessionForge\\Media\\Star"
 
 -- Dark bronze and gold, shared with DungeonJourney.
 UI.colors = {
@@ -13,11 +14,21 @@ UI.colors = {
     hover = { 0.22, 0.145, 0.055, 0.98 }, hoverEdge = { 0.88, 0.68, 0.26 }, hoverText = { 1.00, 0.90, 0.48 },
     active = { 0.38, 0.22, 0.065, 0.98 }, activeEdge = { 0.98, 0.78, 0.26 }, activeText = { 1.00, 0.88, 0.32 },
     title = { 1.00, 0.86, 0.45 }, text = { 0.90, 0.86, 0.78 }, muted = { 0.60, 0.57, 0.50 },
+    star = { 1.00, 0.85, 0.20 },
     enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, short = { 0.95, 0.40, 0.32 },
     -- Recipe difficulty, as in the standard window.
     orange = { 1.00, 0.50, 0.25 }, yellow = { 1.00, 1.00, 0.00 }, green = { 0.25, 0.75, 0.25 }, grey = { 0.55, 0.55, 0.55 },
 }
 local C = UI.colors
+
+-- One grid for every column, so fields and buttons line up across the window.
+local G = { column = 348, gap = 8, margin = 8, space = 4 }
+G.inner = G.column - 2 * G.margin     -- width of the contents of a column
+G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
+G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row
+G.lower, G.upper = 8, 34              -- heights of the two button rows at the bottom
+G.status = 62                         -- height of the status text above them
+UI.grid = G
 
 function UI.Panel(parent, name, isWindow)
     local f = CreateFrame("Frame", name, parent)
@@ -32,6 +43,23 @@ function UI.Text(parent, font, color, justify)
     local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
     fs:SetJustifyH(justify or "LEFT")
     fs:SetTextColor(unpack(color or C.text))
+    return fs
+end
+
+-- A text that wraps. The 3.3.5a client wraps only with a set width; between two anchors it cuts the line.
+function UI.Lines(parent, width, font, color, justify)
+    local fs = UI.Text(parent, font, color, justify)
+    fs:SetWidth(width)
+    fs:SetSpacing(2)
+    return fs
+end
+
+-- The status text above the bottom buttons, at the same height in every column.
+function UI.Status(parent)
+    local fs = UI.Lines(parent, G.inner - 8)
+    fs:SetPoint("BOTTOMLEFT", G.margin + 4, G.status)
+    fs:SetHeight(28)
+    fs:SetJustifyV("BOTTOM")
     return fs
 end
 
@@ -104,6 +132,79 @@ function UI.Button(parent, width, onClick, name)
     return b
 end
 
+-- Equal buttons across a column. buttons = { { key, onClick }, ... }; returns them by key.
+-- y: from the bottom, or from the top when negative.
+function UI.ButtonRow(parent, y, buttons)
+    local out, width = {}, (G.inner - (#buttons - 1) * G.space) / #buttons
+    for i, button in ipairs(buttons) do
+        local b = UI.Button(parent, width, button[2])
+        b:SetPoint(y < 0 and "TOPLEFT" or "BOTTOMLEFT", G.margin + (i - 1) * (width + G.space), y)
+        out[button[1]] = b
+    end
+    return out
+end
+
+-- A check box with its label; SetActive shows the mark. The whole width reacts to a click.
+function UI.Check(parent, width, onClick)
+    local b = base(parent, 18, 18, onClick)
+    b:SetHitRectInsets(0, 18 - width, -4, -4)
+    b.label = UI.Text(b, "GameFontHighlight")
+    b.label:SetPoint("LEFT", b, "RIGHT", 10, 0)
+    local mark = b:CreateTexture(nil, "ARTWORK")
+    mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    mark:SetPoint("CENTER", 0, 0)
+    mark:SetWidth(24)
+    mark:SetHeight(24)
+    local setActive = b.SetActive
+    function b:SetActive(active)
+        setActive(self, active)
+        UI.Toggle(mark, active)
+    end
+    return b
+end
+
+-- A progress bar with a text in the middle.
+function UI.Bar(parent, width, height)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetWidth(width)
+    frame:SetHeight(height)
+    for i, color in ipairs({ C.buttonEdge, C.button }) do
+        local texture = frame:CreateTexture(nil, i == 1 and "BACKGROUND" or "BORDER")
+        texture:SetTexture(FLAT)
+        texture:SetPoint("TOPLEFT", i - 1, 1 - i)
+        texture:SetPoint("BOTTOMRIGHT", 1 - i, i - 1)
+        texture:SetVertexColor(unpack(color))
+    end
+    local bar = CreateFrame("StatusBar", nil, frame)
+    bar:SetPoint("TOPLEFT", 1, -1)
+    bar:SetPoint("BOTTOMRIGHT", -1, 1)
+    bar:SetStatusBarTexture(FLAT)
+    bar:SetStatusBarColor(unpack(C.active))
+    frame.text = UI.Text(bar, nil, nil, "CENTER")
+    frame.text:SetPoint("CENTER", 0, 0)
+    function frame:SetMinMaxValues(low, high) bar:SetMinMaxValues(low, high) end
+    function frame:SetValue(value) bar:SetValue(value) end
+    return frame
+end
+
+-- Lets the player drag a window and keeps its place under this key of the character's database.
+function UI.Movable(window, key, default)
+    window:SetToplevel(true)
+    window:EnableMouse(true)
+    window:SetMovable(true)
+    window:SetClampedToScreen(true)
+    window:RegisterForDrag("LeftButton")
+    window:SetScript("OnDragStart", window.StartMoving)
+    window:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relative, x, y = self:GetPoint()
+        PF.Core.char[key] = { point, relative, x, y }
+    end)
+    local p = PF.Core.char[key] or default
+    window:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    table.insert(UISpecialFrames, window:GetName()) -- closes on Escape
+end
+
 function UI.IconButton(parent, size, onClick)
     local b = base(parent, size, size, onClick)
     b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -117,7 +218,7 @@ end
 function UI.EditBox(parent, width, onChange)
     local panel = UI.Panel(parent)
     panel:SetWidth(width)
-    panel:SetHeight(24)
+    panel:SetHeight(22)
     local box = CreateFrame("EditBox", nil, panel)
     box.panel = panel
     box:SetPoint("TOPLEFT", 8, -2)

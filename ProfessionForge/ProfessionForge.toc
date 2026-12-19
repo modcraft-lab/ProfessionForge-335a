@@ -24,9 +24,13 @@ Engine\Queue.lua
 Game\TradeSkill.lua
 Game\Bags.lua
 Game\Queue.lua
+Game\Shopping.lua
 UI\Theme.lua
 UI\List.lua
+UI\CraftStatus.lua
 UI\RecipeDetails.lua
 UI\RecipesView.lua
 UI\QueuePanel.lua
+UI\ShoppingWindow.lua
+UI\SettingsView.lua
 UI\Window.lua

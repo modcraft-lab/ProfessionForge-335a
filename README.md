@@ -30,7 +30,7 @@ node tools/check.mjs
 ```
 
 ```powershell
-node --test tools/test/addon.test.mjs
+node --test "tools/test/*.test.mjs"
 ```
 
 Перша команда потрібна один раз: вона завантажує `luacheck` і таблиці AzerothCore. Остання запускає тести аддона поза грою.
