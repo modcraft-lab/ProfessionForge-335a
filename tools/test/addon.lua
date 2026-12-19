@@ -26,8 +26,7 @@ test("audit: every recipe follows the same rules", function()
     local function check(ok, id, what) if not ok then table.insert(bad, id .. " " .. what) end end
     local function named(kind, id, owner)
         check((Locales.names.enUS[kind][id] or "") ~= "", owner, "no English name: " .. kind .. " " .. id)
-        -- Item names have a known gap, counted by tools/build_data.mjs.
-        check(not russian or kind == "items" or (Locales.names.ruRU[kind][id] or "") ~= "", owner, "no Russian name: " .. kind .. " " .. id)
+        check(not russian or (Locales.names.ruRU[kind][id] or "") ~= "", owner, "no Russian name: " .. kind .. " " .. id)
     end
     local function item(id, owner)
         named("items", id, owner)
@@ -188,6 +187,12 @@ test("an uncached item is never requested from the server", function()
     Client.cached[2841] = "Bronze Bar"
     PF.Core.ShowItemTooltip(UIParent, 2841, "Bronze Bar")
     equal(Client.tooltip.link, "item:2841")
+end)
+
+test("the game's own item name wins", function()
+    Client.cached[2840] = "Server Name"
+    equal(PF.UI.ItemName(2840), "Server Name")
+    equal(PF.UI.ItemName(2842), russian and "Серебряный слиток" or "Silver Bar", "item not seen yet")
 end)
 
 test("language switches without a reload", function()

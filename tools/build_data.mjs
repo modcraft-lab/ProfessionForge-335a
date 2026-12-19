@@ -12,15 +12,17 @@ const { recipes, rejected, professions, names, displayIcon } = readRecipes();
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
 const items = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel'])
   .filter((r) => ids.has(r.entry)).sort((a, b) => a.entry - b.entry);
-const ruItems = JSON.parse(fs.readFileSync(path.join(root, 'tools/data/item_names_ruRU.json'), 'utf8')).names;
+const ruItems = new Map(readTable('item_template_locale', ['ID', 'locale', 'Name', 'VerifiedBuild']).filter((r) => r.locale === 'ruRU').map((r) => [r.ID, r]));
 
-// Where the client has no Russian item name at hand, a recipe named exactly like its product in English gives it.
+// AzerothCore marks names recorded from a real server with a build number; the rest are translations that often differ from
+// the game. For those a recipe named like its product in English gives a better name, straight from the client.
 const productRu = new Map();
+const russian = (id) => (ruItems.get(id)?.VerifiedBuild ? null : productRu.get(id)) ?? ruItems.get(id)?.Name;
 const itemEn = new Map(items.map((r) => [r.entry, r.name]));
 for (const r of recipes) if (r.item && names.recipes.enUS[r.id] === itemEn.get(r.item)) productRu.set(r.item, names.recipes.ruRU[r.id]);
 names.items = {
   enUS: Object.fromEntries(items.map((r) => [r.entry, r.name])),
-  ruRU: Object.fromEntries(items.map((r) => [r.entry, ruItems[r.entry] ?? productRu.get(r.entry)]).filter(([, n]) => n)),
+  ruRU: Object.fromEntries(items.map((r) => [r.entry, russian(r.entry)]).filter(([, n]) => n)),
 };
 
 const str = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;

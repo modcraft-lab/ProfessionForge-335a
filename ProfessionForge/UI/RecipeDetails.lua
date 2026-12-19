@@ -4,11 +4,9 @@ local C = UI.colors
 
 local MAX_REAGENTS = 8
 
--- Item name in the addon language: own table, then the client cache, then English.
+-- The name from the game server wins, so the window says the same as the bags. The own table covers items not seen yet.
 function UI.ItemName(item)
-    local name, translated = Locales.Name("items", item)
-    if translated then return name end
-    return Locales.MatchesClient() and GetItemInfo(item) or name
+    return Locales.MatchesClient() and GetItemInfo(item) or Locales.Name("items", item)
 end
 
 local function requirements(id)

@@ -10,6 +10,7 @@
       "game_event_npc_vendor.sql": "239248f6a23a12248e704a7a3d52b7ceff6cf07a82d67be5300a6a964ad4efad",
       "item_loot_template.sql": "5a84d5836bd99e6651a9f35e409e4a3bca01fc0a55f5db0f02783d242bb83a66",
       "item_template.sql": "bd4859be01946ca1521f7896f558f665e1e1d98890757a3df30e717b62768cc6",
+      "item_template_locale.sql": "df7792e44e50627d27ba68151e8c40ab27de8a5ebe7efb145aef75537b13cb27",
       "milling_loot_template.sql": "ed0e5792cbc3e28c2e5a17479b844c4e82c2737557e9cc89051266037217d03a",
       "npc_vendor.sql": "75299694cb741ebc7b76f8f84c418236cc9d11b968ed028f9c6f49c9be0ebc80",
       "prospecting_loot_template.sql": "18bcb2b197c9cfff84e0a3d451318587ff8af7203f89a8f872115b6e49367103",

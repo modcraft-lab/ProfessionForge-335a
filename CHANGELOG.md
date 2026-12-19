@@ -12,6 +12,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Addon window (`/pf`): recipes of all 11 professions with icons, skill levels, reagents and requirements, without opening the profession first.
 - Search by recipe and reagent, filters for known and unknown recipes, a click on a reagent opens its recipe.
 - English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
+- Russian names for every item; the name the game server gives is used first.
 - `tools/build_data.mjs`: builds the recipe, item and name tables from the client and AzerothCore.
 - `tools/test/addon.test.mjs`: audits all recipes and tests the addon outside the game in both languages.
 - `tools/check.mjs` now rejects widget methods that 3.3.5a does not have.

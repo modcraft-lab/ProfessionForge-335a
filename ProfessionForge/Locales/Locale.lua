@@ -22,12 +22,8 @@ function Locales.MatchesClient()
     return language == client or (language == "enUS" and client == "enGB")
 end
 
--- kind: recipes, items, professions, tools, focuses. The second result is false for an English fallback.
-function Locales.Name(kind, id)
-    local name = Locales.names[language][kind][id]
-    if name then return name, true end
-    return Locales.names.enUS[kind][id], false
-end
+-- kind: recipes, items, professions, tools, focuses.
+function Locales.Name(kind, id) return Locales.names[language][kind][id] end
 
 -- string.lower() in Lua 5.1 handles only ASCII. Also folds the letter yo into ye, as players type it.
 local map = { ["\208\129"] = "\208\181", ["\209\145"] = "\208\181" }
