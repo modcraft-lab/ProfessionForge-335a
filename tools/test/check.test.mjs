@@ -60,6 +60,7 @@ const CASES = [
   ['on-update', 'UI/Window.lua', HEAD + 'PF.UI = CreateFrame("Frame")\nPF.UI:SetScript("OnUpdate", print)\n'],
   ['frame-name', 'UI/Window.lua', HEAD + 'PF.UI = CreateFrame("Frame", "MyWindow")\n'],
   ['hardcoded-text', 'UI/Window.lua', HEAD + 'PF.UI = { "Очередь" }\n'],
+  ['unknown-method', 'UI/Window.lua', HEAD + 'PF.UI = CreateFrame("Frame")\nPF.UI:SetSparkle(1)\n'],
   ['missing-translation', 'UI/Window.lua', HEAD + 'PF.UI = { PF.L["Missing"] }\n'],
   ['unused-local', 'UI/Window.lua', HEAD + 'PF.UI = {}\nlocal waste = 1\n'],
   ['encoding', 'UI/Window.lua', '\uFEFF' + HEAD + 'PF.UI = {}\n'],

@@ -6,7 +6,15 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.1.0] - not released
+
 ### Added
+- Addon window (`/pf`): recipes of all 11 professions with icons, skill levels, reagents and requirements, without opening the profession first.
+- Search by recipe and reagent, filters for known and unknown recipes, a click on a reagent opens its recipe.
+- English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
+- `tools/build_data.mjs`: builds the recipe, item and name tables from the client and AzerothCore.
+- `tools/test/addon.test.mjs`: audits all recipes and tests the addon outside the game in both languages.
+- `tools/check.mjs` now rejects widget methods that 3.3.5a does not have.
 - Project documentation, session journal and roadmap.
 - `tools/check.mjs`: checks Lua 5.1 syntax, 3.3.5a names, layer rules, the `.toc`, translations and the documentation.
 - `tools/build_wow_api.mjs`: builds the lists of 3.3.5a functions, frames, strings and events from the game client.

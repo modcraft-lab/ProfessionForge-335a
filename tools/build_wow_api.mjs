@@ -55,7 +55,7 @@ for (const a of client.archives) {
   }
 }
 
-const declared = new Set(), strings = new Set(), reads = new Set(), events = new Set();
+const declared = new Set(), strings = new Set(), reads = new Set(), events = new Set(), methodCalls = new Set();
 let parsed = 0; const failed = [];
 for (const name of [...files].sort()) {
   const buf = client.read(name);
@@ -70,7 +70,9 @@ for (const name of [...files].sort()) {
       read: (id) => reads.add(id.name),
       write: (id) => (isStrings ? strings : declared).add(id.name),
       node(n) {
-        if (n.type !== 'CallExpression' || n.base.type !== 'MemberExpression' || n.base.identifier.name !== 'RegisterEvent') return;
+        if (n.type !== 'CallExpression' || n.base.type !== 'MemberExpression') return;
+        if (n.base.indexer === ':') methodCalls.add(n.base.identifier.name);
+        if (n.base.identifier.name !== 'RegisterEvent') return;
         const a = callArgs(n)[0];
         if (a?.type === 'StringLiteral') events.add(a.value);
       },
@@ -100,8 +102,13 @@ for (const dir of [-1, 1]) for (let i = anchor; isEvent(exeRuns[i] ?? ''); i += 
 
 const api = new Set([...reads].filter((n) => !declared.has(n) && !strings.has(n) && exe.has(n)));
 aliases.forEach((n) => api.add(n));
-// A table is global (not widget methods) when the Blizzard UI calls one of its names as a global.
-for (const t of registrationTables(exeBuf)) if (t.some((n) => api.has(n))) t.forEach((n) => api.add(n));
+// A table holds either global functions or the methods of one widget. The Blizzard UI shows which:
+// it mostly calls the names of a method table with a colon.
+const methods = new Set(), known = new Set(api);
+for (const t of registrationTables(exeBuf)) {
+  const asGlobal = t.filter((n) => known.has(n)).length, asMethod = t.filter((n) => methodCalls.has(n)).length;
+  if (asGlobal || asMethod) t.forEach((n) => (asMethod > asGlobal ? methods : api).add(n));
+}
 
 const notModern = Object.keys(MODERN).filter((n) => exe.has(n));
 if (notModern.length) throw new Error(`rules.mjs MODERN lists names that 3.3.5a has: ${notModern.join(', ')}`);
@@ -116,5 +123,6 @@ write('api.txt', api);
 write('framexml.txt', declared);
 write('globalstrings.txt', strings);
 write('events.txt', events);
+write('methods.txt', methods);
 console.log(`Lua chunks parsed: ${parsed}, failed: ${failed.length}`);
 failed.slice(0, 10).forEach((f) => console.log('  ' + f));

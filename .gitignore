@@ -1,6 +1,6 @@
 tools/local.json
 tools/sources/
-node_modules/
+/node_modules/
 *.zip
 *.bak
 *.tmp

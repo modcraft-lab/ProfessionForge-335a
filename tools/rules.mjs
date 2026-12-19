@@ -18,6 +18,7 @@ export const LAYER_ALIASES = { L: 'Locales' }; // PF.L is the active string tabl
 export const PURE_LAYERS = ['Data', 'Engine'];
 export const LUA_STD = ['_G', 'assert', 'error', 'getmetatable', 'ipairs', 'math', 'next', 'pairs', 'pcall', 'rawequal',
   'rawget', 'rawset', 'select', 'setmetatable', 'string', 'table', 'tonumber', 'tostring', 'type', 'unpack', 'xpcall'];
+export const STRING_METHODS = ['byte', 'find', 'format', 'gmatch', 'gsub', 'len', 'lower', 'match', 'rep', 'reverse', 'sub', 'upper'];
 // In WoW but not a plain function read by FrameXML.
 export const WOW_STD = [...LUA_STD, 'coroutine', 'collectgarbage', 'loadstring', 'print', 'bit', 'date', 'time', 'SlashCmdList'];
 

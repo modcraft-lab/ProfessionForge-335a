@@ -13,7 +13,7 @@
 
 ## Кінець сесії
 
-1. `node tools/check.mjs` показує 0 помилок. Якщо змінювали лінтер: `node --test tools/test/check.test.mjs`.
+1. `node tools/check.mjs` показує 0 помилок. Якщо змінювали аддон або дані: `node --test tools/test/addon.test.mjs`. Якщо змінювали лінтер: `node --test tools/test/check.test.mjs`.
 2. Створіть `docs/sessions/РРРР-ММ-ДД-NN-тема.md` за [шаблоном](docs/sessions/TEMPLATE.md). Тема латиницею.
 3. Оновіть [docs/STATUS.md](docs/STATUS.md) і посилання на останню сесію в ньому.
 4. Видимі гравцеві зміни запишіть у [CHANGELOG.md](CHANGELOG.md), нові рішення в [docs/DECISIONS.md](docs/DECISIONS.md), нові ідеї в [docs/IDEAS.md](docs/IDEAS.md).

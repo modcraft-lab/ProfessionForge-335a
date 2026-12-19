@@ -109,6 +109,7 @@ export function analyze(chunk, v) {
       case 'UnaryExpression': visit(node.argument, node); break;
       case 'TableConstructorExpression':
         node.fields.forEach((f) => {
+          v.node?.(f, node, fn);
           if (f.type === 'TableKeyString') fn.constants.add('s:' + f.key.name);
           if (f.type === 'TableKey') visit(f.key, f);
           visit(f.value, f);

@@ -1,0 +1,100 @@
+local _, PF = ...
+PF.Engine = { Recipes = {} }
+local Recipes = PF.Engine.Recipes
+local data = PF.Data.recipes
+
+-- Field positions of PF.Data.recipes, see tools/build_data.mjs.
+local PROFESSION, YELLOW, GREY, PRODUCT, MIN, MAX, ICON, ENCHANT, FOCUS, TOOLS, TOOL_ITEMS, COOLDOWN, REAGENT =
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+
+function Recipes.Profession(id) return data[id] and data[id][PROFESSION] end
+function Recipes.Made(id) return data[id][MIN], data[id][MAX] end
+function Recipes.Cooldown(id) return data[id][COOLDOWN] or nil end
+function Recipes.Focus(id) return data[id][FOCUS] or nil end
+function Recipes.IsEnchant(id) return data[id][ENCHANT] end
+
+-- Tool categories (a kind of tool, such as any blacksmith hammer) and exact tool items.
+function Recipes.Tools(id) return data[id][TOOLS] or {}, data[id][TOOL_ITEMS] or {} end
+
+-- nil when the result is not fixed (inscription and alchemy research).
+function Recipes.Product(id) return data[id][PRODUCT] or nil end
+
+-- A crafted item shows its own icon; an enchant has only the spell icon.
+function Recipes.Icon(id)
+    local r = data[id]
+    local item = not r[ENCHANT] and r[PRODUCT] and PF.Data.items[r[PRODUCT]]
+    return item and item[1] or r[ICON]
+end
+
+-- Skill at which the recipe turns yellow, green and grey.
+function Recipes.Thresholds(id)
+    local r = data[id]
+    return r[YELLOW], math.floor((r[YELLOW] + r[GREY]) / 2), r[GREY]
+end
+
+function Recipes.Color(id, rank)
+    local yellow, green, grey = Recipes.Thresholds(id)
+    if rank >= grey then return "grey" end
+    if rank >= green then return "green" end
+    if rank >= yellow then return "yellow" end
+    return "orange"
+end
+
+-- for item, count in Recipes.Reagents(id) do
+function Recipes.Reagents(id)
+    local r, i = data[id], REAGENT - 2
+    return function()
+        i = i + 2
+        if r[i] then return r[i], r[i + 1] end
+    end
+end
+
+-- All recipes of a profession, highest skill first. The list is shared: do not change it.
+local lists
+function Recipes.List(profession)
+    if not lists then
+        lists = {}
+        for id, r in pairs(data) do
+            lists[r[PROFESSION]] = lists[r[PROFESSION]] or {}
+            table.insert(lists[r[PROFESSION]], id)
+        end
+        for _, list in pairs(lists) do
+            table.sort(list, function(a, b)
+                if data[a][YELLOW] ~= data[b][YELLOW] then return data[a][YELLOW] > data[b][YELLOW] end
+                return a < b
+            end)
+        end
+    end
+    return lists[profession] or {}
+end
+
+-- The recipe that makes an item. Of several, the one with the lowest skill: it is learned first.
+local makers
+function Recipes.Maker(item)
+    if not makers then
+        makers = {}
+        for id, r in pairs(data) do
+            local product = not r[ENCHANT] and r[PRODUCT]
+            local best = product and makers[product]
+            if product and (not best or r[YELLOW] < data[best][YELLOW] or (r[YELLOW] == data[best][YELLOW] and id < best)) then
+                makers[product] = id
+            end
+        end
+    end
+    return makers[item]
+end
+
+-- textOf(id) -> lower-case text to search in; query must be lower-case too. Every word must be found.
+-- known: nil for all recipes, or { wanted = true|false, set = { [id] = true } }.
+function Recipes.Filter(list, query, textOf, known)
+    local words, out = {}, {}
+    for word in query:gmatch("%S+") do table.insert(words, word) end
+    for _, id in ipairs(list) do
+        local ok = not known or ((known.set[id] or false) == known.wanted)
+        for i = 1, ok and #words or 0 do
+            if not textOf(id):find(words[i], 1, true) then ok = false; break end
+        end
+        if ok then table.insert(out, id) end
+    end
+    return out
+end

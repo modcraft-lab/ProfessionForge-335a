@@ -1,0 +1,28 @@
+## Interface: 30300
+## Title: ProfessionForge |cffc0a868(3.3.5a)|r
+## Notes: Profession recipes, crafting queue, missing recipes and leveling for 3.3.5a
+## Notes-ruRU: Рецепты профессий, очередь, недостающие рецепты и прокачка для 3.3.5a
+## Author: modcraft-lab
+## Version: 0.1.0
+## SavedVariables: ProfessionForgeDB
+## SavedVariablesPerCharacter: ProfessionForgeCharDB
+
+Core\Core.lua
+Core\Timer.lua
+Core\Database.lua
+Core\ItemQuery.lua
+Locales\Locale.lua
+Locales\ruRU.lua
+Locales\enUS_Names.lua
+Locales\ruRU_Names.lua
+Data\Professions.lua
+Data\Recipes.lua
+Data\Items.lua
+Engine\Recipes.lua
+Game\TradeSkill.lua
+Game\Bags.lua
+UI\Theme.lua
+UI\List.lua
+UI\RecipeDetails.lua
+UI\RecipesView.lua
+UI\Window.lua
