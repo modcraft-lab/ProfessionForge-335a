@@ -11,9 +11,9 @@ function Bags.Craftable(recipe)
     return Craftable.Direct(recipe, Bags.Count), Craftable.Direct(recipe, Bags.CountWithBank)
 end
 
--- The same with the bank, crafting missing reagents by the character's own recipes.
-function Bags.CraftableDeep(recipe)
-    return Craftable.Deep(recipe, Bags.CountWithBank, TradeSkill.Knows)
+-- The same, crafting missing reagents by the character's own recipes; counts the bank unless bagsOnly.
+function Bags.CraftableDeep(recipe, bagsOnly)
+    return Craftable.Deep(recipe, bagsOnly and Bags.Count or Bags.CountWithBank, TradeSkill.Knows)
 end
 
 local function changed()

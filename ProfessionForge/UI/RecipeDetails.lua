@@ -19,22 +19,22 @@ end
 
 local function hideTooltip() GameTooltip:Hide() end
 
--- Amount, "Max" and "Create" at the bottom of the recipe, with the reason when crafting is impossible.
+-- Amount, "Max", "To queue" and "Create" at the bottom of the recipe, with the reason when crafting is impossible.
 local function CraftBar(view)
     local bar = CreateFrame("Frame", nil, view)
     bar:SetPoint("BOTTOMLEFT", 14, 12)
     bar:SetPoint("BOTTOMRIGHT", -14, 12)
-    bar:SetHeight(24)
-    local TradeSkill, Bags = PF.Game.TradeSkill, PF.Game.Bags
+    bar:SetHeight(52)
+    local TradeSkill, Bags, Queue = PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Queue
     local recipe, limit, opens = nil, 0, false
 
     local amount
-    local function set(n) amount:SetText(tostring(math.max(1, math.min(n, limit)))) end
+    local function set(n) amount:SetText(tostring(math.max(1, math.min(n, 999)))) end
     local function get() return tonumber(amount:GetText()) or 1 end
 
     local less = UI.Button(bar, 24, function() set(get() - 1) end)
     less.label:SetText("-")
-    less:SetPoint("LEFT", 0, 0)
+    less:SetPoint("TOPLEFT", 0, 0)
     amount = UI.EditBox(bar, 48, function() end)
     amount:SetNumeric(true)
     amount:SetJustifyH("CENTER")
@@ -42,7 +42,8 @@ local function CraftBar(view)
     local more = UI.Button(bar, 24, function() set(get() + 1) end)
     more.label:SetText("+")
     more:SetPoint("LEFT", amount.panel, "RIGHT", 4, 0)
-    local max = UI.Button(bar, 56, function() set(limit) end)
+    -- Without ready reagents it counts what the queue can make, reagents included.
+    local max = UI.Button(bar, 56, function() set(limit > 0 and limit or Bags.CraftableDeep(recipe, true)) end)
     max:SetPoint("LEFT", more, "RIGHT", 4, 0)
 
     local create = UI.Button(bar, 150, function()
@@ -50,11 +51,18 @@ local function CraftBar(view)
         if opens then
             TradeSkill.Open(Recipes.Profession(recipe))
         else
-            set(get())
-            TradeSkill.Craft(recipe, get())
+            local count = Recipes.IsEnchant(recipe) and 1 or math.min(get(), limit)
+            set(count)
+            Queue.CraftByHand(recipe, count)
         end
     end)
-    create:SetPoint("RIGHT", 0, 0)
+    create:SetPoint("BOTTOMRIGHT", 0, 0)
+    local toQueue = UI.Button(bar, 150, function()
+        amount:ClearFocus()
+        set(get())
+        Queue.Add(recipe, get())
+    end)
+    toQueue:SetPoint("BOTTOMLEFT", 0, 0)
     local reason = UI.Text(bar, nil, C.short)
     reason:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 6)
 
@@ -74,17 +82,18 @@ local function CraftBar(view)
             why = L["Not learned"]
         elseif not opens and fromBags == 0 then
             why = withBank > 0 and L["Reagents are in the bank"] or L["Not enough reagents"]
+        elseif not opens and Queue.IsCrafting() then
+            why = L["The queue is crafting"]
         end
         reason:SetText(why or "")
         create.label:SetText(opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"])
         create:SetUsable(not why)
         max.label:SetText(L["Max"])
-        -- An enchant is applied to one chosen item at a time.
-        local counted = not why and not opens and not Recipes.IsEnchant(id)
-        for _, part in ipairs({ less, amount.panel, more, max }) do UI.Toggle(part, counted) end
+        toQueue.label:SetText(L["To queue"])
+        for _, part in ipairs({ less, amount.panel, more, max, toQueue }) do UI.Toggle(part, TradeSkill.Knows(id)) end
     end
 
-    PF.Core.On("REPEAT_CHANGED", function(left) if left > 0 then amount:SetText(tostring(left)) end end)
+    PF.Core.On("REPEAT_CHANGED", function(left) if left > 0 and not Queue.Batch() then amount:SetText(tostring(left)) end end)
     return bar
 end
 
@@ -145,7 +154,7 @@ function UI.RecipeDetails(parent, onOpen)
         rows[i] = row
     end
     view.hint = UI.Text(view, nil, C.muted)
-    view.hint:SetPoint("BOTTOMLEFT", 14, 62)
+    view.hint:SetPoint("BOTTOMLEFT", 14, 90)
     local craft = CraftBar(view)
 
     -- known: true, false, or nil when the profession was never opened.

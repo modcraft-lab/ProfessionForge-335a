@@ -57,8 +57,8 @@ local function paint(b)
     if b.label then b.label:SetTextColor(unpack(C[state .. "Text"])) end
 end
 
-local function base(parent, width, height, onClick)
-    local b = CreateFrame("Button", nil, parent)
+local function base(parent, width, height, onClick, name)
+    local b = CreateFrame("Button", name, parent)
     b:SetWidth(width)
     b:SetHeight(height)
     b.edge = b:CreateTexture(nil, "BACKGROUND")
@@ -94,8 +94,9 @@ local function base(parent, width, height, onClick)
     return b
 end
 
-function UI.Button(parent, width, onClick)
-    local b = base(parent, width, 22, onClick)
+-- name: only for a button that a key binding presses.
+function UI.Button(parent, width, onClick, name)
+    local b = base(parent, width, 22, onClick, name)
     b.label = UI.Text(b, "GameFontNormalSmall", nil, "CENTER")
     b.label:SetPoint("LEFT", 4, 0)
     b.label:SetPoint("RIGHT", -4, 0)

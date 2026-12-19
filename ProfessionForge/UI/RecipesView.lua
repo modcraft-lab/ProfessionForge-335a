@@ -148,10 +148,7 @@ function UI.RecipesView(parent)
     list:SetPoint("TOPLEFT", 8, -68)
     list:SetPoint("BOTTOMRIGHT", -6, 28)
 
-    details = UI.RecipeDetails(view, function(id)
-        table.insert(history, list.selected)
-        follow(id)
-    end)
+    details = UI.RecipeDetails(view, function(id) view:Follow(id) end)
     details:SetPoint("TOPLEFT", left, "TOPRIGHT", 8, 0)
     details:SetPoint("BOTTOMRIGHT", 0, 0)
 
@@ -194,6 +191,13 @@ function UI.RecipesView(parent)
         if recipe then select(recipe) end
         refresh()
         if not recipe then selectFirst() end
+    end
+
+    -- Opens a recipe of any profession and remembers the way back.
+    function view:Follow(id)
+        if id == list.selected then return end
+        table.insert(history, list.selected)
+        follow(id)
     end
 
     -- New data for what is already on screen.

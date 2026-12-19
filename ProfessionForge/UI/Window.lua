@@ -2,7 +2,7 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C = UI.colors
 
-local WIDTH, HEIGHT = 900, 600
+local WIDTH, HEIGHT, QUEUE = 1070, 620, 250
 local window
 
 local function refreshHeader()
@@ -24,7 +24,7 @@ local function create()
     window = UI.Panel(UIParent, "ProfessionForgeWindow", true)
     window:SetWidth(WIDTH)
     window:SetHeight(HEIGHT)
-    window:SetScale(Core.account.scale)
+    window:SetScale(math.min(Core.account.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- fits narrow screens too
     window:SetFrameStrata("HIGH")
     window:SetToplevel(true)
     window:EnableMouse(true)
@@ -73,7 +73,11 @@ local function create()
 
     window.recipes = UI.RecipesView(window)
     window.recipes:SetPoint("TOPLEFT", 12, -56)
-    window.recipes:SetPoint("BOTTOMRIGHT", -12, 12)
+    window.recipes:SetPoint("BOTTOMRIGHT", -12 - QUEUE - 8, 12)
+    window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
+    window.queue:SetPoint("TOPRIGHT", -12, -56)
+    window.queue:SetPoint("BOTTOMRIGHT", -12, 12)
+    window.queue:SetWidth(QUEUE)
 end
 
 -- recipe: optional, the recipe to select.
@@ -83,6 +87,7 @@ function UI.OpenProfession(line, recipe)
     window:Show()
     refreshHeader()
     window.recipes:SetProfession(line, recipe)
+    window.queue:Refresh()
 end
 
 local function toggle()
@@ -97,6 +102,7 @@ local function refresh(languageChanged)
     if window and window:IsShown() then
         refreshHeader()
         window.recipes:Refresh(languageChanged)
+        window.queue:Refresh()
     end
 end
 
@@ -107,6 +113,7 @@ end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
 Core.On("TRADE_CHANGED", function() refresh() end)
 Core.On("BAGS_CHANGED", function() refresh() end)
+Core.On("QUEUE_CHANGED", function() if window and window:IsShown() then window.recipes:Refresh() end end)
 
 local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
 SLASH_PROFESSIONFORGE1 = "/pf"

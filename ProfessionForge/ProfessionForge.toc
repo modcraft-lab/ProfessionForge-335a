@@ -20,10 +20,13 @@ Data\Recipes.lua
 Data\Items.lua
 Engine\Recipes.lua
 Engine\Craftable.lua
+Engine\Queue.lua
 Game\TradeSkill.lua
 Game\Bags.lua
+Game\Queue.lua
 UI\Theme.lua
 UI\List.lua
 UI\RecipeDetails.lua
 UI\RecipesView.lua
+UI\QueuePanel.lua
 UI\Window.lua

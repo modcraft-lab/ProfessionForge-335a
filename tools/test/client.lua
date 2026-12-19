@@ -42,6 +42,15 @@ function Widget:Hide()
     if self.scripts.OnHide then self.scripts.OnHide(self) end
 end
 function Widget:IsShown() return self.shown end
+function Widget:IsVisible()
+    local w = self
+    while w do
+        if not w.shown then return false end
+        w = w.parent
+    end
+    return true
+end
+function Widget:GetWidth() return self.width or 1365 end
 function Widget:SetHeight(height) self.height = height end
 function Widget:GetHeight() return self.height or 436 end
 function Widget:SetText(text)
@@ -106,7 +115,8 @@ function TradeSkillFrame_LoadUI()
 end
 function TradeSkillFrame_Show() TradeSkillFrame.shown = true end
 local function record(name) return function(...) table.insert(Client.calls, table.concat({ name, ... }, " ")) end end
-DoTradeSkill, CastSpellByName = record("craft"), record("cast")
+DoTradeSkill, CastSpellByName, StopTradeSkillRepeat = record("craft"), record("cast"), record("stop")
+function UnitCastingInfo() return "name", "", "name", "", 0, 2000 end
 function CloseTradeSkill()
     table.insert(Client.calls, "close")
     Client.now = Client.now + 1

@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="PROFESSIONFORGE_NEXT" header="PROFESSIONFORGE">
+		if ProfessionForgeNext then ProfessionForgeNext:Click() end
+	</Binding>
+</Bindings>

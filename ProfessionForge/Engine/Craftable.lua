@@ -12,42 +12,56 @@ function Craftable.Direct(id, have)
     return times
 end
 
--- Same, but missing reagents may be crafted first. knows(recipe) -> true when the character can craft it.
--- Every unit of stock is spent once, even when several reagents are made from the same material.
-function Craftable.Deep(id, have, knows)
-    local left, making
+-- A stock to spend from. It asks have(item) once per item and never changes the source.
+function Craftable.Stock(have)
+    return setmetatable({}, { __index = function(stock, item)
+        stock[item] = have(item)
+        return stock[item]
+    end })
+end
 
-    local function spend(item, amount)
-        left[item] = left[item] or have(item)
-        local taken = math.min(left[item], amount)
-        left[item] = left[item] - taken
+-- Spends the reagents of a recipe; missing ones are crafted first by recipes that knows(recipe) accepts.
+-- steps (optional) receives { recipe, count } of those crafts, in the order to do them.
+-- missing (optional) receives [item] = amount; without it the function returns false at the first shortage.
+function Craftable.Spend(id, times, stock, knows, steps, missing)
+    local making = {} -- stops circles such as transmuting back and forth
+
+    local function supply(item, amount)
+        local taken = math.min(stock[item], amount)
+        stock[item] = stock[item] - taken
         amount = amount - taken
         if amount == 0 then return true end
 
-        -- A recipe with a cooldown cannot supply a batch. "making" stops circles such as transmuting back and forth.
+        -- A recipe with a cooldown cannot supply a batch.
         local maker = not making[item] and Recipes.Maker(item, knows)
-        if not maker or not knows(maker) or Recipes.Cooldown(maker) then return false end
+        if not maker or not knows(maker) or Recipes.Cooldown(maker) then
+            if missing then missing[item] = (missing[item] or 0) + amount end
+            return missing ~= nil
+        end
         local made = Recipes.Made(maker)
         local runs = math.ceil(amount / made)
         making[item] = true
         for reagent, need in Recipes.Reagents(maker) do
-            if not spend(reagent, need * runs) then return false end
+            if not supply(reagent, need * runs) then return false end
         end
         making[item] = nil
-        left[item] = left[item] + runs * made - amount
+        if steps then table.insert(steps, { recipe = maker, count = runs }) end
+        stock[item] = stock[item] + runs * made - amount
         return true
     end
 
-    local function possible(times)
-        left, making = {}, {}
-        local product = Recipes.Product(id)
-        if product then making[product] = true end
-        for item, need in Recipes.Reagents(id) do
-            if not spend(item, need * times) then return false end
-        end
-        return true
+    local product = Recipes.Product(id)
+    if product then making[product] = true end
+    for item, need in Recipes.Reagents(id) do
+        if not supply(item, need * times) then return false end
     end
+    return true
+end
 
+-- Same as Direct, but missing reagents may be crafted first.
+-- Every unit of stock is spent once, even when several reagents are made from the same material.
+function Craftable.Deep(id, have, knows)
+    local function possible(times) return Craftable.Spend(id, times, Craftable.Stock(have), knows) end
     local low, high = 0, 1
     while possible(high) do low, high = high, high * 2 end
     while high - low > 1 do

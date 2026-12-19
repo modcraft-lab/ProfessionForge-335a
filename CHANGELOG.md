@@ -16,6 +16,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - "Can make" filter.
 - Collapsible groups for all recipes: gear by material and slot, enchants by slot, other items by kind. A button switches to a plain list by skill level.
 - Required character level of the crafted item.
+- Crafting queue for different recipes and professions. Missing reagents are crafted first, one click starts each batch. It shows what is missing, what is in the bank and why crafting stopped.
+- Key binding "Queue: next or stop".
 - Search by recipe and reagent, filters for known and unknown recipes, a click on a reagent opens its recipe.
 - English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
 - Russian names for every item; the name the game server gives is used first.

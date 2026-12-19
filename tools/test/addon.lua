@@ -370,5 +370,200 @@ test("crafting from the window", function()
     assert(Client.Visible(PF.L["Profession not learned"]))
 end)
 
+local Queue, Engine = PF.Game.Queue, PF.Engine.Queue
+local BRONZE_TUBE, FLUX, BRONZE_BAR = 3938, 2880, 2841
+
+-- "recipe x count, ..." in crafting order; the entry itself also shows how many are wanted.
+local function planText()
+    local out = {}
+    for _, row in ipairs((Queue.Plan())) do
+        table.insert(out, row.recipe .. "x" .. row.count .. (row.wanted and "/" .. row.wanted or ""))
+    end
+    return table.concat(out, " ")
+end
+local function cast(event, recipe, number, who)
+    Client.Fire("UNIT_SPELLCAST_" .. event, who or "player", "spell" .. recipe, "", number)
+end
+-- One finished craft: the bags change before the success event, as in the real client.
+local function craftOne(recipe, number, spend, gain)
+    cast("START", recipe, number)
+    for item, count in pairs(spend) do Client.bags[item] = Client.bags[item] - count end
+    for item, count in pairs(gain) do Client.bags[item] = (Client.bags[item] or 0) + count end
+    Client.Fire("BAG_UPDATE", 0)
+    cast("SUCCEEDED", recipe, number)
+    cast("STOP", recipe, number)
+end
+local function startQueue(bags)
+    wipe(Client.bags)
+    wipe(Client.bank)
+    for item, count in pairs(bags) do Client.bags[item] = count end
+    Queue.Clear()
+    ProfessionForgeCharDB.trades[202] = { rank = 100, max = 150, known = { [BRONZE_TUBE] = true } }
+    Client.learned["spell" .. PF.Data.professions[202][1]] = "engineering"
+    openTrade({ rank = 100, max = 150, recipes = { SMELT_COPPER, SMELT_TIN, BRONZE } })
+end
+
+test("queue plan: reagents first, every unit once, shortages do not block", function()
+    local all = function() return true end
+    local function plan(queue, stock)
+        local rows, missing = Engine.Plan(queue, function(item) return stock[item] or 0 end, all)
+        local out = {}
+        for _, row in ipairs(rows) do table.insert(out, row.recipe .. "x" .. row.count) end
+        return table.concat(out, " "), missing
+    end
+    local function queue(...)
+        local out = {}
+        for _, pair in ipairs({ ... }) do Engine.Add(out, pair[1], pair[2]) end
+        return out
+    end
+    local text, missing = plan(queue({ BRONZE_TUBE, 2 }), { [COPPER_ORE] = 2, [TIN_ORE] = 2, [FLUX] = 2 })
+    equal(text, SMELT_COPPER .. "x2 " .. SMELT_TIN .. "x2 " .. BRONZE .. "x2 " .. BRONZE_TUBE .. "x2")
+    equal(next(missing), nil, "nothing is missing")
+
+    text, missing = plan(queue({ BRONZE_TUBE, 3 }), { [BRONZE_BAR] = 6, [FLUX] = 1 })
+    equal(text, BRONZE_TUBE .. "x1", "bars are not smelted in vain")
+    equal(missing[FLUX], 2)
+    equal(missing[BRONZE_BAR], nil)
+
+    text, missing = plan(queue({ BRONZE_TUBE, 1 }, { BRONZE, 2 }), { [COPPER_BAR] = 2, [TIN_BAR] = 2 })
+    equal(text, BRONZE_TUBE .. "x0 " .. BRONZE .. "x2", "the second entry goes on")
+    equal(missing[FLUX], 1)
+    equal(missing[COPPER_ORE], 1, "the whole queue needs 3 copper bars")
+
+    text = plan(queue({ BRONZE, 1 }, { BRONZE_TUBE, 1 }), { [COPPER_BAR] = 1, [TIN_BAR] = 1, [FLUX] = 1 })
+    equal(text, BRONZE .. "x1 " .. BRONZE_TUBE .. "x1", "a later entry uses what an earlier one makes")
+end)
+
+test("queue plan never promises more than the stock, for every recipe", function()
+    local function all() return true end
+    for line in pairs(PF.Data.professions) do
+        for _, id in ipairs(Recipes.List(line)) do
+            local stock = {}
+            local rows, missing = Engine.Plan({ { recipe = id, left = 3 } }, function() return 7 end, all)
+            for _, row in ipairs(rows) do
+                for item, need in Recipes.Reagents(row.recipe) do
+                    stock[item] = (stock[item] or 7) - need * row.count
+                    assert(stock[item] >= 0, "overspent " .. item .. " for " .. id)
+                end
+                local product = not row.wanted and Recipes.Product(row.recipe)
+                if product then stock[product] = (stock[product] or 7) + row.count * Recipes.Made(row.recipe) end
+            end
+            equal(rows[#rows].count < 3, next(missing) ~= nil, "missing list of " .. id)
+        end
+    end
+end)
+
+test("queue runs different recipes of two professions, one click each", function()
+    startQueue({ [COPPER_BAR] = 2, [TIN_BAR] = 2, [FLUX] = 5 })
+    Queue.Add(BRONZE_TUBE, 2)
+    equal(planText(), BRONZE .. "x2 " .. BRONZE_TUBE .. "x2/2")
+    press("Craft next")
+    equal(calls(), "craft 3 2", "bronze first")
+    local smelted = { [COPPER_BAR] = 1, [TIN_BAR] = 1 }
+    craftOne(BRONZE, 31, smelted, { [BRONZE_BAR] = 2 })
+    assert(Queue.IsCrafting(), "the batch goes on")
+    equal(planText(), BRONZE .. "x1 " .. BRONZE_TUBE .. "x2/2")
+    craftOne(BRONZE, 32, smelted, { [BRONZE_BAR] = 2 })
+    assert(not Queue.IsCrafting(), "the batch is over")
+    equal(planText(), BRONZE_TUBE .. "x2/2")
+    click(assert(Client.Visible(PF.L["Open: %s"]:format(Locales.Name("professions", 202)))).parent)
+    equal(calls(), "cast spell" .. PF.Data.professions[202][1])
+    openTrade({ rank = 100, max = 150, recipes = { "header", BRONZE_TUBE } })
+    press("Craft next")
+    equal(calls(), "craft 2 2")
+    craftOne(BRONZE_TUBE, 41, { [BRONZE_BAR] = 2, [FLUX] = 1 }, {})
+    equal(planText(), BRONZE_TUBE .. "x1/1")
+    craftOne(BRONZE_TUBE, 42, { [BRONZE_BAR] = 2, [FLUX] = 1 }, {})
+    equal(#Queue.Entries(), 0, "done")
+    assert(Client.Visible(PF.L["The queue is empty. Choose a recipe and press \"To queue\"."]))
+end)
+
+test("queue counts only its own crafts", function()
+    startQueue({ [COPPER_BAR] = 9, [TIN_BAR] = 9 })
+    Queue.Add(BRONZE, 5)
+    press("Craft next")
+    cast("START", BRONZE, 50)
+    cast("SUCCEEDED", BRONZE, 50, "party1")
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Disenchant", "", 51)
+    cast("FAILED", BRONZE, 52) -- pressed again while the first one goes on
+    equal(Queue.Entries()[1].left, 5, "foreign casts")
+    assert(Queue.IsCrafting())
+    cast("SUCCEEDED", BRONZE, 50)
+    equal(Queue.Entries()[1].left, 4)
+    cast("START", BRONZE, 53)
+    cast("INTERRUPTED", BRONZE, 53)
+    assert(not Queue.IsCrafting() and Client.Visible(PF.L["Interrupted"]), "moving")
+    equal(Queue.Entries()[1].left, 4, "an interrupted craft is not lost and not counted")
+
+    calls()
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    press("Create")
+    craftOne(BRONZE, 54, {}, {})
+    equal(Queue.Entries()[1].left, 4, "a craft outside the queue")
+end)
+
+test("queue says why it stopped", function()
+    startQueue({ [COPPER_BAR] = 9, [TIN_BAR] = 9 })
+    Queue.Add(BRONZE, 3)
+    press("Craft next")
+    Client.Fire("UI_ERROR_MESSAGE", "Requires Forge")
+    assert(Client.Visible("Requires Forge"))
+    press("Craft next")
+    assert(not Client.Visible("Requires Forge"), "a new try clears it")
+    craftOne(BRONZE, 60, {}, {})
+    Client.Wait(0.1)
+    Client.Fire("UI_ERROR_MESSAGE", "Inventory is full")
+    Client.Wait(5)
+    assert(Client.Visible("Inventory is full") and not Queue.IsCrafting(), "full bags between two crafts")
+    equal(Queue.Entries()[1].left, 2)
+    Client.Fire("UI_ERROR_MESSAGE", "Something else")
+    assert(not Client.Visible("Something else"), "later errors do not belong to the queue")
+
+    calls()
+    press("Craft next")
+    cast("START", BRONZE, 61)
+    press("Stop")
+    equal(calls(), "craft 3 2, stop")
+    cast("SUCCEEDED", BRONZE, 61)
+    assert(not Queue.IsCrafting(), "stops after the current craft")
+    equal(Queue.Entries()[1].left, 1)
+
+    press("Craft next")
+    cast("START", BRONZE, 62)
+    Client.now = Client.now + 1
+    Client.Fire("TRADE_SKILL_CLOSE")
+    cast("SUCCEEDED", BRONZE, 62)
+    equal(#Queue.Entries(), 0, "the last craft counts even when the window is closed")
+end)
+
+test("queue editing from the window", function()
+    startQueue({ [COPPER_BAR] = 2, [TIN_BAR] = 2, [COPPER_ORE] = 1 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    press("To queue")
+    press("Max")
+    press("To queue")
+    equal(planText(), BRONZE .. "x2/3", "the same recipe is one entry")
+    PF.UI.OpenProfession(SMELTING, SMELT_COPPER)
+    press("To queue")
+    equal(planText(), BRONZE .. "x2/3 " .. SMELT_COPPER .. "x1/1", "no copper is smelted for bronze that lacks tin")
+end)
+
+test("queue editing: order, amounts, removing", function()
+    startQueue({ [COPPER_ORE] = 5, [TIN_ORE] = 5 })
+    Queue.Add(SMELT_COPPER, 2)
+    Queue.Add(SMELT_TIN, 2)
+    press("Skip")
+    equal(planText(), SMELT_TIN .. "x2/2 " .. SMELT_COPPER .. "x2/2", "skip")
+    press("Up")
+    equal(planText(), SMELT_COPPER .. "x2/2 " .. SMELT_TIN .. "x2/2", "the selected entry moves up")
+    press("Remove")
+    equal(planText(), SMELT_TIN .. "x2/2")
+    Queue.Change(Queue.Entries()[1], -5)
+    equal(planText(), SMELT_TIN .. "x1/1", "at least one")
+    equal(ProfessionForgeCharDB.queue[1].recipe, SMELT_TIN, "saved for the next login")
+    press("Clear")
+    equal(#Queue.Entries(), 0)
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end
