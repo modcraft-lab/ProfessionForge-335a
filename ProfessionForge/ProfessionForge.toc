@@ -19,6 +19,7 @@ Data\Professions.lua
 Data\Recipes.lua
 Data\Items.lua
 Engine\Recipes.lua
+Engine\Craftable.lua
 Game\TradeSkill.lua
 Game\Bags.lua
 UI\Theme.lua

@@ -10,6 +10,10 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Added
 - Addon window (`/pf`): recipes of all 11 professions with icons, skill levels, reagents and requirements, without opening the profession first.
+- The window opens instead of the standard one when a profession is opened. "Standard window" switches back; other players' professions and runeforging always use the standard window.
+- How many times a recipe can be made: from the bags, with the bank, and with missing reagents crafted first. Counted from the items themselves, so spells of other addons cannot change it.
+- "Create" with an amount and "Max"; the amount counts down while crafting.
+- "Can make" filter.
 - Search by recipe and reagent, filters for known and unknown recipes, a click on a reagent opens its recipe.
 - English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
 - Russian names for every item; the name the game server gives is used first.

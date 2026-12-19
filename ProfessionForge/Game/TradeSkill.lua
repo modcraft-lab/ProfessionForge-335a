@@ -3,14 +3,21 @@ PF.Game = { TradeSkill = {} }
 local TradeSkill = PF.Game.TradeSkill
 local Core, Recipes = PF.Core, PF.Engine.Recipes
 
--- Returns the skill line of the open window. Recipe links come from the local spell table,
--- so they are complete before any item data arrives.
+local current        -- skill line open in the client now
+local openedAt = 0
+
+local function RecipeAt(i)
+    local link = GetTradeSkillRecipeLink(i)
+    return link and tonumber(link:match("enchant:(%d+)"))
+end
+
+-- Returns the skill line of the open window, nil when its recipes are not in our data.
+-- Recipe links come from the local spell table, so they are complete before any item data arrives.
 local function Scan()
     if IsTradeSkillLinked() then return end
     local line, found = nil, {}
     for i = 1, GetNumTradeSkills() do
-        local link = GetTradeSkillRecipeLink(i)
-        local id = link and tonumber(link:match("enchant:(%d+)"))
+        local id = RecipeAt(i)
         if id then
             table.insert(found, id)
             line = line or Recipes.Profession(id)
@@ -21,28 +28,88 @@ local function Scan()
     local _, rank, max = GetTradeSkillLine()
     local trade = Core.char.trades[line] or { known = {} }
     trade.rank, trade.max = rank, max
-    -- Collapsed groups and filters hide recipes, so a scan only adds.
     for _, id in ipairs(found) do trade.known[id] = true end
     Core.char.trades[line] = trade
     Core.Emit("TRADE_CHANGED", line)
     return line
 end
 
+-- Collapsed groups and filters left by the standard window hide recipes from the API.
+local function ShowAll()
+    SetTradeSkillItemNameFilter(nil)
+    SetTradeSkillItemLevelFilter(0, 0)
+    SetTradeSkillSubClassFilter(0, 1, 1)
+    SetTradeSkillInvSlotFilter(0, 1, 1)
+    TradeSkillOnlyShowMakeable(nil)
+    ExpandTradeSkillSubClass(0)
+end
+
 -- Saved state of a profession: rank, max, known. nil until its window was opened once.
 function TradeSkill.State(profession) return Core.char.trades[profession] end
 
--- Skill lines the character has. Looking a spell up by name finds only learned spells.
+function TradeSkill.Current() return current end
+
+function TradeSkill.Knows(recipe)
+    local trade = Core.char.trades[Recipes.Profession(recipe)]
+    return trade and trade.known[recipe] or false
+end
+
+-- Looking a spell up by name finds only learned spells.
+local function LearnedSpell(line)
+    local name = GetSpellInfo(PF.Data.professions[line][1])
+    return name and GetSpellInfo(name) and name
+end
+
+-- Skill lines the character has.
 function TradeSkill.Learned()
     local out = {}
-    for line, info in pairs(PF.Data.professions) do
-        local name = GetSpellInfo(info[1])
-        if name and GetSpellInfo(name) then out[line] = true end
+    for line in pairs(PF.Data.professions) do
+        if LearnedSpell(line) then out[line] = true end
     end
     return out
 end
 
+-- Works only from a click. Casting an open profession again would close it.
+function TradeSkill.Open(line)
+    local name = line ~= current and LearnedSpell(line)
+    if name then CastSpellByName(name) end
+end
+
+-- Works only from a click. The list position changes, so it is looked up right before the call.
+function TradeSkill.Craft(recipe, count)
+    for i = 1, GetNumTradeSkills() do
+        if RecipeAt(i) == recipe then
+            DoTradeSkill(i, count)
+            return
+        end
+    end
+end
+
+function TradeSkill.ShowStandard() TradeSkillFrame_Show() end
+
+-- Ends the session with the client, unless the standard window has taken it over.
+function TradeSkill.Close()
+    if current and not TradeSkillFrame:IsShown() then CloseTradeSkill() end
+end
+
+-- The standard window opens from this event. We decide instead: ours for the character's own professions,
+-- the standard one for everything else (another player's link, runeforging).
+UIParent:UnregisterEvent("TRADE_SKILL_SHOW")
 Core.OnEvent("TRADE_SKILL_SHOW", function()
-    local line = Scan()
-    if line then Core.Emit("TRADE_OPENED", line) end
+    TradeSkillFrame_LoadUI() -- other addons expect the frame to exist by now
+    openedAt = GetTime()
+    if not IsTradeSkillLinked() then ShowAll() end
+    current = Scan()
+    if current and not TradeSkillFrame:IsShown() then
+        Core.Emit("TRADE_OPENED", current)
+    else
+        TradeSkillFrame_Show()
+    end
+end)
+Core.OnEvent("TRADE_SKILL_CLOSE", function()
+    if GetTime() - openedAt < 0.1 then return end -- the previous profession closes while the next one opens
+    current = nil
+    Core.Emit("TRADE_CLOSED")
 end)
 Core.OnEvent("TRADE_SKILL_UPDATE", function() Core.Debounce("scan", 0.1, Scan) end)
+Core.OnEvent("UPDATE_TRADESKILL_RECAST", function() Core.Emit("REPEAT_CHANGED", GetTradeskillRepeatCount()) end)

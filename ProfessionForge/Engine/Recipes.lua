@@ -68,29 +68,40 @@ function Recipes.List(profession)
     return lists[profession] or {}
 end
 
--- The recipe that makes an item. Of several, the one with the lowest skill: it is learned first.
+-- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first.
 local makers
-function Recipes.Maker(item)
+function Recipes.Maker(item, accept)
     if not makers then
         makers = {}
         for id, r in pairs(data) do
             local product = not r[ENCHANT] and r[PRODUCT]
-            local best = product and makers[product]
-            if product and (not best or r[YELLOW] < data[best][YELLOW] or (r[YELLOW] == data[best][YELLOW] and id < best)) then
-                makers[product] = id
+            if product then
+                makers[product] = makers[product] or {}
+                table.insert(makers[product], id)
             end
         end
+        for _, list in pairs(makers) do
+            table.sort(list, function(a, b)
+                if data[a][YELLOW] ~= data[b][YELLOW] then return data[a][YELLOW] < data[b][YELLOW] end
+                return a < b
+            end)
+        end
     end
-    return makers[item]
+    local list = makers[item]
+    if not list then return end
+    for _, id in ipairs(accept and list or {}) do
+        if accept(id) then return id end
+    end
+    return list[1]
 end
 
 -- textOf(id) -> lower-case text to search in; query must be lower-case too. Every word must be found.
--- known: nil for all recipes, or { wanted = true|false, set = { [id] = true } }.
-function Recipes.Filter(list, query, textOf, known)
+-- accept(id): optional further condition.
+function Recipes.Filter(list, query, textOf, accept)
     local words, out = {}, {}
     for word in query:gmatch("%S+") do table.insert(words, word) end
     for _, id in ipairs(list) do
-        local ok = not known or ((known.set[id] or false) == known.wanted)
+        local ok = not accept or accept(id)
         for i = 1, ok and #words or 0 do
             if not textOf(id):find(words[i], 1, true) then ok = false; break end
         end

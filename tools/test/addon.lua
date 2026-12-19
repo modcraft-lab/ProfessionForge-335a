@@ -19,7 +19,21 @@ end
 local function search(text)
     for _, f in ipairs(Client.frames) do if f.kind == "EditBox" then f:SetText(text) end end
 end
-local function click(button) button.scripts.OnClick(button) end
+local function click(button)
+    assert(not button.disabled, "the button is disabled")
+    button.scripts.OnClick(button)
+end
+local function press(text) click(assert(Client.Visible(PF.L[text]), "no button " .. text).parent) end
+local function calls()
+    local text = table.concat(Client.calls, ", ")
+    wipe(Client.calls)
+    return text
+end
+local function openTrade(trade)
+    Client.trade = trade
+    Client.Fire("TRADE_SKILL_SHOW")
+    calls()
+end
 
 test("audit: every recipe follows the same rules", function()
     local bad, count = {}, 0
@@ -132,24 +146,30 @@ test("opening a profession records known recipes and the rank", function()
     assert(state.known[TRUESILVER], "a hidden recipe stays known")
     equal(opened, 1)
 
-    Client.trade = { rank = 450, max = 450, linked = true, recipes = { 2657 } }
-    Client.Fire("TRADE_SKILL_SHOW")
+    openTrade({ rank = 450, max = 450, linked = true, recipes = { 2657 } })
+    assert(TradeSkillFrame:IsShown(), "another player's profession opens in the standard window")
+    TradeSkillFrame:Hide()
     equal(state.rank, 261, "another player's profession is ignored")
     assert(not state.known[2657])
 end)
 
 test("filters, search and empty states", function()
-    click(Client.Visible(PF.L["Known"]).parent)
-    equal(#list().values, 2, "known")
-    click(Client.Visible(PF.L["Unknown"]).parent)
+    PF.UI.OpenProfession(SMELTING)
+    equal(#list().values, 2, "known recipes come first")
+    press("Unknown")
     equal(#list().values, #Recipes.List(SMELTING) - 2, "unknown")
-    click(Client.Visible(PF.L["All"]).parent)
+    equal(list().selected, list().values[1], "details follow the list")
+    Client.bank[2840], Client.bank[3576] = 4, 4
+    press("Can make")
+    equal(table.concat(list().values, " "), tostring(BRONZE), "can make")
+    wipe(Client.bank)
+    press("All")
     search(russian and "ВЫПЛАВКА бронз" or "SMELT bronz")
     equal(list().values[1], BRONZE, "search by words")
     search("zzz")
     equal(#list().values, 0)
     assert(Client.Visible(PF.L["No recipes match the search."]))
-    click(Client.Visible(PF.L["Reset search"]).parent)
+    press("Reset search")
     equal(#list().values, #Recipes.List(SMELTING), "after reset")
 end)
 
@@ -175,7 +195,7 @@ test("a reagent opens its recipe, even of another profession, and Back returns",
     end
     equal(list().selected, BRONZE)
     equal(ProfessionForgeCharDB.profession, SMELTING)
-    click(Client.Visible(PF.L["Back"]).parent)
+    press("Back")
     equal(list().selected, recipe)
     equal(ProfessionForgeCharDB.profession, 164)
     assert(not Client.Visible(PF.L["Back"]), "nothing left to return to")
@@ -202,6 +222,111 @@ test("language switches without a reload", function()
     slash("ru") -- the Russian tables exist only on a Russian client
     assert(Client.Visible(Locales.names[GetLocale()].professions[164]))
     equal(Locales.names.ruRU ~= nil, russian, "Russian names loaded")
+end)
+
+local SMELT_COPPER, COPPER_ORE, TIN_BAR, SMELT_TIN, TIN_ORE, COPPER_BAR = 2657, 2770, 3576, 3304, 2771, 2840
+
+test("our window replaces the standard one", function()
+    ProfessionForgeWindow:Hide()
+    openTrade({ rank = 100, max = 150, recipes = { "header" }, all = { "header", SMELT_COPPER, SMELT_TIN, BRONZE } })
+    assert(ProfessionForgeWindow:IsShown(), "opens by itself, even with collapsed groups")
+    assert(not TradeSkillFrame:IsShown(), "the standard window stays closed")
+
+    UIParent.shown = false
+    ProfessionForgeWindow.scripts.OnHide(ProfessionForgeWindow)
+    UIParent.shown = true
+    equal(calls(), "", "hiding the interface does not end the session")
+    ProfessionForgeWindow:Hide()
+    equal(calls(), "close", "closing the window ends the session")
+    equal(PF.Game.TradeSkill.Current(), nil)
+
+    openTrade({ rank = 100, max = 150, recipes = { BRONZE } })
+    Client.now = Client.now + 5
+    Client.Fire("TRADE_SKILL_CLOSE")
+    assert(not ProfessionForgeWindow:IsShown(), "the window closes with the profession")
+    equal(calls(), "")
+
+    openTrade({ rank = 100, max = 150, recipes = { BRONZE } })
+    press("Standard window")
+    assert(TradeSkillFrame:IsShown() and not ProfessionForgeWindow:IsShown())
+    equal(calls(), "", "the session goes over to the standard window")
+    TradeSkillFrame:Hide()
+    calls()
+
+    openTrade({ rank = 1, max = 450, recipes = { 53341 } }) -- runeforging has no data here
+    assert(TradeSkillFrame:IsShown() and not ProfessionForgeWindow:IsShown(), "unsupported profession")
+    TradeSkillFrame:Hide()
+    openTrade({ rank = 100, max = 150, recipes = { SMELT_COPPER, SMELT_TIN, BRONZE } })
+    Client.Fire("TRADE_SKILL_CLOSE")
+    assert(ProfessionForgeWindow:IsShown(), "closing of the previous profession does not close the new one")
+end)
+
+test("how many can be made", function()
+    local bags, bank, deep = PF.Game.Bags.Craftable, Client.bank, PF.Game.Bags.CraftableDeep
+    Client.bags[COPPER_BAR], Client.bags[TIN_BAR] = 3, 5
+    equal(table.concat({ bags(BRONZE) }, " "), "3 3")
+    bank[COPPER_BAR] = 10
+    equal(table.concat({ bags(BRONZE) }, " "), "3 5", "with bank")
+    bank[TIN_ORE] = 4
+    equal(deep(BRONZE), 9, "tin ore is smelted")
+    bank[COPPER_ORE] = 100
+    equal(deep(BRONZE), 9, "tin is still the limit")
+    PF.Game.TradeSkill.State(SMELTING).known[SMELT_TIN] = nil
+    equal(deep(BRONZE), 5, "only known recipes count")
+    PF.Game.TradeSkill.State(SMELTING).known[SMELT_TIN] = true
+
+    -- Disenchanting or any other spell of any addon changes nothing while the reagents are in place.
+    for _ = 1, 5 do
+        Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Disenchant", "", 7)
+        Client.Fire("BAG_UPDATE", 0)
+        Client.Wait(1)
+    end
+    equal(table.concat({ bags(BRONZE) }, " "), "3 5", "after foreign casts")
+end)
+
+test("one material is not promised twice", function()
+    local Craftable, all = PF.Engine.Craftable, function() return true end
+    for line in pairs(PF.Data.professions) do
+        for _, id in ipairs(Recipes.List(line)) do
+            local function ten() return 10 end
+            assert(Craftable.Deep(id, ten, all) >= Craftable.Direct(id, ten), "deep below direct: " .. id)
+            equal(Craftable.Deep(id, function() return 0 end, all), 0, "something from nothing: " .. id)
+        end
+    end
+    -- Bronze Tube needs 2 bronze bars and a flux; the stock has ore for 4 bars and the flux for many.
+    local stock = { [COPPER_ORE] = 2, [TIN_ORE] = 2, [2880] = 50 }
+    equal(Craftable.Deep(3938, function(item) return stock[item] or 0 end, all), 2)
+end)
+
+test("crafting from the window", function()
+    Client.learned["spell2656"] = "x"
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    press("Max")
+    press("Create")
+    equal(calls(), "craft 3 3", "list position and amount")
+    Client.trade.recipes = { "header", BRONZE, SMELT_COPPER }
+    press("+")
+    press("Create")
+    equal(calls(), "craft 2 3", "the position is looked up again, the amount is limited by the bags")
+    Client.repeats = 2
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    press("Create")
+    equal(calls(), "craft 2 2", "the amount counts down")
+
+    wipe(Client.bags)
+    Client.bank[TIN_BAR] = 1
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(1)
+    assert(Client.Visible(PF.L["Reagents are in the bank"]))
+    assert(Client.Visible(PF.L["Create"]).parent.disabled)
+    wipe(Client.bank)
+    PF.UI.OpenProfession(SMELTING, SMELT_TIN)
+    assert(Client.Visible(PF.L["Not enough reagents"]))
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    press("Open profession")
+    equal(calls(), "cast spell25229")
+    PF.UI.OpenProfession(164)
+    assert(Client.Visible(PF.L["Profession not learned"]))
 end)
 
 function ListTests() return table.concat(order, "\n") end

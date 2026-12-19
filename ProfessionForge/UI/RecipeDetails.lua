@@ -19,6 +19,75 @@ end
 
 local function hideTooltip() GameTooltip:Hide() end
 
+-- Amount, "Max" and "Create" at the bottom of the recipe, with the reason when crafting is impossible.
+local function CraftBar(view)
+    local bar = CreateFrame("Frame", nil, view)
+    bar:SetPoint("BOTTOMLEFT", 14, 12)
+    bar:SetPoint("BOTTOMRIGHT", -14, 12)
+    bar:SetHeight(24)
+    local TradeSkill, Bags = PF.Game.TradeSkill, PF.Game.Bags
+    local recipe, limit, opens = nil, 0, false
+
+    local amount
+    local function set(n) amount:SetText(tostring(math.max(1, math.min(n, limit)))) end
+    local function get() return tonumber(amount:GetText()) or 1 end
+
+    local less = UI.Button(bar, 24, function() set(get() - 1) end)
+    less.label:SetText("-")
+    less:SetPoint("LEFT", 0, 0)
+    amount = UI.EditBox(bar, 48, function() end)
+    amount:SetNumeric(true)
+    amount:SetJustifyH("CENTER")
+    amount.panel:SetPoint("LEFT", less, "RIGHT", 4, 0)
+    local more = UI.Button(bar, 24, function() set(get() + 1) end)
+    more.label:SetText("+")
+    more:SetPoint("LEFT", amount.panel, "RIGHT", 4, 0)
+    local max = UI.Button(bar, 56, function() set(limit) end)
+    max:SetPoint("LEFT", more, "RIGHT", 4, 0)
+
+    local create = UI.Button(bar, 150, function()
+        amount:ClearFocus()
+        if opens then
+            TradeSkill.Open(Recipes.Profession(recipe))
+        else
+            set(get())
+            TradeSkill.Craft(recipe, get())
+        end
+    end)
+    create:SetPoint("RIGHT", 0, 0)
+    local reason = UI.Text(bar, nil, C.short)
+    reason:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 6)
+
+    function bar:SetRecipe(id)
+        local line = Recipes.Profession(id)
+        local fromBags, withBank = Bags.Craftable(id)
+        local learned = TradeSkill.Learned()[line]
+        opens = learned and TradeSkill.Current() ~= line or false
+        limit = fromBags
+        if id ~= recipe then amount:SetText("1") end
+        recipe = id
+
+        local why
+        if not learned then
+            why = L["Profession not learned"]
+        elseif not opens and not TradeSkill.Knows(id) then
+            why = L["Not learned"]
+        elseif not opens and fromBags == 0 then
+            why = withBank > 0 and L["Reagents are in the bank"] or L["Not enough reagents"]
+        end
+        reason:SetText(why or "")
+        create.label:SetText(opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"])
+        create:SetUsable(not why)
+        max.label:SetText(L["Max"])
+        -- An enchant is applied to one chosen item at a time.
+        local counted = not why and not opens and not Recipes.IsEnchant(id)
+        for _, part in ipairs({ less, amount.panel, more, max }) do UI.Toggle(part, counted) end
+    end
+
+    PF.Core.On("REPEAT_CHANGED", function(left) if left > 0 then amount:SetText(tostring(left)) end end)
+    return bar
+end
+
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked.
 function UI.RecipeDetails(parent, onOpen)
     local view = UI.Panel(parent)
@@ -70,13 +139,14 @@ function UI.RecipeDetails(parent, onOpen)
         row:SetScript("OnEnter", function(self) PF.Core.ShowItemTooltip(self, self.item, UI.ItemName(self.item)) end)
         row:SetScript("OnLeave", hideTooltip)
         row:SetScript("OnClick", function(self)
-            local maker = Recipes.Maker(self.item)
+            local maker = Recipes.Maker(self.item, PF.Game.TradeSkill.Knows)
             if maker then onOpen(maker) end
         end)
         rows[i] = row
     end
     view.hint = UI.Text(view, nil, C.muted)
-    view.hint:SetPoint("BOTTOMLEFT", 14, 14)
+    view.hint:SetPoint("BOTTOMLEFT", 14, 62)
+    local craft = CraftBar(view)
 
     -- known: true, false, or nil when the profession was never opened.
     function view:SetRecipe(id, known)
@@ -92,23 +162,31 @@ function UI.RecipeDetails(parent, onOpen)
         if tools ~= "" then table.insert(lines, L["Requires: %s"]:format(tools)) end
         if focus then table.insert(lines, L["Requires: %s"]:format((Locales.Name("focuses", focus)))) end
         if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
+        local fromBags, withBank = PF.Game.Bags.Craftable(id)
+        local deep = PF.Game.Bags.CraftableDeep(id)
+        local can = { UI.Paint(fromBags, fromBags > 0 and C.enough or C.muted) }
+        if withBank > fromBags then table.insert(can, UI.Paint(L["with bank: %d"]:format(withBank), C.bank)) end
+        if deep > withBank then table.insert(can, L["with crafted reagents: %d"]:format(deep)) end
+        table.insert(lines, L["Can make: %s"]:format(table.concat(can, ", ")))
         self.info:SetText(table.concat(lines, "\n"))
 
         local used, makeable = 0, false
         for item, need in Recipes.Reagents(id) do
             used = used + 1
-            local row, have = rows[used], PF.Game.Bags.CountWithBank(item)
+            local row, have = rows[used], PF.Game.Bags.Count(item)
+            local bank = PF.Game.Bags.CountWithBank(item) - have
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
             row.name:SetText(UI.ItemName(item))
-            row.count:SetText(have .. " / " .. need)
-            row.count:SetTextColor(unpack(have >= need and C.enough or C.short))
+            local color = have >= need and C.enough or have + bank >= need and C.bank or C.short
+            row.count:SetText((bank > 0 and UI.Paint(L["bank: %d"]:format(bank), C.bank) .. "   " or "") .. UI.Paint(have .. " / " .. need, color))
             makeable = makeable or Recipes.Maker(item) ~= nil
             row:Show()
         end
         for i = used + 1, MAX_REAGENTS do rows[i]:Hide() end
         self.reagentsTitle:SetText(L["Reagents"])
         self.hint:SetText(makeable and L["Click a reagent to see how it is made."] or "")
+        craft:SetRecipe(id)
     end
     return view
 end

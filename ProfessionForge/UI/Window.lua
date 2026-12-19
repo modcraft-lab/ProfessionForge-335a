@@ -10,6 +10,8 @@ local function refreshHeader()
     local state = PF.Game.TradeSkill.State(profession)
     window.title:SetText((Locales.Name("professions", profession)))
     window.rank:SetText(state and L["Skill: %d / %d"]:format(state.rank, state.max) or "")
+    window.standard.label:SetText(L["Standard window"])
+    UI.Toggle(window.standard, PF.Game.TradeSkill.Current() ~= nil)
     local learned = PF.Game.TradeSkill.Learned()
     for line, button in pairs(window.professions) do
         button.hint = Locales.Name("professions", line)
@@ -44,7 +46,10 @@ local function create()
     for line in pairs(PF.Data.professions) do table.insert(lines, line) end
     table.sort(lines)
     for i, line in ipairs(lines) do
-        local b = UI.IconButton(window, 32, function() UI.OpenProfession(line) end)
+        local b = UI.IconButton(window, 32, function()
+            UI.OpenProfession(line)
+            PF.Game.TradeSkill.Open(line)
+        end)
         b:SetPoint("TOPLEFT", 14 + (i - 1) * 36, -14)
         UI.SetIcon(b.icon, PF.Data.professions[line][2])
         window.professions[line] = b
@@ -56,6 +61,15 @@ local function create()
     local close = UI.Button(window, 24, function() window:Hide() end)
     close.label:SetText("X")
     close:SetPoint("TOPRIGHT", -12, -12)
+    window.standard = UI.Button(window, 130, function()
+        PF.Game.TradeSkill.ShowStandard()
+        window:Hide()
+    end)
+    window.standard:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    window:SetScript("OnHide", function(self)
+        -- Also runs when the whole interface is hidden; the window is still "shown" then.
+        if not self:IsShown() then PF.Game.TradeSkill.Close() end
+    end)
 
     window.recipes = UI.RecipesView(window)
     window.recipes:SetPoint("TOPLEFT", 12, -56)
@@ -88,8 +102,9 @@ end
 
 Core.On("READY", function() Locales.SetLanguage(Core.account.language) end)
 Core.On("TRADE_OPENED", function(line)
-    if window and window:IsShown() and line ~= Core.char.profession then UI.OpenProfession(line) end
+    if not window or not window:IsShown() or line ~= Core.char.profession then UI.OpenProfession(line) else refresh() end
 end)
+Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
 Core.On("TRADE_CHANGED", function() refresh() end)
 Core.On("BAGS_CHANGED", function() refresh() end)
 

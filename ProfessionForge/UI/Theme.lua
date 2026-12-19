@@ -13,7 +13,7 @@ UI.colors = {
     hover = { 0.22, 0.145, 0.055, 0.98 }, hoverEdge = { 0.88, 0.68, 0.26 }, hoverText = { 1.00, 0.90, 0.48 },
     active = { 0.38, 0.22, 0.065, 0.98 }, activeEdge = { 0.98, 0.78, 0.26 }, activeText = { 1.00, 0.88, 0.32 },
     title = { 1.00, 0.86, 0.45 }, text = { 0.90, 0.86, 0.78 }, muted = { 0.60, 0.57, 0.50 },
-    enough = { 0.45, 0.85, 0.45 }, short = { 0.95, 0.40, 0.32 },
+    enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, short = { 0.95, 0.40, 0.32 },
     -- Recipe difficulty, as in the standard window.
     orange = { 1.00, 0.50, 0.25 }, yellow = { 1.00, 1.00, 0.00 }, green = { 0.25, 0.75, 0.25 }, grey = { 0.55, 0.55, 0.55 },
 }
@@ -33,6 +33,12 @@ function UI.Text(parent, font, color, justify)
     fs:SetJustifyH(justify or "LEFT")
     fs:SetTextColor(unpack(color or C.text))
     return fs
+end
+
+-- A part of a text in one of the colors above.
+function UI.Paint(text, color)
+    local function byte(x) return math.floor(x * 255 + 0.5) end
+    return string.format("|cff%02x%02x%02x%s|r", byte(color[1]), byte(color[2]), byte(color[3]), text)
 end
 
 function UI.Toggle(region, shown)
@@ -81,6 +87,10 @@ local function base(parent, width, height, onClick)
         self.active = active
         paint(self)
     end
+    function b:SetUsable(usable)
+        if usable then self:Enable() else self:Disable() end
+        self:SetAlpha(usable and 1 or 0.4)
+    end
     return b
 end
 
@@ -102,8 +112,8 @@ function UI.IconButton(parent, size, onClick)
     return b
 end
 
--- onChange receives the text; the placeholder is visible while the box is empty.
-function UI.SearchBox(parent, width, onChange)
+-- box.panel is the visible frame to position. onChange receives the text typed or set.
+function UI.EditBox(parent, width, onChange)
     local panel = UI.Panel(parent)
     panel:SetWidth(width)
     panel:SetHeight(24)
@@ -113,12 +123,10 @@ function UI.SearchBox(parent, width, onChange)
     box:SetPoint("BOTTOMRIGHT", -8, 2)
     box:SetAutoFocus(false)
     box:SetFontObject(GameFontHighlightSmall)
-    box.placeholder = UI.Text(box, nil, C.muted)
-    box.placeholder:SetPoint("LEFT", 0, 0)
     box:SetScript("OnEscapePressed", box.ClearFocus)
     box:SetScript("OnEnterPressed", box.ClearFocus)
     box:SetScript("OnTextChanged", function(self)
-        UI.Toggle(self.placeholder, self:GetText() == "")
+        if self.placeholder then UI.Toggle(self.placeholder, self:GetText() == "") end
         onChange(self:GetText())
     end)
     return box

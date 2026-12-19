@@ -7,7 +7,7 @@ local locale
 function SetClientLocale(name) locale = name end
 function GetLocale() return locale end
 
-Client = { now = 0, bags = {}, cached = {}, learned = {}, trade = nil, frames = {}, tooltip = {} }
+Client = { now = 0, bags = {}, bank = {}, cached = {}, learned = {}, trade = nil, calls = {}, frames = {}, tooltip = {} }
 
 local Widget = {}
 Widget.__index = function(_, key)
@@ -33,7 +33,14 @@ function Widget:GetThumbTexture() return self.thumb end
 function Widget:SetScript(event, handler) self.scripts[event] = handler end
 function Widget:RegisterEvent(event) self.events[event] = true end
 function Widget:Show() self.shown = true end
-function Widget:Hide() self.shown = false end
+function Widget:UnregisterEvent(event) self.events[event] = nil end
+function Widget:Enable() self.disabled = false end
+function Widget:Disable() self.disabled = true end
+function Widget:Hide()
+    if not self.shown then return end
+    self.shown = false
+    if self.scripts.OnHide then self.scripts.OnHide(self) end
+end
 function Widget:IsShown() return self.shown end
 function Widget:SetHeight(height) self.height = height end
 function Widget:GetHeight() return self.height or 436 end
@@ -78,15 +85,38 @@ function Client.Visible(text)
         while shown and w do shown, w = w.shown, w.parent end
         if shown then return f end
     end
+    return nil
 end
 
 function GetTime() return Client.now end
 function SecondsToTime(seconds) return math.floor(seconds / 3600) .. " h" end
 function GetItemInfo(item) return Client.cached[item] end
-function GetItemCount(item) return Client.bags[item] or 0 end
+function GetItemCount(item, withBank) return (Client.bags[item] or 0) + (withBank and Client.bank[item] or 0) end
 function GetSpellInfo(spell) return type(spell) == "number" and "spell" .. spell or Client.learned[spell] end
 
 -- Client.trade = { rank, max, linked, recipes = { spell or "header", ... } }
+-- The standard window is loaded on demand, and closing it ends the session, as in the real client.
+UIParent:RegisterEvent("TRADE_SKILL_SHOW")
+UIParent.scripts.OnEvent = function() TradeSkillFrame_LoadUI(); TradeSkillFrame_Show() end
+function TradeSkillFrame_LoadUI()
+    if TradeSkillFrame then return end
+    TradeSkillFrame = new("Frame", UIParent)
+    TradeSkillFrame.shown = false
+    TradeSkillFrame.scripts.OnHide = function() CloseTradeSkill() end
+end
+function TradeSkillFrame_Show() TradeSkillFrame.shown = true end
+local function record(name) return function(...) table.insert(Client.calls, table.concat({ name, ... }, " ")) end end
+DoTradeSkill, CastSpellByName = record("craft"), record("cast")
+function CloseTradeSkill()
+    table.insert(Client.calls, "close")
+    Client.now = Client.now + 1
+    Client.Fire("TRADE_SKILL_CLOSE")
+end
+local function nothing() end
+SetTradeSkillItemNameFilter, SetTradeSkillItemLevelFilter, SetTradeSkillSubClassFilter = nothing, nothing, nothing
+SetTradeSkillInvSlotFilter, TradeSkillOnlyShowMakeable = nothing, nothing
+function ExpandTradeSkillSubClass() Client.trade.recipes = Client.trade.all or Client.trade.recipes end
+function GetTradeskillRepeatCount() return Client.repeats end
 function IsTradeSkillLinked() return Client.trade.linked end
 function GetNumTradeSkills() return #Client.trade.recipes end
 function GetTradeSkillLine() return "name", Client.trade.rank, Client.trade.max end
