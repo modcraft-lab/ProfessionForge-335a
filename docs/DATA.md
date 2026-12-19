@@ -14,11 +14,11 @@
 | Предмети: якість, рівень, ціна | `item_template` (AzerothCore) | Є локально з DungeonJourney |
 | Назви предметів ruRU | `DungeonJourney/Locales/ruRU_Items.lua`, решта з AzerothCore | Покриття не рахували |
 | Квести й умови | `quest_template`, `quest_template_addon`, `conditions` | Є локально з DungeonJourney |
-| Тренери, торговці, здобич, відкриття | AzerothCore, список нижче | Треба завантажити |
+| Тренери, торговці, здобич, відкриття | AzerothCore, список нижче | Завантажено, ще не розібрано |
 
 Беремо лише стандартні архіви (`patch-enUS-3` і старші за порядком). Архіви HD-патчів свідомо пропускаємо, бо в інших гравців їх немає.
 
-### Чого бракує з AzerothCore
+### Таблиці AzerothCore
 
 Репозиторій `azerothcore/azerothcore-wotlk`, папка `data/sql/base/db_world`, разом близько 3 МБ:
 
@@ -27,7 +27,9 @@
 - здобич: `item_loot_template`, `reference_loot_template`, `skinning_loot_template`, `spell_loot_template`;
 - особливі механіки: `skill_discovery_template`, `skill_extra_item_template`, `skill_perfect_item_template`, `prospecting_loot_template`, `milling_loot_template`, `disenchant_loot_template`.
 
-Файли зберігаємо в `tools/sources/` (не в git) разом із номером коміту AzerothCore, з якого їх узято.
+Файли лежать у `tools/sources/` (не в git). Коміт AzerothCore `ea4963623764` і SHA-256 кожного файлу записані в `tools/sources.json`. Завантажити знову: `node tools/fetch_sources.mjs`.
+
+Таблиці, позначені «є локально з DungeonJourney», поки що лежать поза цим репозиторієм. Перед генератором M2 їх треба додати до того самого списку.
 
 ## Базові числа
 

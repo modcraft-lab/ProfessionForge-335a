@@ -22,7 +22,13 @@
 Потрібен Node.js 22 або новіший. Пакети встановлювати не треба.
 
 ```powershell
+node tools/fetch_sources.mjs
+```
+
+```powershell
 node tools/check.mjs
 ```
+
+Перша команда потрібна один раз: вона завантажує `luacheck` і таблиці AzerothCore.
 
 Скриптам, які читають клієнт, потрібен шлях до нього: скопіюйте `tools/local.example.json` у `tools/local.json` і впишіть свій.

@@ -1,0 +1,7 @@
+## Interface: 30300
+## Title: ProfessionForge Probe
+## Notes: Temporary test addon for stage M0. Type /pfprobe.
+## Version: 0.0.1
+## SavedVariables: ProfessionForgeProbeDB
+
+Probe.lua

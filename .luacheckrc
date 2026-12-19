@@ -2,7 +2,7 @@
 std = "lua51"
 max_line_length = false
 self = false
-include_files = { "ProfessionForge/**/*.lua" }
+include_files = { "ProfessionForge/**/*.lua", "tools/probe/**/*.lua" }
 ignore = { "212/self", "212/event", "211/_.*" }
 files["ProfessionForge/Data"] = { ignore = { "631" } }
 globals = { "SlashCmdList", "ProfessionForgeDB", "ProfessionForgeCharDB", "SLASH_PROFESSIONFORGE1", "SLASH_PROFESSIONFORGE2" }
@@ -11621,6 +11621,7 @@ read_globals = {
   "atan",
   "atan2",
   "band",
+  "bit",
   "bnot",
   "bor",
   "bottomShownFrame",
@@ -11628,9 +11629,12 @@ read_globals = {
   "byte",
   "ceil",
   "char",
+  "collectgarbage",
   "concat",
+  "coroutine",
   "cos",
   "cosh",
+  "date",
   "days",
   "debugbreak",
   "debugdump",
@@ -11691,6 +11695,7 @@ read_globals = {
   "language",
   "ldexp",
   "len",
+  "loadstring",
   "log",
   "log10",
   "lower",
@@ -11706,6 +11711,7 @@ read_globals = {
   "newproxy",
   "numEntries",
   "pow",
+  "print",
   "questFrame",
   "rad",
   "random",
@@ -11754,6 +11760,7 @@ read_globals = {
   "tanh",
   "text",
   "texture",
+  "time",
   "timeSent",
   "tinsert",
   "tomtest",
@@ -11764,3 +11771,4 @@ read_globals = {
   "uvarInfo",
   "wipe",
 }
+files["tools/probe"] = { globals = { "ProfessionForgeProbeDB", "SLASH_PFPROBE1" } }
