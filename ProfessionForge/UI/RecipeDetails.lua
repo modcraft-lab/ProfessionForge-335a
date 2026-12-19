@@ -161,6 +161,9 @@ function UI.RecipeDetails(parent, onOpen)
         local focus, tools, cooldown = Recipes.Focus(id), requirements(id), Recipes.Cooldown(id)
         if tools ~= "" then table.insert(lines, L["Requires: %s"]:format(tools)) end
         if focus then table.insert(lines, L["Requires: %s"]:format((Locales.Name("focuses", focus)))) end
+        local product = Recipes.Product(id)
+        local level = product and PF.Data.items[product][7] or 0
+        if level > 1 and not Recipes.IsEnchant(id) then table.insert(lines, L["Requires level: %d"]:format(level)) end
         if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
         local fromBags, withBank = PF.Game.Bags.Craftable(id)
         local deep = PF.Game.Bags.CraftableDeep(id)

@@ -22,7 +22,7 @@ function Locales.MatchesClient()
     return language == client or (language == "enUS" and client == "enGB")
 end
 
--- kind: recipes, items, professions, tools, focuses.
+-- kind: recipes, items, groups, professions, tools, focuses.
 function Locales.Name(kind, id) return Locales.names[language][kind][id] end
 
 -- string.lower() in Lua 5.1 handles only ASCII. Also folds the letter yo into ye, as players type it.

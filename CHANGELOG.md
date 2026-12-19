@@ -14,6 +14,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - How many times a recipe can be made: from the bags, with the bank, and with missing reagents crafted first. Counted from the items themselves, so spells of other addons cannot change it.
 - "Create" with an amount and "Max"; the amount counts down while crafting.
 - "Can make" filter.
+- Collapsible groups for all recipes: gear by material and slot, enchants by slot, other items by kind. A button switches to a plain list by skill level.
+- Required character level of the crafted item.
 - Search by recipe and reagent, filters for known and unknown recipes, a click on a reagent opens its recipe.
 - English and Russian, switched with `/pf en`, `/pf ru` or `/pf auto` without a reload.
 - Russian names for every item; the name the game server gives is used first.

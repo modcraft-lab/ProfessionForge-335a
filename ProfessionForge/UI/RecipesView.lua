@@ -24,13 +24,25 @@ local FILTERS = {
     end,
 }
 
+-- List rows: a group is a table, a recipe is its spell ID. A search opens every group.
+local function rowsByGroup(ids, open)
+    local rows = {}
+    for _, group in ipairs(Recipes.Groups(ids)) do
+        group.open = open or not PF.Core.char.collapsed[group.id]
+        table.insert(rows, group)
+        for _, id in ipairs(group.open and group.recipes or {}) do table.insert(rows, id) end
+    end
+    return rows
+end
+
 function UI.RecipesView(parent)
     local view = CreateFrame("Frame", nil, parent)
     local profession, state
     local history = {} -- recipes to return to after following a reagent
     local filter       -- nil: known recipes once the profession was opened, all recipes before that
     local query = ""
-    local list, details, search, back, empty, reset, count, legend
+    local list, details, search, back, empty, reset, count, legend, order
+    local shown = {}   -- recipes that passed the filters, also those inside collapsed groups
     local pills = {}
 
     local left = UI.Panel(view)
@@ -40,9 +52,11 @@ function UI.RecipesView(parent)
 
     local function refresh(keep)
         local active = filter or (state and "Known" or "All")
-        local values = Recipes.Filter(Recipes.List(profession), Locales.Lower(query), textOf, FILTERS[active])
-        list:SetValues(values, keep)
-        count:SetText(L["Recipes: %d"]:format(#values))
+        shown = Recipes.Filter(Recipes.List(profession), Locales.Lower(query), textOf, FILTERS[active])
+        list:SetValues(PF.Core.char.flat and shown or rowsByGroup(shown, query ~= ""), keep)
+        count:SetText(L["Recipes: %d"]:format(#shown))
+        order.label:SetText(PF.Core.char.flat and L["By skill"] or L["By group"])
+        order.hint = L["Show by group or by skill level"]
 
         pills.All.label:SetText(L["All"])
         pills.Known.label:SetText(L["Known"])
@@ -57,9 +71,9 @@ function UI.RecipesView(parent)
         local neverOpened = (active == "Known" or active == "Makeable") and not state
         empty:SetText(neverOpened and L["Open this profession once, and known recipes will be marked here."]
             or active == "Makeable" and query == "" and L["Not enough reagents"] or L["No recipes match the search."])
-        UI.Toggle(empty, #values == 0)
+        UI.Toggle(empty, #shown == 0)
         reset.label:SetText(L["Reset search"])
-        UI.Toggle(reset, #values == 0 and query ~= "")
+        UI.Toggle(reset, #shown == 0 and query ~= "")
     end
 
     local function select(id)
@@ -71,10 +85,11 @@ function UI.RecipesView(parent)
 
     -- Keeps the details in step with the list after the list itself was replaced.
     local function selectFirst()
-        for _, id in ipairs(list.values) do
+        for _, id in ipairs(shown) do
             if id == list.selected then return end
         end
-        select(list.values[1] or list.selected or Recipes.List(profession)[1])
+        local first = shown[1] and Recipes.Groups(shown)[1].recipes[1]
+        select(first or list.selected or Recipes.List(profession)[1])
         list:Draw()
     end
 
@@ -99,7 +114,19 @@ function UI.RecipesView(parent)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
         row.name:SetPoint("RIGHT", row.can, "LEFT", -6, 0)
         row.name:SetHeight(14) -- one line; a longer name is cut with dots
-    end, function(row, id)
+        row.group = UI.Text(row, "GameFontNormalSmall", C.title)
+        row.group:SetPoint("LEFT", 6, 0)
+    end, function(row, value)
+        local group = type(value) == "table" and value
+        for _, part in ipairs({ row.icon, row.name, row.can }) do UI.Toggle(part, not group) end
+        UI.Toggle(row.group, group)
+        if group then
+            row.group:SetText((group.open and "-  " or "+  ") .. Locales.Name("groups", group.id))
+            row.level:SetText(#group.recipes)
+            row:SetAlpha(1)
+            return
+        end
+        local id = value
         UI.SetIcon(row.icon, Recipes.Icon(id))
         row.name:SetText((Locales.Name("recipes", id)))
         row.name:SetTextColor(unpack(state and C[Recipes.Color(id, state.rank)] or C.text))
@@ -108,9 +135,14 @@ function UI.RecipesView(parent)
         row.can:SetText((fromBags > 0 and UI.Paint("[" .. fromBags .. "]", C.enough) or "")
             .. (withBank > fromBags and UI.Paint("[" .. withBank .. "]", C.bank) or ""))
         row:SetAlpha(state and not state.known[id] and 0.55 or 1)
-    end, function(id)
-        wipe(history)
-        select(id)
+    end, function(value)
+        if type(value) == "table" then
+            if query ~= "" then return end -- a search keeps every group open
+            PF.Core.char.collapsed[value.id] = value.open or nil
+        else
+            wipe(history)
+            select(value)
+        end
         refresh(true)
     end)
     list:SetPoint("TOPLEFT", 8, -68)
@@ -123,13 +155,18 @@ function UI.RecipesView(parent)
     details:SetPoint("TOPLEFT", left, "TOPRIGHT", 8, 0)
     details:SetPoint("BOTTOMRIGHT", 0, 0)
 
-    search = UI.EditBox(left, 384, function(text)
+    search = UI.EditBox(left, 284, function(text)
         query = text
         if profession then refresh() end
     end)
     search.placeholder = UI.Text(search, nil, C.muted)
     search.placeholder:SetPoint("LEFT", 0, 0)
     search.panel:SetPoint("TOPLEFT", 8, -8)
+    order = UI.Button(left, 94, function()
+        PF.Core.char.flat = not PF.Core.char.flat
+        refresh()
+    end)
+    order:SetPoint("LEFT", search.panel, "RIGHT", 6, 0)
     for i, key in ipairs({ "Known", "Makeable", "Unknown", "All" }) do
         pills[key] = UI.Button(left, 93, function()
             filter = key

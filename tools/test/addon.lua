@@ -16,6 +16,11 @@ local function slash(command) SlashCmdList.PROFESSIONFORGE(command or "") end
 local function list()
     for _, f in ipairs(Client.frames) do if rawget(f, "values") then return f end end
 end
+local function rows() -- recipes in the list, without group headers
+    local out = {}
+    for _, value in ipairs(list().values) do if type(value) == "number" then table.insert(out, value) end end
+    return out
+end
 local function search(text)
     for _, f in ipairs(Client.frames) do if f.kind == "EditBox" then f:SetText(text) end end
 end
@@ -51,6 +56,7 @@ test("audit: every recipe follows the same rules", function()
         named("recipes", id, id)
         check(PF.Data.professions[Recipes.Profession(id)], id, "unknown profession")
         check(Recipes.Icon(id) ~= "", id, "no icon")
+        named("groups", Recipes.Groups({ id })[1].id, id)
         local yellow, green, grey = Recipes.Thresholds(id)
         check(yellow >= 1 and yellow <= green and green <= grey, id, "thresholds do not ascend")
         local min, max = Recipes.Made(id)
@@ -118,7 +124,7 @@ end)
 test("every recipe opens", function()
     for line in pairs(PF.Data.professions) do
         PF.UI.OpenProfession(line)
-        equal(#list().values, #Recipes.List(line), "list length")
+        equal(#rows(), #Recipes.List(line), "list length")
         for _, id in ipairs(Recipes.List(line)) do PF.UI.OpenProfession(line, id) end
     end
 end)
@@ -155,22 +161,57 @@ end)
 
 test("filters, search and empty states", function()
     PF.UI.OpenProfession(SMELTING)
-    equal(#list().values, 2, "known recipes come first")
+    equal(#rows(), 2, "known recipes come first")
     press("Unknown")
-    equal(#list().values, #Recipes.List(SMELTING) - 2, "unknown")
-    equal(list().selected, list().values[1], "details follow the list")
+    equal(#rows(), #Recipes.List(SMELTING) - 2, "unknown")
+    equal(list().selected, rows()[1], "details follow the list")
     Client.bank[2840], Client.bank[3576] = 4, 4
     press("Can make")
-    equal(table.concat(list().values, " "), tostring(BRONZE), "can make")
+    equal(table.concat(rows(), " "), tostring(BRONZE), "can make")
     wipe(Client.bank)
     press("All")
     search(russian and "ВЫПЛАВКА бронз" or "SMELT bronz")
-    equal(list().values[1], BRONZE, "search by words")
+    equal(rows()[1], BRONZE, "search by words")
     search("zzz")
-    equal(#list().values, 0)
+    equal(#rows(), 0)
     assert(Client.Visible(PF.L["No recipes match the search."]))
     press("Reset search")
-    equal(#list().values, #Recipes.List(SMELTING), "after reset")
+    equal(#rows(), #Recipes.List(SMELTING), "after reset")
+end)
+
+test("groups", function()
+    local function groupsOf(line)
+        PF.UI.OpenProfession(line)
+        press("All")
+        local names = {}
+        for _, value in ipairs(list().values) do
+            if type(value) == "table" then names[Locales.Name("groups", value.id)] = value end
+        end
+        return names
+    end
+    local names = groupsOf(202)
+    for _, name in ipairs(russian and { "Взрывчатка", "Пули", "Тканевые: голова" } or { "Explosives", "Bullet", "Cloth: head" }) do
+        assert(names[name], "no group " .. name)
+    end
+    names = groupsOf(333)
+    assert(names[russian and "Запястья" or "Wrist"] and names[russian and "Щиты" or "Shields"], "enchants by slot")
+
+    local all = #rows()
+    local header = list().values[1]
+    local size = #header.recipes
+    list().rows[1].scripts.OnClick(list().rows[1])
+    equal(#rows(), all - size, "collapsed")
+    equal(type(list().values[2]), "table", "the next group follows")
+    assert(Client.Visible(PF.L["Recipes: %d"]:format(all)), "the counter includes collapsed groups")
+    search(Locales.Name("recipes", header.recipes[1]))
+    equal(rows()[1], header.recipes[1], "a search looks into collapsed groups")
+    search("")
+    equal(#rows(), all - size, "collapsed again after the search")
+    list().rows[1].scripts.OnClick(list().rows[1])
+    equal(#rows(), all, "opened again")
+    press("By group")
+    equal(#list().values, all, "without groups")
+    press("By skill")
 end)
 
 test("scrolling starts over with a new list", function()

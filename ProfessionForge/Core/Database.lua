@@ -5,7 +5,8 @@ local SCHEMA = 1
 
 -- Core.account is shared by all characters, Core.char belongs to this one.
 --   account = { schema, language = "auto" | "enUS" | "ruRU", scale }
---   char    = { schema, profession, position, trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
+--   char    = { schema, profession, position, flat, collapsed = { [group] = true },
+--              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
 function Core.LoadDatabase()
     ProfessionForgeDB = ProfessionForgeDB or {}
     ProfessionForgeCharDB = ProfessionForgeCharDB or {}
@@ -14,5 +15,6 @@ function Core.LoadDatabase()
     account.language = account.language or "auto"
     account.scale = account.scale or 1
     char.trades = char.trades or {}
+    char.collapsed = char.collapsed or {}
     Core.account, Core.char = account, char
 end

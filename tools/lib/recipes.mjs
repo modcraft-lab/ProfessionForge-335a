@@ -6,7 +6,7 @@ import { Dbc } from './dbc.mjs';
 export const PROFESSIONS = { 171: 2259, 164: 2018, 333: 7411, 202: 4036, 773: 45357, 755: 25229, 165: 2108, 197: 3908, 186: 2656, 185: 2550, 129: 3273 };
 const LOCALES = { enUS: 0, ruRU: 8 };
 const CREATE = new Set([24, 157]), ENCHANT = new Set([53, 54]);
-const F = { focus: 18, cooldown: 29, categoryCooldown: 30, tool: 50, reagent: 52, reagentCount: 60, effect: 71, dieSides: 74, basePoints: 80,
+const F = { focus: 18, cooldown: 29, equipClass: 68, equipSubclasses: 69, equipSlots: 70, categoryCooldown: 30, tool: 50, reagent: 52, reagentCount: 60, effect: 71, dieSides: 74, basePoints: 80,
   item: 107, icon: 133, name: 136, toolCategory: 222 };
 
 export function readRecipes() {
@@ -39,6 +39,7 @@ export function readRecipes() {
     const enchant = ENCHANT.has(spell.uint(s, F.effect + slot));
     recipes.set(id, {
       id, profession, yellow, grey, enchant, reagents,
+      equip: { class: spell.int(s, F.equipClass), subclasses: spell.int(s, F.equipSubclasses), slots: spell.int(s, F.equipSlots) },
       item: spell.uint(s, F.item + slot),
       min: enchant ? 1 : Math.max(1, base + 1),
       max: enchant ? 1 : Math.max(1, base + spell.uint(s, F.dieSides + slot)),
@@ -51,9 +52,17 @@ export function readRecipes() {
   }
 
   const all = [...recipes.values()].sort((a, b) => a.id - b.id);
+  // Words for recipe groups: item subclasses, equipment slots and the word for weapons in general.
+  const subclasses = table('ItemSubClass'), classes = table('ItemClass');
+  const words = Object.fromEntries(Object.entries(LOCALES).map(([l, offset]) => {
+    const t = subclasses[l], subclass = {};
+    for (let i = 0; i < t.rows; i++) subclass[`${t.uint(i, 0)}/${t.uint(i, 1)}`] = t.string(i, 27 + offset) || t.string(i, 10 + offset);
+    const slot = Object.fromEntries([...clients[l].read('interface\\framexml\\globalstrings.lua').toString('utf8').matchAll(/^INVTYPE_(\w+) = "(.*?)"/gm)].map((m) => [m[1], m[2]]));
+    return [l, { subclass, slot, weapon: classes[l].string(classes[l].index().get(2), 3 + offset) }];
+  }));
   const skill = table('SkillLine'), skillRow = skill.enUS.index();
   const result = {
-    recipes: all, rejected,
+    recipes: all, rejected, words,
     professions: Object.fromEntries(Object.entries(PROFESSIONS).map(([id, open]) => [id, { spell: open, icon: iconName(skill.enUS.uint(skillRow.get(Number(id)), 37)) }])),
     names: {
       recipes: named(spells, all.map((r) => r.id), F.name),

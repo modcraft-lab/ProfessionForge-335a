@@ -4,8 +4,8 @@ local Recipes = PF.Engine.Recipes
 local data = PF.Data.recipes
 
 -- Field positions of PF.Data.recipes, see tools/build_data.mjs.
-local PROFESSION, YELLOW, GREY, PRODUCT, MIN, MAX, ICON, ENCHANT, FOCUS, TOOLS, TOOL_ITEMS, COOLDOWN, REAGENT =
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+local PROFESSION, GROUP, YELLOW, GREY, PRODUCT, MIN, MAX, ICON, ENCHANT, FOCUS, TOOLS, TOOL_ITEMS, COOLDOWN, REAGENT =
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14
 
 function Recipes.Profession(id) return data[id] and data[id][PROFESSION] end
 function Recipes.Made(id) return data[id][MIN], data[id][MAX] end
@@ -66,6 +66,21 @@ function Recipes.List(profession)
         end
     end
     return lists[profession] or {}
+end
+
+-- Splits recipes into { { id = group, recipes = { ... } }, ... }, keeping their order inside a group.
+function Recipes.Groups(ids)
+    local byId, out = {}, {}
+    for _, id in ipairs(ids) do
+        local key = data[id][GROUP]
+        if not byId[key] then
+            byId[key] = { id = key, recipes = {} }
+            table.insert(out, byId[key])
+        end
+        table.insert(byId[key].recipes, id)
+    end
+    table.sort(out, function(a, b) return a.id < b.id end)
+    return out
 end
 
 -- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first.
