@@ -1,0 +1,28 @@
+# ProfessionForge (3.3.5a)
+
+Аддон для професій у **WoW: Wrath of the Lich King 3.3.5a (build 12340)**: заміна стандартного вікна крафту з чергою, списком відсутніх рецептів, порадами з прокачки 1–450 і квестами спеціалізацій. Працює без інших аддонів.
+
+**Стан:** готові план, документація та лінтер. Коду аддона ще немає. Поточний стан завжди в [docs/STATUS.md](docs/STATUS.md).
+
+| Документ | Про що |
+| :--- | :--- |
+| [AGENTS.md](AGENTS.md) | Правила для людей, агентів та IDE |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Будова коду й обмеження клієнта |
+| [CHANGELOG.md](CHANGELOG.md) | Зміни за версіями |
+| [docs/STATUS.md](docs/STATUS.md) | Що зроблено і що далі |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Етапи розробки |
+| [docs/FEATURES.md](docs/FEATURES.md) | Що має вміти аддон |
+| [docs/DATA.md](docs/DATA.md) | Звідки беруться дані |
+| [docs/UI.md](docs/UI.md) | Вікно, вкладки, стиль |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Прийняті рішення та причини |
+| [docs/IDEAS.md](docs/IDEAS.md) | Ідеї |
+
+## Перевірка проєкту
+
+Потрібен Node.js 22 або новіший. Пакети встановлювати не треба.
+
+```powershell
+node tools/check.mjs
+```
+
+Скриптам, які читають клієнт, потрібен шлях до нього: скопіюйте `tools/local.example.json` у `tools/local.json` і впишіть свій.

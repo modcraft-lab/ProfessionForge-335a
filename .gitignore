@@ -1,0 +1,10 @@
+tools/local.json
+tools/sources/
+node_modules/
+*.zip
+*.bak
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
