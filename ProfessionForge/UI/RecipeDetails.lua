@@ -20,30 +20,35 @@ end
 
 local function hideTooltip() GameTooltip:Hide() end
 
--- Two rows on the common grid: amount and "Max", then "To queue" and "Create". The status above says what
--- is being crafted or why it cannot be.
+-- Three rows on the common grid: a slider, the amount and "Max", then "To queue" and "Create". The status above
+-- says what is being crafted or why it cannot be.
 local function CraftBar(view)
     local bar = {}
     local TradeSkill, Bags, Queue = PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Queue
-    local recipe, limit, opens = nil, 0, false
+    -- limit: crafts from the bags. top: the end of the slider and "Max"; without ready reagents it is what the queue
+    -- can make, reagents included.
+    local recipe, limit, top, opens = nil, 0, 1, false
 
-    local amount
+    local amount, slider
     local function set(n) amount:SetText(tostring(math.max(1, math.min(n, 999)))) end
     local function get() return tonumber(amount:GetText()) or 1 end
+
+    local function follow() if slider then slider:Sync(get(), top) end end
 
     local less = UI.Button(view, SIDE, function() set(get() - 1) end)
     less.label:SetText("-")
     less:SetPoint("BOTTOMLEFT", G.margin, G.upper)
-    amount = UI.EditBox(view, G.half - 2 * (SIDE + G.space), function() end)
+    amount = UI.EditBox(view, G.half - 2 * (SIDE + G.space), follow)
     amount:SetNumeric(true)
     amount:SetJustifyH("CENTER")
     amount.panel:SetPoint("LEFT", less, "RIGHT", G.space, 0)
     local more = UI.Button(view, SIDE, function() set(get() + 1) end)
     more.label:SetText("+")
     more:SetPoint("LEFT", amount.panel, "RIGHT", G.space, 0)
-    -- Without ready reagents it counts what the queue can make, reagents included.
-    local max = UI.Button(view, G.half, function() set(limit > 0 and limit or Bags.CraftableDeep(recipe, true)) end)
+    local max = UI.Button(view, G.half, function() set(top) end)
     max:SetPoint("BOTTOMRIGHT", -G.margin, G.upper)
+    slider = UI.Slider(view, G.inner, set)
+    slider:SetPoint("BOTTOMLEFT", G.margin, G.slider)
 
     local toQueue = UI.Button(view, G.half, function()
         amount:ClearFocus()
@@ -64,7 +69,7 @@ local function CraftBar(view)
         end
     end)
     create:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
-    local status = UI.Status(view)
+    local status = UI.Status(view, G.raise)
 
     function bar:SetRecipe(id)
         local line = Recipes.Profession(id)
@@ -76,6 +81,9 @@ local function CraftBar(view)
         limit = fromBags
         if id ~= recipe then amount:SetText("1") end
         recipe = id
+        local most = fromBags > 0 and fromBags or Bags.CraftableDeep(id, true)
+        top = math.max(1, math.min(most, 999))
+        follow()
 
         local why
         if not learned then
@@ -93,9 +101,10 @@ local function CraftBar(view)
         create.label:SetText(byHand and L["Stop"] or opens and L["Open profession"]
             or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"])
         create:SetUsable(byHand or not why)
-        max.label:SetText(L["Max"])
+        max.label:SetText(L["Max: %d"]:format(most))
         toQueue.label:SetText(L["To queue"])
         for _, part in ipairs({ less, more, max, toQueue }) do part:SetUsable(knows) end
+        slider:SetUsable(knows and top > 1)
     end
 
     PF.Core.On("REPEAT_CHANGED", function(left)
@@ -164,7 +173,7 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         rows[i] = row
     end
     view.hint = UI.Text(view, nil, C.muted)
-    view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, 96)
+    view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + G.raise + 34)
     local craft = CraftBar(view)
 
     -- known: true, false, or nil when the profession was never opened.

@@ -24,6 +24,11 @@ PF.UI.OpenProfession(JEWELCRAFTING, known[4])
 local function press(text) local w = Client.Visible(PF.L[text]).parent; w.scripts.OnClick(w) end
 local scenes = {
     recipes = function() end,
+    amount = function() -- reagents for 14 crafts, the slider at 6
+        for item, need in PF.Engine.Recipes.Reagents(known[4]) do Client.bags[item] = need * 14 end
+        PF.UI.OpenProfession(JEWELCRAFTING, known[4])
+        for _, f in ipairs(Client.frames) do if f.kind == "Slider" and rawget(f, "Sync") then f:SetValue(6) end end
+    end,
     empty = function() Queue.Clear() end,
     favourites = function() PF.UI.OpenProfession(PF.UI.FAVOURITES) end,
     settings = function() press("Settings") end,

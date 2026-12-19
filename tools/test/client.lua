@@ -276,14 +276,24 @@ function Client.Draw()
         if not w.shown then return end
         alpha = alpha * (w.alpha or 1)
         local l, b, r, t = Client.Rect(w)
+        local thumb
         if w.kind == "StatusBar" and w.max then r = l + (r - l) * (w.value or 0) / w.max end
         table.insert(out, table.concat({ w.kind, l, b, r, t, string.format("%.2f", alpha), rgba(w.color), rgba(w.back), rgba(w.border),
             w.texture or "", w.justify or "", w.justifyV or "", w.font or "", w.width and "wrap" or "", (tostring(w.text or ""):gsub("\n", "\\n")) }, "\t"))
+        if w.kind == "Slider" and w.thumb.width and w.max and w.max > w.min then -- horizontal sliders set a thumb size
+            local half, size = w.thumb.width / 2, w.thumb.height / 2
+            local x, y = l + half + (r - l - 2 * half) * (w.value - w.min) / (w.max - w.min), (b + t) / 2
+            thumb = { x - half, y - size, x + half, y + size }
+        end
         local own = children[w] or {}
         for layer = 1, 4 do
             for _, c in ipairs(own) do if c.layer and LAYERS[c.layer] == layer then draw(c, alpha) end end
         end
         for _, c in ipairs(own) do if not c.layer and c.kind ~= "Texture" then draw(c, alpha) end end
+        if thumb then
+            table.insert(out, table.concat({ "Texture", thumb[1], thumb[2], thumb[3], thumb[4], string.format("%.2f", alpha),
+                rgba(w.thumb.color), "", "", "WHITE8X8", "", "", "", "", "" }, "\t"))
+        end
     end
     for _, w in ipairs(children[UIParent] or {}) do if w.name then draw(w, 1) end end
     return table.concat(out, "\n")

@@ -12,7 +12,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Addon window (`/pf`): recipes of all 11 professions with icons, skill levels, reagents and requirements, without opening the profession first.
 - The window opens instead of the standard one when a profession is opened. "Standard window" switches back; other players' professions and runeforging always use the standard window.
 - How many times a recipe can be made: from the bags, with the bank, and with missing reagents crafted first. Counted from the items themselves, so spells of other addons cannot change it.
-- "Create" with an amount and "Max"; the amount counts down while crafting.
+- "Create" with an amount, a slider (drag or mouse wheel) and "Max" with the number that can be made; the amount counts down while crafting.
 - Filters that combine: can make, gives skill, favourites.
 - Favourites: a star on every recipe and one list for all professions.
 - Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.

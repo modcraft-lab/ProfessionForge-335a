@@ -28,7 +28,12 @@ local function click(button)
     assert(not button.disabled, "the button is disabled")
     button.scripts.OnClick(button)
 end
-local function press(text) click(assert(Client.Visible(PF.L[text]), "no button " .. text).parent) end
+local function press(text, ...) click(assert(Client.Visible(PF.L[text]:format(...)), "no button " .. text).parent) end
+-- The "Max" button carries a number; the slider above it has the same end.
+local function slider()
+    for _, f in ipairs(Client.frames) do if f.kind == "Slider" and rawget(f, "Sync") then return f end end
+end
+local function pressMax() press("Max: %d", (select(2, slider():GetMinMaxValues()))) end
 local function calls()
     local text = table.concat(Client.calls, ", ")
     wipe(Client.calls)
@@ -349,7 +354,7 @@ end)
 test("crafting from the window", function()
     Client.learned["spell2656"] = "x"
     PF.UI.OpenProfession(SMELTING, BRONZE)
-    press("Max")
+    pressMax()
     press("Create")
     equal(calls(), "craft 3 3", "list position and amount")
     Client.trade.recipes = { "header", BRONZE, SMELT_COPPER }
@@ -688,11 +693,49 @@ test("settings", function()
     PF.Core.SetOption("replaceWindow", true)
 end)
 
+test("the amount slider", function()
+    startQueue({ [COPPER_BAR] = 14, [TIN_BAR] = 20 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local bar = slider()
+    local function amount()
+        for _, f in ipairs(Client.frames) do if f.kind == "EditBox" and f.justify == "CENTER" then return f end end
+    end
+    equal(select(2, bar:GetMinMaxValues()), 14, "ends at what can be made")
+    equal(bar:GetValue(), 1)
+    bar:SetValue(6)
+    equal(amount():GetText(), "6", "the slider sets the amount")
+    bar.scripts.OnMouseWheel(bar, 1)
+    equal(amount():GetText(), "7", "the wheel moves it by one")
+    amount():SetText("3")
+    equal(bar:GetValue(), 3, "the slider follows the amount")
+    amount():SetText("50")
+    equal(bar:GetValue(), 14)
+    equal(amount():GetText(), "50", "a larger amount for the queue stays")
+
+    Client.bags[COPPER_BAR] = 4
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(1)
+    equal(select(2, bar:GetMinMaxValues()), 4, "follows the bags")
+    equal(amount():GetText(), "50", "a change in the bags does not touch the amount")
+    bar:SetValue(2)
+    press("Create")
+    equal(calls(), "craft 3 2")
+    cast("START", BRONZE, 90)
+    press("Stop")
+    cast("INTERRUPTED", BRONZE, 90)
+
+    amount():SetText("4")
+    PF.UI.OpenProfession(SMELTING, SMELT_COPPER)
+    equal(amount():GetText(), "1", "another recipe starts from one")
+    assert(not bar.usable, "nothing to choose without reagents")
+    calls()
+end)
+
 test("queue editing from the window", function()
     startQueue({ [COPPER_BAR] = 2, [TIN_BAR] = 2, [COPPER_ORE] = 1 })
     PF.UI.OpenProfession(SMELTING, BRONZE)
     press("To queue")
-    press("Max")
+    pressMax()
     press("To queue")
     equal(planText(), BRONZE .. "x2/3", "the same recipe is one entry")
     PF.UI.OpenProfession(SMELTING, SMELT_COPPER)

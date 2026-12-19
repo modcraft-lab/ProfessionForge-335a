@@ -28,6 +28,8 @@ G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
 G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row
 G.lower, G.upper = 8, 34              -- heights of the two button rows at the bottom
 G.status = 62                         -- height of the status text above them
+G.slider = 62                         -- height of a slider above them; the status then moves up by G.raise
+G.raise = 24
 UI.grid = G
 
 function UI.Panel(parent, name, isWindow)
@@ -54,10 +56,10 @@ function UI.Lines(parent, width, font, color, justify)
     return fs
 end
 
--- The status text above the bottom buttons, at the same height in every column.
-function UI.Status(parent)
+-- The status text above the bottom buttons. raise: distance for a control between them.
+function UI.Status(parent, raise)
     local fs = UI.Lines(parent, G.inner - 8)
-    fs:SetPoint("BOTTOMLEFT", G.margin + 4, G.status)
+    fs:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + (raise or 0))
     fs:SetHeight(28)
     fs:SetJustifyV("BOTTOM")
     return fs
@@ -185,6 +187,49 @@ function UI.Bar(parent, width, height)
     function frame:SetMinMaxValues(low, high) bar:SetMinMaxValues(low, high) end
     function frame:SetValue(value) bar:SetValue(value) end
     return frame
+end
+
+-- A horizontal slider over whole numbers from 1. onMove(value) is called only when the player moves it, not by Sync.
+function UI.Slider(parent, width, onMove)
+    local slider = CreateFrame("Slider", nil, parent)
+    slider:SetWidth(width)
+    slider:SetHeight(16)
+    slider:SetOrientation("HORIZONTAL")
+    for i, color in ipairs({ C.buttonEdge, C.button }) do
+        local texture = slider:CreateTexture(nil, i == 1 and "BACKGROUND" or "BORDER")
+        texture:SetTexture(FLAT)
+        texture:SetPoint("TOPLEFT", i - 1, 1 - i)
+        texture:SetPoint("BOTTOMRIGHT", 1 - i, i - 1)
+        texture:SetVertexColor(unpack(color))
+    end
+    slider:SetThumbTexture(FLAT)
+    local thumb = slider:GetThumbTexture()
+    thumb:SetVertexColor(unpack(C.activeEdge))
+    thumb:SetWidth(14)
+    thumb:SetHeight(12)
+    slider:SetValueStep(1)
+
+    local syncing = false
+    -- Shows this value and range. SetMinMaxValues and SetValue both fire OnValueChanged.
+    function slider:Sync(value, top)
+        syncing = true
+        self:SetMinMaxValues(1, top)
+        self:SetValue(math.max(1, math.min(value, top)))
+        syncing = false
+    end
+    slider:SetScript("OnValueChanged", function(_, value)
+        if not syncing then onMove(math.floor(value + 0.5)) end
+    end)
+    slider:EnableMouseWheel(true)
+    slider:SetScript("OnMouseWheel", function(self, delta)
+        if self.usable then self:SetValue(self:GetValue() + delta) end
+    end)
+    function slider:SetUsable(usable)
+        self.usable = usable
+        self:EnableMouse(usable)
+        self:SetAlpha(usable and 1 or 0.4)
+    end
+    return slider
 end
 
 -- Lets the player drag a window and keeps its place under this key of the character's database.
