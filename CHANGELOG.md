@@ -17,6 +17,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Favourites: a star on every recipe and one list for all professions.
 - Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.
 - A table of reagents in even columns: needed, bags, bank, others. The tooltip tells which character has them and when that was seen.
+- A button in the merchant window buys what the queue needs. It shows the total price, its tooltip lists the items.
 - The forecast counts reagents that merchants always have: how many more can be made if the rest is bought. The reagent tooltip shows the price, the shopping list marks what a merchant sells.
 - Recipes of equal skill are sorted by name, as in the standard window. Before a recipe stands the character level its product needs, or the skill, or nothing: a choice in the settings.
 - Settings profiles: choose, create from the current one, reset, delete. Earlier settings become the shared profile.

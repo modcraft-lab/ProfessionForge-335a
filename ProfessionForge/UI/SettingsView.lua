@@ -6,6 +6,7 @@ local COLUMN, ROW = 480, 28
 
 -- Read in pairs: left and right column.
 local SWITCHES = {
+    { "replaceWindow", "Open instead of the standard window" }, { "merchantButton", "Buy button in the merchant window" },
     { "bankCounts", "Count reagents in the bank" }, { "shopAtMerchant", "Shopping list at merchants" },
     { "mailCounts", "Count reagents in the mail" }, { "shopAtBank", "Shopping list at the bank" },
     { "altsCount", "Count reagents of other characters" }, { "shopAtAuction", "Shopping list at the auction house" },
@@ -27,12 +28,8 @@ function UI.SettingsView(parent, onChange)
     for i, switch in ipairs(SWITCHES) do
         local key = switch[1]
         switches[i] = UI.Check(view, COLUMN - 60, function() Core.SetOption(key, not Core.Option(key)) end)
-        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -90 - math.floor((i - 1) / 2) * ROW)
+        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -58 - math.floor((i - 1) / 2) * ROW)
     end
-
-    local WINDOW = 284 -- width of the switch in the middle
-    local window = UI.Check(view, WINDOW, function() Core.SetOption("replaceWindow", not Core.Option("replaceWindow")) end)
-    window:SetPoint("TOPLEFT", view, "TOP", -WINDOW / 2, -58)
 
     local steppers = {}
     local function stepper(x, key, name, low, high)
@@ -143,8 +140,6 @@ function UI.SettingsView(parent, onChange)
             switches[i].label:SetText(L[switch[2]])
             switches[i]:SetActive(Core.Option(switch[1]))
         end
-        window.label:SetText(L["Open instead of the standard window"])
-        window:SetActive(Core.Option("replaceWindow"))
         for _, update in ipairs(steppers) do update() end
         languageTitle:SetText(L["Language"])
         showLanguage(Core.profile.language)[3]:SetUsable(Locales.names.ruRU ~= nil)

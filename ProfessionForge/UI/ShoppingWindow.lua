@@ -103,20 +103,56 @@ function UI.ToggleShopping()
     if window and window:IsShown() then window:Hide() else open() end
 end
 
+-- A button above the merchant window, shown while the merchant sells something the queue needs.
+local buyButton
+local function createBuyButton()
+    buyButton = UI.Button(MerchantFrame, 341, function()
+        local _, missing = Queue.Plan()
+        Shopping.Buy(missing)
+    end)
+    -- Outside, as wide as the visible part: ElvUI moves the goods up and leaves no room inside.
+    buyButton:SetPoint("BOTTOMLEFT", MerchantFrame, "TOPLEFT", 11, -6)
+    buyButton:SetClampedToScreen(true)
+    buyButton:HookScript("OnEnter", function(self)
+        for item, offer in pairs(self.offers) do
+            GameTooltip:AddDoubleLine(UI.ItemName(item) .. " x" .. offer.count, GetCoinTextureString(offer.cost), 1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:Show()
+    end)
+end
+
+local function updateBuyButton()
+    local offers, cost = {}, 0
+    if Shopping.Place() == "merchant" and Core.Option("merchantButton") then
+        local _, missing = Queue.Plan()
+        offers, cost = Shopping.Offers(missing)
+    end
+    if next(offers) and not buyButton then createBuyButton() end
+    if not buyButton then return end
+    local canPay = Shopping.CanPay(cost)
+    buyButton.offers = offers
+    buyButton.hint = L["For the ProfessionForge queue"]
+    buyButton.label:SetText((canPay and L["Buy reagents: %s"] or L["Not enough money: %s"]):format(GetCoinTextureString(cost)))
+    buyButton:SetUsable(canPay and not Shopping.IsBusy())
+    UI.Toggle(buyButton, next(offers) ~= nil)
+end
+
 local function update()
     if window and window:IsShown() then refresh() end
+    updateBuyButton()
 end
 for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "STORAGE_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
 
 Core.On("PLACE_CHANGED", function(place)
     local _, missing, take = Queue.Plan()
     local useful = place == "bank" and next(take) or place and place ~= "bank" and next(missing)
+    updateBuyButton()
     if useful and Core.Option(OPENS[place]) and not (window and window:IsShown()) then
         open(place)
     elseif not place and openedHere then
         openedHere = nil
         window:Hide()
-    else
-        update()
+    elseif window and window:IsShown() then
+        refresh()
     end
 end)

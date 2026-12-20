@@ -849,6 +849,45 @@ test("shopping at a merchant", function()
     PF.Core.SetOption("shopAtMerchant", true)
 end)
 
+test("the button in the merchant window", function()
+    startQueue({ [COPPER_BAR] = 1 })
+    Queue.Add(BRONZE_TUBE, 12)
+    local function button(text, money) return Client.Visible(PF.L[text]:format(money)) end
+    Client.goods, Client.money = { { 9999, 1, 1 } }, 1000
+    Client.Fire("MERCHANT_SHOW")
+    assert(not button("Buy reagents: %s", "0c"), "nothing to buy here")
+    Client.Fire("MERCHANT_CLOSED")
+
+    PF.Core.SetOption("shopAtMerchant", false)
+    Client.goods = { { FLUX, 100, 5 }, { TIN_ORE, 10, 1, 3 } }
+    Client.Fire("MERCHANT_SHOW")
+    assert(not ProfessionForgeShopping:IsShown())
+    local buy = assert(button("Buy reagents: %s", "330c"), "works without the shopping list").parent
+    equal(buy.parent, MerchantFrame)
+    buy.scripts.OnEnter(buy)
+    local tooltip = table.concat(Client.tooltip, "; ")
+    assert(tooltip:find("x15 = 300c", 1, true) and tooltip:find("x3 = 30c", 1, true), tooltip)
+    calls()
+    click(buy)
+    equal(select(2, calls():gsub("buy", "")), 4, "three bundles and one stack")
+    assert(buy.disabled, "a second click cannot buy twice")
+    Client.Wait(2)
+    assert(not buy.disabled)
+
+    Client.money = 100
+    Client.Fire("MERCHANT_UPDATE")
+    assert(button("Not enough money: %s", "330c").parent.disabled)
+    Client.money = 1000
+    PF.Core.SetOption("merchantButton", false)
+    assert(not buy:IsShown(), "switched off")
+    PF.Core.SetOption("merchantButton", true)
+    assert(buy:IsShown())
+    Queue.Clear()
+    assert(not buy:IsShown(), "the queue needs nothing")
+    Client.Fire("MERCHANT_CLOSED")
+    PF.Core.SetOption("shopAtMerchant", true)
+end)
+
 test("shopping at the bank takes exact amounts", function()
     startQueue({ [BRONZE_BAR] = 1 })
     Client.bank[BRONZE_BAR], Client.bank[FLUX] = 30, 1

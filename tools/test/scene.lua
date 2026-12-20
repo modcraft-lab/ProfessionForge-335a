@@ -82,6 +82,27 @@ local scenes = {
         PF.UI.OpenProfession(171, 54221)
         PF.Game.Queue.Add(54221, 5)
     end,
+    merchant = function() -- the merchant sells two of the missing reagents
+        press("X")
+        local _, missing = Queue.Plan()
+        Client.money, Client.goods = 1e6, {}
+        for item in pairs(missing) do if #Client.goods < 2 then table.insert(Client.goods, { item, 40, 1 }) end end
+        local visible = CreateFrame("Frame", nil, MerchantFrame) -- the part of the standard window that is not transparent
+        visible:SetPoint("TOPLEFT", 11, -12)
+        visible:SetPoint("BOTTOMRIGHT", -32, 76)
+        visible:SetBackdropColor(0.2, 0.17, 0.12, 1)
+        visible:SetBackdropBorderColor(0.5, 0.4, 0.2)
+        MerchantFrame.name = "MerchantFrame" -- drawn only with a name
+        for i = 0, 9 do -- the places of the goods in the standard window
+            local goods = CreateFrame("Frame", nil, MerchantFrame)
+            goods:SetWidth(153)
+            goods:SetHeight(44)
+            goods:SetPoint("TOPLEFT", 24 + i % 2 * 165, -82 - math.floor(i / 2) * 52)
+            goods:SetBackdropColor(0.1, 0.09, 0.07, 1)
+            goods:SetBackdropBorderColor(0.3, 0.25, 0.15)
+        end
+        Client.Fire("MERCHANT_SHOW")
+    end,
     alchemy = function()
         press("All")
         PF.UI.OpenProfession(171)

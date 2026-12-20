@@ -11,6 +11,7 @@ local OPTIONS = {
     bankCounts = true, mailCounts = true, altsCount = true, merchantCounts = true, -- places counted besides the bags
     craftReagents = true,  -- the queue crafts missing reagents first
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
+    merchantButton = true, -- a button in the merchant window buys what the queue needs
     autoBuy = false,       -- spends money without a click
     autoTake = false,      -- takes items from the bank without a click
     number = "level",      -- shown before a recipe: "level" to use the product, "skill" of the recipe or "none"

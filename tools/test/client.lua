@@ -154,6 +154,13 @@ function Widget:SetValue(value)
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
 end
 function Widget:GetValue() return self.value or 0 end
+function Widget:HookScript(name, f)
+    local before = self.scripts[name]
+    self.scripts[name] = function(...)
+        if before then before(...) end
+        f(...)
+    end
+end
 function Widget:SetOwner() Client.tooltip = {} end
 function Widget:SetHyperlink(link) Client.tooltip.link = link end
 function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
@@ -224,6 +231,9 @@ function GetTradeSkillRecipeLink(i)
     return id ~= "header" and "|cffffd000|Henchant:" .. id .. "|h[name]|h|r" or nil
 end
 
+MerchantFrame = new("Frame", UIParent)
+MerchantFrame.width, MerchantFrame.height = 384, 512
+MerchantFrame:SetPoint("TOPLEFT", 0, -104)
 -- Client.goods = { { item, price, bundle, available, otherCurrency }, ... }
 Client.goods, Client.money = {}, 0
 function GetMerchantNumItems() return #Client.goods end
