@@ -2,7 +2,7 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C = UI.colors
 
-local COLUMN, ROW = 480, 28
+local COLUMN, ROW = 480, 26
 
 -- Read in pairs: left and right column.
 local SWITCHES = {
@@ -28,15 +28,19 @@ function UI.SettingsView(parent, onChange)
     for i, switch in ipairs(SWITCHES) do
         local key = switch[1]
         switches[i] = UI.Check(view, COLUMN - 60, function() Core.SetOption(key, not Core.Option(key)) end)
-        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -58 - math.floor((i - 1) / 2) * ROW)
+        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -82 - math.floor((i - 1) / 2) * ROW)
     end
+
+    local QUEUE = 340 -- width of the switch in the middle
+    local queue = UI.Check(view, QUEUE, function() Core.SetOption("autoQueue", not Core.Option("autoQueue")) end)
+    queue:SetPoint("TOPLEFT", view, "TOP", -QUEUE / 2, -52)
 
     local steppers = {}
     local function stepper(x, key, name, low, high)
         local label = UI.Text(view, "GameFontNormal", C.title, "CENTER")
-        label:SetPoint("TOP", x, -238)
+        label:SetPoint("TOP", x, -248)
         local value = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-        value:SetPoint("TOP", x, -265)
+        value:SetPoint("TOP", x, -275)
         for _, side in ipairs({ -1, 1 }) do
             local button = UI.Button(view, 40, function()
                 local steps = math.floor(Core.profile[key] * 20 + 0.5) + side -- 5 % each
@@ -44,7 +48,7 @@ function UI.SettingsView(parent, onChange)
                 onChange()
             end)
             button.label:SetText(side < 0 and "-" or "+")
-            button:SetPoint("TOP", x + side * 60, -260)
+            button:SetPoint("TOP", x + side * 60, -270)
         end
         table.insert(steppers, function()
             label:SetText(L[name])
@@ -64,9 +68,9 @@ function UI.SettingsView(parent, onChange)
         local buttons = {}
         for i, value in ipairs(values) do
             buttons[i] = UI.Button(view, THIRD, function() onClick(value[1]) end)
-            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -328)
+            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -334)
         end
-        return heading(x, -306), function(chosen)
+        return heading(x, -312), function(chosen)
             for i, value in ipairs(values) do
                 buttons[i].label:SetText(L[value[2]])
                 buttons[i]:SetActive(value[1] == chosen)
@@ -82,9 +86,9 @@ function UI.SettingsView(parent, onChange)
     end)
 
     -- Profiles. Left: the one in use; right: a new one.
-    local profileTitle, newTitle = heading(-COLUMN / 2, -374), heading(COLUMN / 2, -374)
+    local profileTitle, newTitle = heading(-COLUMN / 2, -376), heading(COLUMN / 2, -376)
     local profileName = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-    profileName:SetPoint("TOP", -COLUMN / 2, -401)
+    profileName:SetPoint("TOP", -COLUMN / 2, -403)
     profileName:SetWidth(2 * HALF - 100)
     profileName:SetHeight(14)
     local function step(side)
@@ -97,7 +101,7 @@ function UI.SettingsView(parent, onChange)
     for i, side in ipairs({ -1, 1 }) do
         others[i] = UI.Button(view, 40, function() step(side) end)
         others[i].label:SetText(side < 0 and "<" or ">")
-        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -396)
+        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -398)
     end
     -- Losing settings takes a second click on the same button.
     local asked
@@ -108,7 +112,7 @@ function UI.SettingsView(parent, onChange)
             asked = not sure and button or nil
             if sure then action() else view:Refresh(true) end
         end)
-        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -424)
+        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -426)
         return button
     end
     local resetProfile, deleteProfile = careful(-1, Core.ResetProfile), careful(1, Core.DeleteProfile)
@@ -116,7 +120,7 @@ function UI.SettingsView(parent, onChange)
     local create
     local newName = UI.EditBox(view, 2 * HALF + 4, function(text) if create then create:SetUsable(text:find("%S") ~= nil) end end)
     newName:SetMaxLetters(24)
-    newName.panel:SetPoint("TOP", COLUMN / 2, -396)
+    newName.panel:SetPoint("TOP", COLUMN / 2, -398)
     newName.placeholder = UI.Text(newName, nil, C.muted)
     newName.placeholder:SetPoint("LEFT", 0, 0)
     local function createProfile()
@@ -125,10 +129,10 @@ function UI.SettingsView(parent, onChange)
     end
     newName:SetScript("OnEnterPressed", createProfile)
     create = UI.Button(view, 2 * HALF + 4, createProfile)
-    create:SetPoint("TOP", COLUMN / 2, -424)
+    create:SetPoint("TOP", COLUMN / 2, -426)
     create:SetUsable(false)
     local profileHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")
-    profileHint:SetPoint("TOP", 0, -462)
+    profileHint:SetPoint("TOP", 0, -464)
     local keyHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")
     keyHint:SetPoint("BOTTOM", 0, 24)
 
@@ -140,6 +144,8 @@ function UI.SettingsView(parent, onChange)
             switches[i].label:SetText(L[switch[2]])
             switches[i]:SetActive(Core.Option(switch[1]))
         end
+        queue.label:SetText(L["The queue panel opens and closes by itself"])
+        queue:SetActive(Core.Option("autoQueue"))
         for _, update in ipairs(steppers) do update() end
         languageTitle:SetText(L["Language"])
         showLanguage(Core.profile.language)[3]:SetUsable(Locales.names.ruRU ~= nil)

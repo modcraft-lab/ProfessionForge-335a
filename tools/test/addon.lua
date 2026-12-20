@@ -112,6 +112,14 @@ test("lower case for Cyrillic", function()
     equal(Locales.Lower("ЁЖ Яблоко ПРИВЕТ Abc"), "еж яблоко привет abc")
 end)
 
+-- Without the queue the bar shows both the profession and the skill.
+local function header(text)
+    for _, f in ipairs(Client.frames) do
+        if f.text and tostring(f.text):find(text, 1, true) and Client.Visible(f.text) then return f end
+    end
+    return nil
+end
+
 test("starts without a saved profession and shows the client language", function()
     Client.Fire("ADDON_LOADED", "SomethingElse")
     equal(ProfessionForgeDB, nil, "database before our own event")
@@ -119,7 +127,7 @@ test("starts without a saved profession and shows the client language", function
     Client.learned["spell25229"] = "x"
     slash()
     assert(ProfessionForgeWindow:IsShown())
-    assert(Client.Visible(Locales.names[GetLocale()].professions[JEWELCRAFTING]), "profession title")
+    assert(header(Locales.names[GetLocale()].professions[JEWELCRAFTING]), "profession title")
     assert(Client.Visible(russian and "Изученные" or "Known"), "filter label")
     slash()
     assert(not ProfessionForgeWindow:IsShown(), "second /pf closes")
@@ -144,7 +152,7 @@ test("opening a profession records known recipes and the rank", function()
     equal(state.rank, 260)
     assert(state.known[TRUESILVER] and state.known[BRONZE])
     equal(ProfessionForgeCharDB.profession, SMELTING, "the window follows the game")
-    assert(Client.Visible((russian and "Навык" or "Skill") .. ": 260 / 300"), "rank")
+    assert(header((russian and "Навык" or "Skill") .. ": 260 / 300"), "rank")
 
     Client.trade.recipes = { "header" }
     for _ = 1, 20 do Client.Fire("TRADE_SKILL_UPDATE") end
@@ -271,10 +279,10 @@ end)
 
 test("language switches without a reload", function()
     slash("en")
-    assert(Client.Visible(Locales.names.enUS.professions[164]))
+    assert(header(Locales.names.enUS.professions[164]))
     assert(Client.Visible("Known"))
     slash("ru") -- the Russian tables exist only on a Russian client
-    assert(Client.Visible(Locales.names[GetLocale()].professions[164]))
+    assert(header(Locales.names[GetLocale()].professions[164]))
     equal(Locales.names.ruRU ~= nil, russian, "Russian names loaded")
 end)
 
@@ -727,6 +735,8 @@ test("queue runs different recipes of two professions, one click each", function
     equal(planText(), BRONZE_TUBE .. "x1/1")
     craftOne(BRONZE_TUBE, 42, { [BRONZE_BAR] = 2, [FLUX] = 1 }, {})
     equal(#Queue.Entries(), 0, "done")
+    equal(ProfessionForgeCharDB.queueShown, false, "the panel closes with the queue")
+    press("Queue")
     assert(Client.Visible(PF.L["The queue is empty. Choose a recipe and press \"To queue\"."]))
 end)
 
@@ -846,6 +856,71 @@ test("shopping at a merchant", function()
     Client.Fire("MERCHANT_SHOW")
     assert(not ProfessionForgeShopping:IsShown(), "switched off")
     Client.Fire("MERCHANT_CLOSED")
+    PF.Core.SetOption("shopAtMerchant", true)
+end)
+
+test("the queue panel follows the situation", function()
+    startQueue({ [COPPER_BAR] = 1 })
+    Queue.Clear()
+    PF.Core.SetOption("shopAtMerchant", false)
+    local window, char = ProfessionForgeWindow, ProfessionForgeCharDB
+    local wide, narrow = 1084, 728
+    equal(window:GetWidth(), narrow, "no queue, no panel")
+    local left, top = window:GetLeft(), window:GetTop()
+    Queue.Add(BRONZE_TUBE, 2)
+    equal(window:GetWidth(), wide, "opens with the first recipe")
+    assert(Client.Visible(PF.L["Clear"]))
+    equal(window:GetLeft(), left, "the corner stays")
+    equal(window:GetTop(), top)
+    for _, place in ipairs({ { "MERCHANT_SHOW", "MERCHANT_CLOSED" }, { "BANKFRAME_OPENED", "BANKFRAME_CLOSED" },
+        { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }, { "MAIL_SHOW", "MAIL_CLOSED" }, { "GUILDBANKFRAME_OPENED", "GUILDBANKFRAME_CLOSED" } }) do
+        Client.Fire(place[1])
+        equal(window:GetWidth(), narrow, place[1])
+        Client.Fire(place[2])
+        equal(window:GetWidth(), wide, place[2])
+    end
+
+    -- From one place straight to another, then back to what was before.
+    Client.Fire("BANKFRAME_OPENED")
+    Client.Fire("MAIL_SHOW")
+    Client.Fire("BANKFRAME_CLOSED")
+    equal(window:GetWidth(), narrow)
+    Client.Fire("MAIL_CLOSED")
+    equal(window:GetWidth(), wide)
+
+    -- The button works anywhere; a panel closed by hand stays closed after the bank.
+    press("Queue: %d", 1)
+    equal(window:GetWidth(), narrow)
+    Client.Fire("BANKFRAME_OPENED")
+    press("Queue: %d", 1)
+    equal(window:GetWidth(), wide, "by hand at the bank")
+    Client.Fire("BANKFRAME_CLOSED")
+    equal(window:GetWidth(), narrow)
+
+    press("Settings")
+    equal(window:GetWidth(), wide, "the settings need the room")
+    press("Settings")
+    equal(window:GetWidth(), narrow)
+
+    PF.Core.SetOption("autoQueue", false)
+    Queue.Clear()
+    Queue.Add(BRONZE_TUBE, 2)
+    equal(char.queueShown, false, "switched off: only the button")
+    press("Queue: %d", 1)
+    Client.Fire("BANKFRAME_OPENED")
+    equal(window:GetWidth(), wide)
+    Client.Fire("BANKFRAME_CLOSED")
+    PF.Core.SetOption("autoQueue", true)
+    Queue.Clear()
+    equal(window:GetWidth(), narrow, "closes with the last recipe")
+
+    -- A new scale keeps the corner.
+    local x = char.position[3]
+    PF.Core.profile.scale = 0.8
+    PF.Core.Emit("PROFILE_CHANGED")
+    assert(math.abs(char.position[3] * 0.8 - x) < 0.001)
+    PF.Core.profile.scale = 1
+    PF.Core.Emit("PROFILE_CHANGED")
     PF.Core.SetOption("shopAtMerchant", true)
 end)
 

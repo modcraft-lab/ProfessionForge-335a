@@ -12,6 +12,7 @@ local OPTIONS = {
     craftReagents = true,  -- the queue crafts missing reagents first
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     merchantButton = true, -- a button in the merchant window buys what the queue needs
+    autoQueue = true,      -- the queue panel opens for a queue and closes at merchants, the bank, the mail and so on
     autoBuy = false,       -- spends money without a click
     autoTake = false,      -- takes items from the bank without a click
     number = "level",      -- shown before a recipe: "level" to use the product, "skill" of the recipe or "none"
@@ -88,7 +89,7 @@ end
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
 --                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profile, profession, position, shoppingPosition, order = "group" | "skill" | "source", favourites = { [spell] = true },
+--   char    = { schema, profile, profession, position, shoppingPosition, queueShown, order = "group" | "skill" | "source", favourites = { [spell] = true },
 --              collapsed = { [group] = true },
 --              queue = { { recipe, left }, ... },
 --              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }

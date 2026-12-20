@@ -82,6 +82,9 @@ local scenes = {
         PF.UI.OpenProfession(171, 54221)
         PF.Game.Queue.Add(54221, 5)
     end,
+    compact = function() -- at the bank the queue makes room
+        Client.Fire("BANKFRAME_OPENED")
+    end,
     merchant = function() -- the merchant sells two of the missing reagents
         press("X")
         local _, missing = Queue.Plan()

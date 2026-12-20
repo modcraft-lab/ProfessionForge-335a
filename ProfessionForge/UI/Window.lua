@@ -1,29 +1,51 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local TradeSkill = PF.Game.TradeSkill
+local TradeSkill, Queue, Shopping = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping
 
 local EDGE, HEADER, HEIGHT, ICON = 12, 56, 620, 26
 local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns
+local NARROW = WIDTH - G.column - G.gap          -- without the queue
 local window
 
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
+
+-- Three columns, or two without the queue. The settings always take three.
+-- With two, the buttons stand above the skill bar, and the bar also shows the name of the profession.
+local function arrange(settings)
+    local wide = settings or Core.char.queueShown
+    window:SetWidth(wide and WIDTH or NARROW)
+    window.close:ClearAllPoints()
+    window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
+    window.skill:ClearAllPoints()
+    window.skill:SetWidth(wide and G.inner or G.column)
+    if wide then window.skill:SetPoint("TOP", 0, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
+    UI.Toggle(window.title, wide)
+    UI.Toggle(window.recipes, not settings)
+    UI.Toggle(window.queue, not settings and Core.char.queueShown)
+    return wide
+end
 
 local function refreshHeader()
     local profession = Core.char.profession
     local state = not isFavourites() and TradeSkill.State(profession)
     local settings = window.settings:IsShown()
-    window.title:SetText(isFavourites() and L["Favourites"] or (Locales.Name("professions", profession)))
+    local wide = arrange(settings)
+    local name = isFavourites() and L["Favourites"] or (Locales.Name("professions", profession))
+    window.title:SetText(name)
     window.skill:SetMinMaxValues(0, state and state.max or 1)
     window.skill:SetValue(state and state.rank or 0)
-    window.skill.text:SetText(state and L["Skill: %d / %d"]:format(state.rank, state.max)
-        or isFavourites() and L["All professions"] or L["Skill unknown"])
+    local skill = state and L["Skill: %d / %d"]:format(state.rank, state.max)
+        or isFavourites() and L["All professions"] or L["Skill unknown"]
+    window.skill.text:SetText(wide and skill or name .. ".  " .. skill)
     window.standard.label:SetText(L["Standard window"])
     window.standard:SetUsable(TradeSkill.Current() ~= nil)
     window.options.label:SetText(L["Settings"])
     window.options:SetActive(settings)
-    UI.Toggle(window.recipes, not settings)
-    UI.Toggle(window.queue, not settings)
+    local count = #Queue.Entries()
+    window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
+    window.toggle.hint = L["Show or hide the queue"]
+    window.toggle:SetActive(Core.char.queueShown and not settings)
 
     local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
@@ -34,8 +56,9 @@ local function refreshHeader()
     end
 end
 
+local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / WIDTH) end -- never wider than the screen
 local function applyLook()
-    window:SetScale(math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- never wider than the screen
+    UI.Rescale(window, "position", scale())
     window:SetAlpha(Core.profile.opacity)
 end
 
@@ -52,8 +75,9 @@ end
 
 local function create()
     window = UI.Panel(UIParent, "ProfessionForgeWindow", true)
-    window:SetWidth(WIDTH)
+    window:SetWidth(WIDTH) -- the first place is the middle of the screen for all three columns
     window:SetHeight(HEIGHT)
+    window:SetScale(scale())
     window:SetFrameStrata("HIGH")
     UI.Movable(window, "position", { "CENTER", "CENTER", 0, 0 })
 
@@ -84,13 +108,12 @@ local function create()
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
     window.title:SetPoint("TOP", 0, -13)
     window.skill = UI.Bar(window, G.inner, 14)
-    window.skill:SetPoint("TOP", 0, -34)
 
-    -- Right: two equal buttons and the cross.
+    -- Right: three equal buttons and the cross.
     local close = UI.Button(window, 22, function() window:Hide() end)
     close.label:SetText("X")
-    close:SetPoint("TOPRIGHT", -EDGE, -19)
-    local wide = (G.column - 22 - 2 * G.space) / 2
+    window.close = close
+    local wide = (G.column - 22 - 3 * G.space) / 3
     window.standard = UI.Button(window, wide, function()
         TradeSkill.ShowStandard()
         window:Hide()
@@ -101,6 +124,12 @@ local function create()
         refresh()
     end)
     window.options:SetPoint("RIGHT", window.standard, "LEFT", -G.space, 0)
+    window.toggle = UI.Button(window, wide, function()
+        Core.char.queueShown = window.settings:IsShown() or not Core.char.queueShown
+        window.settings:Hide()
+        refresh()
+    end)
+    window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
         -- Also runs when the whole interface is hidden; the window is still "shown" then.
         if not self:IsShown() then TradeSkill.Close() end
@@ -108,7 +137,8 @@ local function create()
 
     window.recipes = UI.RecipesView(window)
     window.recipes:SetPoint("TOPLEFT", EDGE, -HEADER)
-    window.recipes:SetPoint("BOTTOMRIGHT", -EDGE - G.column - G.gap, EDGE)
+    window.recipes:SetPoint("BOTTOMLEFT", EDGE, EDGE)
+    window.recipes:SetWidth(2 * G.column + G.gap)
     window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
     window.queue:SetPoint("TOPRIGHT", -EDGE, -HEADER)
     window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
@@ -141,7 +171,35 @@ local function toggle()
     end
 end
 
-Core.On("READY", function() Locales.SetLanguage(Core.profile.language) end)
+-- The queue panel follows the situation: it opens when the queue gets its first recipe and closes with the last one.
+-- At a merchant, the bank, the auction house and the mail it makes room, then everything is as it was before.
+local filled, before
+local function showQueue(shown)
+    Core.char.queueShown = shown
+    refresh()
+end
+Core.On("QUEUE_CHANGED", function()
+    local now = #Queue.Entries() > 0
+    if now == filled then return end
+    filled = now
+    if not Core.Option("autoQueue") then return end
+    if Shopping.Place() then before = now else showQueue(now) end
+end)
+Core.On("PLACE_CHANGED", function(place)
+    if place and Core.Option("autoQueue") then
+        if before == nil then before = Core.char.queueShown end
+        showQueue(false)
+    elseif not place and before ~= nil then
+        showQueue(before)
+        before = nil
+    end
+end)
+
+Core.On("READY", function()
+    Locales.SetLanguage(Core.profile.language)
+    filled = #Queue.Entries() > 0
+    if Core.char.queueShown == nil or Core.Option("autoQueue") then Core.char.queueShown = filled end
+end)
 Core.On("PROFILE_CHANGED", function()
     Locales.SetLanguage(Core.profile.language)
     if window then applyLook() end

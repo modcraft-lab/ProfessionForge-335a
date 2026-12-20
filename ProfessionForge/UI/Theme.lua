@@ -233,6 +233,27 @@ function UI.Slider(parent, width, onMove)
 end
 
 -- Lets the player drag a window and keeps its place under this key of the character's database.
+-- Holds a window by its top left corner, so it grows and shrinks to the right, and remembers the place.
+local function pin(window, key)
+    local left, top = window:GetLeft(), window:GetTop()
+    if not left then return end
+    local x, y = left, top - UIParent:GetHeight() / window:GetScale()
+    window:ClearAllPoints()
+    window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
+    PF.Core.char[key] = { "TOPLEFT", "TOPLEFT", x, y }
+end
+
+-- Offsets count in the scaled units of the window; the corner stays where it is.
+function UI.Rescale(window, key, scale)
+    local p, ratio = PF.Core.char[key], window:GetScale() / scale
+    if ratio == 1 then return end
+    window:SetScale(scale)
+    p[3], p[4] = p[3] * ratio, p[4] * ratio
+    window:ClearAllPoints()
+    window:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+end
+
+-- The size and the scale of the window must be set before.
 function UI.Movable(window, key, default)
     window:SetToplevel(true)
     window:EnableMouse(true)
@@ -242,11 +263,11 @@ function UI.Movable(window, key, default)
     window:SetScript("OnDragStart", window.StartMoving)
     window:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local point, _, relative, x, y = self:GetPoint()
-        PF.Core.char[key] = { point, relative, x, y }
+        pin(self, key)
     end)
     local p = PF.Core.char[key] or default
     window:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    pin(window, key)
     table.insert(UISpecialFrames, window:GetName()) -- closes on Escape
 end
 

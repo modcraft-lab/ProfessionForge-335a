@@ -6,7 +6,7 @@ local Shopping = PF.Game.Shopping
 local MAX_PURCHASES = 30 -- per click; the rest stays in the list for the next one
 local PAUSE = 1.5        -- the bags need a moment to change; a second click in between would buy everything twice
 
-local place -- "merchant", "bank", "auction" or nil
+local place -- "merchant", "bank", "auction", "mail", "guildbank" or nil
 local busyUntil = 0
 
 function Shopping.Place() return place end
@@ -120,6 +120,10 @@ Core.OnEvent("BANKFRAME_OPENED", function() moved("bank") end)
 Core.OnEvent("BANKFRAME_CLOSED", function() moved(nil, "bank") end)
 Core.OnEvent("AUCTION_HOUSE_SHOW", function() moved("auction") end)
 Core.OnEvent("AUCTION_HOUSE_CLOSED", function() moved(nil, "auction") end)
+Core.OnEvent("MAIL_SHOW", function() moved("mail") end)
+Core.OnEvent("MAIL_CLOSED", function() moved(nil, "mail") end)
+Core.OnEvent("GUILDBANKFRAME_OPENED", function() moved("guildbank") end)
+Core.OnEvent("GUILDBANKFRAME_CLOSED", function() moved(nil, "guildbank") end)
 
 -- Purchases and bank withdrawals without a click, only when the player has switched them on.
 Core.On("PLACE_CHANGED", function(now)

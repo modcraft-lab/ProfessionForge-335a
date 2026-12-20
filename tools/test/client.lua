@@ -120,6 +120,8 @@ function Client.Rect(w)
     local bottom, top = span(w, "BOTTOM", "TOP", {})
     return left, bottom, right, top
 end
+function Widget:GetLeft() return (Client.Rect(self)) end
+function Widget:GetTop() return (select(4, Client.Rect(self))) end
 function Widget:GetHeight()
     if self.height or not self.points then return self.height or 436 end
     local bottom, top = span(self, "BOTTOM", "TOP", {})
@@ -166,6 +168,7 @@ function Widget:SetHyperlink(link) Client.tooltip.link = link end
 function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
 
 UIParent, GameTooltip = new("Frame"), new("GameTooltip")
+UIParent.width, UIParent.height = 1365, 768
 GameTooltip.scripts = {}
 GameFontHighlightSmall, UISpecialFrames, SlashCmdList = {}, {}, {}
 
