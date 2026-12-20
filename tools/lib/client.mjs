@@ -16,15 +16,9 @@ export function clientDir() {
   return dir;
 }
 
-// Stock archives only, newest patch first. Custom HD patches (patch-a, patch-x, ...) are skipped on purpose.
-export function openLocale(locale) {
-  const data = path.join(clientDir(), 'Data');
-  const l = locale.toLowerCase();
-  const archives = [`patch-${l}-3.mpq`, `patch-${l}-2.mpq`, `patch-${l}.mpq`, `locale-${l}.mpq`]
-    .map((f) => path.join(data, l, f))
-    .filter((f) => fs.existsSync(f))
-    .map((f) => new MpqArchive(f));
-  if (!archives.length) throw new Error(`No ${locale} archives in ${data}`);
+function open(dir, names) {
+  const archives = names.map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)).map((f) => new MpqArchive(f));
+  if (!archives.length) throw new Error(`No archives in ${dir}`);
   return {
     archives,
     read(name) {
@@ -33,6 +27,17 @@ export function openLocale(locale) {
     },
     close() { for (const a of archives) a.close(); },
   };
+}
+
+// Stock archives only, newest patch first. Custom HD patches (patch-a, patch-x, ...) are skipped on purpose.
+export function openLocale(locale) {
+  const l = locale.toLowerCase();
+  return open(path.join(clientDir(), 'Data', l), [`patch-${l}-3.mpq`, `patch-${l}-2.mpq`, `patch-${l}.mpq`, `locale-${l}.mpq`]);
+}
+
+// Terrain and other files shared by all languages.
+export function openWorld() {
+  return open(path.join(clientDir(), 'Data'), ['patch-3', 'patch-2', 'patch', 'lichking', 'expansion', 'common-2', 'common'].map((f) => `${f}.mpq`));
 }
 
 export function readExe() {

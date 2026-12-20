@@ -313,3 +313,16 @@ function GetInboxItemLink(i, j)
     local attachment = Client.letters[i][j + 1]
     return attachment and "|cffffffff|Hitem:" .. attachment[1] .. ":0|h[name]|h|r"
 end
+
+-- Client.level, Client.standings = { [faction] = 1 hated ... 8 exalted }, Client.zone
+Client.level, Client.standings, Client.zone = 80, {}, ""
+function UnitLevel() return Client.level end
+function GetFactionInfoByID(faction)
+    if Client.standings[faction] then return "faction", "", Client.standings[faction] end
+end
+function IsSpellKnown(spell) return Client.learned["spell" .. spell] ~= nil end
+function GetRealZoneText() return Client.zone end
+function GetItemQualityColor() return 0.2, 0.7, 1, "|cff33b2ff" end
+for i, name in ipairs({ "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }) do
+    _G["FACTION_STANDING_LABEL" .. i] = name
+end

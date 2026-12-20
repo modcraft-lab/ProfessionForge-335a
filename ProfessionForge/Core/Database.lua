@@ -23,7 +23,7 @@ end
 --   account = { schema, language = "auto" | "enUS" | "ruRU", scale, opacity, options,
 --              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
 --                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profession, position, shoppingPosition, flat, favourites = { [spell] = true },
+--   char    = { schema, profession, position, shoppingPosition, order = "group" | "skill" | "source", favourites = { [spell] = true },
 --              collapsed = { [group] = true },
 --              queue = { { recipe, left }, ... },
 --              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
@@ -40,6 +40,7 @@ function Core.LoadDatabase()
     for key, value in pairs(OPTIONS) do
         if account.options[key] == nil then account.options[key] = value end
     end
+    char.order, char.flat = char.order or char.flat and "skill" or "group", nil
     char.trades = char.trades or {}
     char.collapsed = char.collapsed or {}
     char.queue = char.queue or {}

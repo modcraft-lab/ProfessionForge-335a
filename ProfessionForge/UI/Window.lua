@@ -150,7 +150,7 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
 

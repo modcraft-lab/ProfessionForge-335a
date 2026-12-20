@@ -68,18 +68,18 @@ function Recipes.List(profession)
     return lists[profession] or {}
 end
 
--- Splits recipes into { { id, recipes = { ... } }, ... }, keeping their order inside a group.
--- byProfession: one group for each profession, with its skill line in group.profession.
-function Recipes.Groups(ids, byProfession)
-    local byId, out = {}, {}
+function Recipes.Group(id) return data[id][GROUP] end
+
+-- Splits recipes into { { id, recipes = { ... } }, ... } by keyOf(recipe), keeping their order inside a group.
+function Recipes.Groups(ids, keyOf)
+    local byKey, out = {}, {}
     for _, id in ipairs(ids) do
-        local line = byProfession and data[id][PROFESSION] or nil
-        local key = line and "profession" .. line or data[id][GROUP]
-        if not byId[key] then
-            byId[key] = { id = key, profession = line, recipes = {} }
-            table.insert(out, byId[key])
+        local key = keyOf(id)
+        if not byKey[key] then
+            byKey[key] = { id = key, recipes = {} }
+            table.insert(out, byKey[key])
         end
-        table.insert(byId[key].recipes, id)
+        table.insert(byKey[key].recipes, id)
     end
     table.sort(out, function(a, b) return a.id < b.id end)
     return out

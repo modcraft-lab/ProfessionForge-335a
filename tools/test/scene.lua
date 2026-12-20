@@ -33,6 +33,30 @@ local scenes = {
         for _, f in ipairs(Client.frames) do if f.kind == "Slider" and rawget(f, "Sync") then f:SetValue(6) end end
     end,
     empty = function() Queue.Clear() end,
+    learn = function() -- recipes still to learn, by source; the chosen one is sold for reputation
+        press("Unknown")
+        press("By group")
+        press("By skill")
+        Client.standings = { [932] = 8, [934] = 5 }
+        for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do
+            local best = PF.Engine.Sources.Kind(id, "Horde") == "vendor" and PF.Engine.Sources.Of(id, "Horde")[1]
+            if best and best.faction then return PF.UI.OpenProfession(JEWELCRAFTING, id) end
+        end
+    end,
+    drop = function()
+        press("Unknown")
+        press("By group")
+        press("By skill")
+        for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do
+            if PF.Engine.Sources.Kind(id, "Horde") == "drop" and #PF.Engine.Sources.Of(id, "Horde") > 2 and PF.Engine.Sources.Of(id, "Horde")[1].place then return PF.UI.OpenProfession(JEWELCRAFTING, id) end
+        end
+    end,
+    trainer = function()
+        press("Unknown")
+        for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do
+            if PF.Engine.Sources.Kind(id, "Horde") == "trainer" and PF.Engine.Recipes.Thresholds(id) < 340 then return PF.UI.OpenProfession(JEWELCRAFTING, id) end
+        end
+    end,
     favourites = function() PF.UI.OpenProfession(PF.UI.FAVOURITES) end,
     settings = function() press("Settings") end,
     shopping = function() press("Shopping list") end,

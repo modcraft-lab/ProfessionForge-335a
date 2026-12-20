@@ -161,7 +161,14 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     local function showReagents(amount)
         if recipe then return view.reagents:Set(recipe, math.max(1, amount), sources) end
     end
-    craft = CraftBar(view, showReagents)
+    local controls = CreateFrame("Frame", nil, view)
+    controls:SetAllPoints()
+    craft = CraftBar(controls, showReagents)
+
+    -- A recipe still to learn shows where to get it in place of the crafting controls.
+    view.where = UI.WhereToLearn(view)
+    view.where:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 0, -6)
+    view.where:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
 
     -- known: true, false, or nil when the profession was never opened.
     function view:SetRecipe(id, known)
@@ -172,7 +179,9 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         self.star.hint = favourite and L["Remove from favourites"] or L["Add to favourites"]
         self.star:SetActive(favourite)
         self.star.icon:SetVertexColor(unpack(favourite and C.star or C.muted))
-        self.status:SetText(known == false and L["Not learned"] or "")
+        local learned = PF.Game.TradeSkill.Learned()[Recipes.Profession(id)]
+        local toLearn = not learned or known == false
+        self.status:SetText(not learned and L["Profession not learned"] or toLearn and L["Not learned"] or "")
 
         local lines = { string.format("%s:  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", L["Skill levels"], Recipes.Thresholds(id)) }
         local min, max = Recipes.Made(id)
@@ -190,8 +199,11 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         self.info:SetText(table.concat(lines, "\n"))
 
         craft:SetRecipe(id, sources)
-        local makeable = showReagents(craft:Amount())
-        self.hint:SetText(makeable and L["Click a reagent to see how it is made."] or "")
+        UI.Toggle(controls, not toLearn)
+        UI.Toggle(self.where, toLearn)
+        if toLearn then self.where:SetRecipe(id) end
+        local makeable = showReagents(toLearn and 1 or craft:Amount())
+        self.hint:SetText(makeable and not toLearn and L["Click a reagent to see how it is made."] or "")
     end
     return view
 end

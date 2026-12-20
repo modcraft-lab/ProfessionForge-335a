@@ -1,7 +1,7 @@
 local _, PF = ...
 local UI, L, Locales, Recipes, Core = PF.UI, PF.L, PF.Locales, PF.Engine.Recipes, PF.Core
 local C, G = UI.colors, UI.grid
-local TradeSkill, Bags = PF.Game.TradeSkill, PF.Game.Bags
+local TradeSkill, Bags, Character, Sources = PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Character, PF.Engine.Sources
 
 -- Shown in place of a profession: favourite recipes of all professions.
 UI.FAVOURITES = "favourites"
@@ -30,7 +30,9 @@ local SCOPES = {
 }
 -- ...and any of these narrow it down.
 local CONDITIONS = {
-    Makeable = function(id)
+    -- Among unknown recipes the same button means "can learn".
+    Makeable = function(id, scope)
+        if scope == "Unknown" then return Character.CanLearn(id) end
         return TradeSkill.Knows(id) and Bags.Sources(id).total > 0
     end,
     Skill = function(id)
@@ -38,6 +40,16 @@ local CONDITIONS = {
         return not rank or Recipes.Color(id, rank) ~= "grey"
     end,
     Favourite = function(id) return Core.char.favourites[id] == true end,
+}
+
+-- The list is sorted by one of these in turn. Groups are named by nameOf(key).
+local ORDERS = { "group", "skill", "source" }
+local ORDER_NAMES = { group = "By group", skill = "By skill", source = "By source" }
+local function kindOf(id) return Sources.Kind(id, Character.Side()) end
+local GROUPING = {
+    group = { Recipes.Group, function(key) return Locales.Name("groups", key) end },
+    source = { function(id) return Sources.Rank(kindOf(id)) end, function(key) return L[UI.kinds[Sources.KindAt(key)].name] end },
+    profession = { Recipes.Profession, function(key) return Locales.Name("professions", key) end },
 }
 
 local function recipesOf(profession)
@@ -55,7 +67,7 @@ end
 local function rowsByGroup(groups, open)
     local rows = {}
     for _, group in ipairs(groups) do
-        group.open = open or not Core.char.collapsed[group.id]
+        group.open = open or not Core.char.collapsed[group.key]
         table.insert(rows, group)
         for _, id in ipairs(group.open and group.recipes or {}) do table.insert(rows, id) end
     end
@@ -77,6 +89,7 @@ local function createRow(row)
     row.level:SetPoint("RIGHT", -6, 0)
     row.level:SetWidth(26)
     row.sources = UI.SourceCells(row)
+    row.origin = UI.Text(row, nil, nil, "RIGHT") -- where an unknown recipe is learned
     row.name = UI.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
     row.name:SetHeight(14) -- one line; a longer name is cut with dots
@@ -88,8 +101,10 @@ local function createRow(row)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+local KIND_WIDTH = 74
+
 -- The skill level is shown only in the list sorted by it; elsewhere the room belongs to the name.
-local function showsLevel() return Core.char.flat and Core.char.profession ~= UI.FAVOURITES end
+local function showsLevel() return Core.char.order == "skill" and Core.char.profession ~= UI.FAVOURITES end
 
 local function fillRow(row, value)
     local group = type(value) == "table" and value
@@ -97,10 +112,10 @@ local function fillRow(row, value)
     UI.Toggle(row.group, group)
     UI.Toggle(row.star, not group and Core.char.favourites[value])
     if group then
-        local name = group.profession and Locales.Name("professions", group.profession) or Locales.Name("groups", group.id)
-        row.group:SetText((group.open and "-  " or "+  ") .. name)
+        row.group:SetText((group.open and "-  " or "+  ") .. group.name)
         row.level:SetText(#group.recipes)
         row.sources:Set(nil)
+        row.origin:SetText("")
         row:SetAlpha(1)
         return
     end
@@ -109,9 +124,15 @@ local function fillRow(row, value)
     row.name:SetText((Locales.Name("recipes", value)))
     row.name:SetTextColor(unpack(rank and C[Recipes.Color(value, rank)] or C.text))
     row.level:SetText(showsLevel() and (Recipes.Thresholds(value)) or "")
-    local right = showsLevel() and 38 or 6
-    row.name:SetPoint("RIGHT", -right - row.sources:Set(Bags.Sources(value), right) - 4, 0)
-    row:SetAlpha(rank and not TradeSkill.Knows(value) and 0.55 or 1)
+    local right, known = showsLevel() and 38 or 6, TradeSkill.Knows(value)
+    local used = row.sources:Set(known and Bags.Sources(value) or nil, right)
+    local kind = UI.kinds[kindOf(value)]
+    row.origin:SetText(known and "" or L[kind.short or kind.name])
+    row.origin:SetTextColor(unpack(kind.color))
+    row.origin:SetPoint("RIGHT", -right, 0)
+    row.name:SetPoint("RIGHT", -right - (known and used or KIND_WIDTH) - 4, 0)
+    -- Dim: cannot be learned yet.
+    row:SetAlpha(rank and not known and not Character.CanLearn(value) and 0.55 or 1)
 end
 
 function UI.RecipesView(parent)
@@ -140,27 +161,31 @@ function UI.RecipesView(parent)
 
     local function refresh(keep)
         local favourites = profession == UI.FAVOURITES
-        local flat = Core.char.flat and not favourites
+        local orderBy = favourites and "profession" or Core.char.order
         local active = scope or (not favourites and TradeSkill.State(profession) and "Known" or "All")
         shown = Recipes.Filter(recipesOf(profession), Locales.Lower(query), textOf, function(id)
             if not SCOPES[active](id) then return false end
             for key in pairs(conditions) do
-                if not CONDITIONS[key](id) then return false end
+                if not CONDITIONS[key](id, active) then return false end
             end
             return true
         end)
-        groups = Recipes.Groups(shown, favourites)
-        list:SetValues(flat and shown or rowsByGroup(groups, query ~= ""), keep)
+        local grouping = GROUPING[orderBy]
+        groups = Recipes.Groups(shown, (grouping or GROUPING.group)[1])
+        for _, group in ipairs(groups) do
+            group.name, group.key = (grouping or GROUPING.group)[2](group.id), orderBy .. group.id
+        end
+        list:SetValues(grouping and rowsByGroup(groups, query ~= "") or shown, keep)
         count:SetText(L["Recipes: %d"]:format(#shown))
-        order.label:SetText(flat and L["By skill"] or L["By group"])
-        order.hint = L["Show by group or by skill level"]
+        order.label:SetText(L[ORDER_NAMES[favourites and "group" or orderBy]])
+        order.hint = L["Show by group, by skill level or by source"]
         order:SetUsable(not favourites)
 
         scopes.Known.label:SetText(L["Known"])
         scopes.Unknown.label:SetText(L["Unknown"])
         scopes.All.label:SetText(L["All"])
         for key, button in pairs(scopes) do button:SetActive(key == active) end
-        narrow.Makeable.label:SetText(L["Can make"])
+        narrow.Makeable.label:SetText(active == "Unknown" and L["Can learn"] or L["Can make"])
         narrow.Skill.label:SetText(L["Gives skill"])
         narrow.Favourite.label:SetText(L["Favourites"])
         for key, button in pairs(narrow) do button:SetActive(conditions[key] or favourites and key == "Favourite") end
@@ -205,7 +230,7 @@ function UI.RecipesView(parent)
     list = UI.List(left, createRow, fillRow, function(value)
         if type(value) == "table" then
             if query ~= "" then return end -- a search keeps every group open
-            Core.char.collapsed[value.id] = value.open or nil
+            Core.char.collapsed[value.key] = value.open or nil
         else
             wipe(history)
             select(value)
@@ -232,7 +257,12 @@ function UI.RecipesView(parent)
     search.placeholder:SetPoint("LEFT", 0, 0)
     search.panel:SetPoint("TOPLEFT", G.margin, -G.margin)
     order = UI.Button(left, G.third, function()
-        Core.char.flat = not Core.char.flat
+        for i, key in ipairs(ORDERS) do
+            if key == Core.char.order then
+                Core.char.order = ORDERS[i % #ORDERS + 1]
+                break
+            end
+        end
         refresh()
     end)
     order:SetPoint("TOPRIGHT", -G.margin, -G.margin)

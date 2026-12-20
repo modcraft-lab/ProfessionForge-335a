@@ -61,7 +61,7 @@ test("audit: every recipe follows the same rules", function()
         named("recipes", id, id)
         check(PF.Data.professions[Recipes.Profession(id)], id, "unknown profession")
         check(Recipes.Icon(id) ~= "", id, "no icon")
-        named("groups", Recipes.Groups({ id })[1].id, id)
+        named("groups", Recipes.Group(id), id)
         local yellow, green, grey = Recipes.Thresholds(id)
         check(yellow >= 1 and yellow <= green and green <= grey, id, "thresholds do not ascend")
         local min, max = Recipes.Made(id)
@@ -224,6 +224,7 @@ test("groups", function()
     press("By group")
     equal(#list().values, all, "without groups")
     press("By skill")
+    press("By source")
 end)
 
 test("scrolling starts over with a new list", function()
@@ -312,6 +313,70 @@ test("our window replaces the standard one", function()
     openTrade({ rank = 100, max = 150, recipes = { SMELT_COPPER, SMELT_TIN, BRONZE } })
     Client.Fire("TRADE_SKILL_CLOSE")
     assert(ProfessionForgeWindow:IsShown(), "closing of the previous profession does not close the new one")
+end)
+
+test("every source refers to something that exists", function()
+    local bad = {}
+    local function check(ok, what) if not ok and #bad < 10 then table.insert(bad, what) end end
+    local function named(kind, id) check((Locales.Name(kind, id) or "") ~= "", "no name: " .. kind .. " " .. tostring(id)) end
+    local function place(kind, id, at)
+        check(at, "no place: " .. kind .. " " .. tostring(id))
+        if not at or not at[1] then return end -- placed by a script of the server
+        named("places", at[1])
+        check(not at[2] or at[2] >= 0 and at[2] <= 100 and at[3] >= 0 and at[3] <= 100, "off the map: " .. kind .. " " .. id)
+    end
+    for id in pairs(data) do check(PF.Data.sources[id], "no list of sources: " .. id) end
+    for id, at in pairs(PF.Data.npcs) do named("npcs", id); place("npc", id, at) end
+    for id, at in pairs(PF.Data.objects) do named("objects", id); place("object", id, at) end
+    for id, q in pairs(PF.Data.quests) do
+        named("quests", id)
+        check(PF.Data.npcs[q.npc] or PF.Data.objects[q.object], "nobody gives the quest " .. id)
+    end
+    for id, p in pairs(PF.Data.patterns) do
+        named("items", id)
+        if p.faction then named("factions", p.faction); check(p.standing, "no standing: " .. id) end
+        check(not p.cost or PF.Data.costs[p.cost], "unknown cost: " .. id)
+        for _, npc in ipairs(p.vendors or {}) do check(PF.Data.npcs[npc], "unknown vendor " .. npc) end
+        for _, drop in ipairs(p.drops or {}) do check(PF.Data.npcs[drop[1]] and drop[2] > 0, "bad drop of " .. id) end
+        for _, chest in ipairs(p.chests or {}) do check(PF.Data.objects[chest[1]], "unknown chest " .. chest[1]) end
+        for _, box in ipairs(p.containers or {}) do named("items", box[1]) end
+    end
+    for _, cost in pairs(PF.Data.costs) do for _, item in ipairs(cost.items or {}) do named("items", item[1]) end end
+    for id in pairs(data) do
+        for _, side in ipairs({ "Alliance", "Horde" }) do
+            local list = PF.Engine.Sources.Of(id, side)
+            local kind = PF.Engine.Sources.Kind(id, side)
+            check((#list == 0) == (kind == "none" or kind == "otherside"), "kind does not fit the list: " .. id)
+            for _, source in ipairs(list) do check(PF.UI.kinds[source.kind], "unknown kind " .. source.kind) end
+        end
+    end
+    assert(#bad == 0, table.concat(bad, "; "))
+    local unknown = 0
+    for id in pairs(data) do if #PF.Data.sources[id] == 0 then unknown = unknown + 1 end end
+    equal(unknown, 80, "recipes without a source, see docs/DATA.md")
+end)
+
+test("who can learn a recipe", function()
+    local Sources = PF.Engine.Sources
+    local function who(rank, level, standing, spell)
+        return { rank = rank, level = level, Standing = function() return standing end, Knows = function() return spell end }
+    end
+    local source = { skill = 350, level = 70, faction = 1, standing = 5, spell = 9 }
+    equal(Sources.Missing(source, who(349, 80, 7, true)), "skill")
+    equal(Sources.Missing(source, who(350, 69, 7, true)), "level")
+    equal(Sources.Missing(source, who(350, 70, 7, false)), "spell")
+    equal(Sources.Missing(source, who(350, 70, 4, true)), "standing")
+    equal(Sources.Missing(source, who(350, 70, 5, true)), nil)
+    equal(Sources.Missing({}, who(0, 1, 0, false)), nil)
+    -- What one side buys for reputation, the other side is told it cannot have or gets from its own vendor.
+    for id in pairs(data) do
+        for _, side in ipairs({ "Alliance", "Horde" }) do
+            for _, s in ipairs((Sources.Of(id, side))) do
+                local at = (s.kind == "trainer" or s.kind == "vendor") and PF.Data.npcs[s.npc]
+                assert(not at or not at[4] or at[4] == side, id .. ": an NPC of the other side")
+            end
+        end
+    end
 end)
 
 local function sources(id)
@@ -492,7 +557,7 @@ test("favourites of all professions", function()
     click(header(PF.L["Favourites"]))
     equal(calls(), "", "no profession is opened")
     equal(#rows(), 2)
-    equal(list().values[1].profession, SMELTING, "grouped by profession")
+    equal(list().values[1].id, SMELTING, "grouped by profession")
     list().rows[2].scripts.OnClick(list().rows[2])
     equal(list().selected, BRONZE)
 
@@ -848,6 +913,87 @@ test("queue editing: order, amounts, removing", function()
     equal(ProfessionForgeCharDB.queue[1].recipe, SMELT_TIN, "saved for the next login")
     press("Clear")
     equal(#Queue.Entries(), 0)
+end)
+
+test("a recipe still to learn tells where to get it", function()
+    local Sources = PF.Engine.Sources
+    Client.learned["spell25229"] = "x"
+    openTrade({ rank = 300, max = 375, recipes = { 25278 } })
+    press("Unknown")
+    local trainer, vendor
+    for _, id in ipairs(rows()) do
+        local s = Sources.Of(id, "Horde")[1]
+        if s and s.kind == "trainer" and s.skill <= 300 then trainer = trainer or id end
+        if s and s.kind == "vendor" and s.faction and s.skill <= 300 then vendor = vendor or id end
+    end
+    PF.UI.OpenProfession(JEWELCRAFTING, trainer)
+    local source = Sources.Of(trainer, "Horde")[1]
+    assert(Client.Visible(PF.L["Where to learn"]) and Client.Visible(Locales.Name("npcs", source.npc)), "the trainer is listed")
+    assert(not Client.Visible(PF.L["To queue"]), "nothing to craft yet")
+
+    press("Can learn")
+    local can = #rows()
+    for _, id in ipairs(rows()) do assert(PF.Game.Character.CanLearn(id), "not for this character: " .. id) end
+    assert(can > 0)
+    openTrade({ rank = 60, max = 375, recipes = { 25278 } })
+    assert(#rows() < can, "a low skill closes some")
+    openTrade({ rank = 300, max = 375, recipes = { 25278 } })
+    if vendor then
+        local faction, standing = Sources.Of(vendor, "Horde")[1].faction, Sources.Of(vendor, "Horde")[1].standing
+        for _, rank in ipairs({ standing, standing + 1 }) do -- the client counts from 1
+            Client.standings[faction] = rank
+            Client.Fire("UPDATE_FACTION")
+            Client.Wait(2)
+            equal(PF.Game.Character.CanLearn(vendor), rank == standing + 1, "reputation")
+        end
+        wipe(Client.standings)
+    end
+    Client.Fire("UPDATE_FACTION")
+    Client.Wait(2)
+    equal(#rows(), can)
+    press("Can learn")
+
+    -- The order button: groups, skill, sources.
+    press("By group")
+    press("By skill")
+    for _, value in ipairs(list().values) do
+        if type(value) == "table" then
+            for _, id in ipairs(value.recipes) do equal(Sources.Rank(Sources.Kind(id, "Horde")), value.id, "grouped by source") end
+        end
+    end
+    press("By source")
+    press("Known")
+
+    -- A drop tells the creature, its place and the chance; a quest tells who gives it.
+    local function shown(text)
+        for _, f in ipairs(Client.frames) do
+            if type(f.text) == "string" and f.text:find(text, 1, true) and f:IsVisible() then return f end
+        end
+    end
+    for _, kind in ipairs({ "drop", "quest", "chest", "container", "world", "none" }) do
+        local id
+        for other in pairs(data) do
+            if Sources.Kind(other, "Horde") == kind and not PF.Game.TradeSkill.Learned()[Recipes.Profession(other)] then id = math.min(id or other, other) end
+        end
+        PF.UI.OpenProfession(Recipes.Profession(id), id)
+        local first = Sources.Of(id, "Horde")[1]
+        local name = kind == "drop" and Locales.Name("npcs", first.npc) or kind == "quest" and Locales.Name("quests", first.quest)
+            or kind == "chest" and Locales.Name("objects", first.object) or kind == "container" and Locales.Name("items", first.container)
+        assert(shown(name or PF.L[PF.UI.kinds[kind].name]), kind .. " is not shown: " .. id)
+        if kind == "quest" then
+            local row = shown(name).parent
+            row.scripts.OnEnter(row)
+        end
+    end
+
+    local item
+    for id in pairs(data) do
+        for _, s in ipairs(PF.Data.sources[id]) do if s[1] == "item" and Recipes.Profession(id) == JEWELCRAFTING then item, vendor = s[2], id end end
+    end
+    Client.bank[item] = 1
+    PF.UI.OpenProfession(JEWELCRAFTING, vendor)
+    assert(Client.Visible(PF.L["You already have: %s"]:format(PF.UI.ItemName(item))), "the recipe item is in the bank")
+    Client.bank[item] = nil
 end)
 
 function ListTests() return table.concat(order, "\n") end

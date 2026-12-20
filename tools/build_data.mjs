@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readAcquisition } from './lib/acquire.mjs';
 import { readRecipes } from './lib/recipes.mjs';
 import { groupOf } from './lib/groups.mjs';
 import { readTable } from './lib/sql.mjs';
@@ -11,20 +12,25 @@ const addon = path.join(root, 'ProfessionForge');
 const { recipes, rejected, professions, names, words, displayIcon } = readRecipes();
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
-const items = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'bonding'])
-  .filter((r) => ids.has(r.entry)).sort((a, b) => a.entry - b.entry);
+const acquisition = readAcquisition(recipes);
+const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'bonding']).sort((a, b) => a.entry - b.entry);
+const items = allItems.filter((r) => ids.has(r.entry));
+// Items that only need a name: recipe items, what they are found in and what they cost.
+const mentioned = new Set([...ids, ...acquisition.patterns.keys(), ...acquisition.containers, ...[...acquisition.costs.values()].flatMap((c) => c.items.map(([id]) => id))]);
+const namedItems = allItems.filter((r) => mentioned.has(r.entry));
 const ruItems = new Map(readTable('item_template_locale', ['ID', 'locale', 'Name', 'VerifiedBuild']).filter((r) => r.locale === 'ruRU').map((r) => [r.ID, r]));
 
 // AzerothCore marks names recorded from a real server with a build number; the rest are translations that often differ from
 // the game. For those a recipe named like its product in English gives a better name, straight from the client.
 const productRu = new Map();
 const russian = (id) => (ruItems.get(id)?.VerifiedBuild ? null : productRu.get(id)) ?? ruItems.get(id)?.Name;
-const itemEn = new Map(items.map((r) => [r.entry, r.name]));
+const itemEn = new Map(namedItems.map((r) => [r.entry, r.name]));
 for (const r of recipes) if (r.item && names.recipes.enUS[r.id] === itemEn.get(r.item)) productRu.set(r.item, names.recipes.ruRU[r.id]);
 names.items = {
-  enUS: Object.fromEntries(items.map((r) => [r.entry, r.name])),
-  ruRU: Object.fromEntries(items.map((r) => [r.entry, russian(r.entry)]).filter(([, n]) => n)),
+  enUS: Object.fromEntries(namedItems.map((r) => [r.entry, r.name])),
+  ruRU: Object.fromEntries(namedItems.map((r) => [r.entry, russian(r.entry)]).filter(([, n]) => n)),
 };
+Object.assign(names, acquisition.names);
 
 const str = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 const itemRow = new Map(items.map((r) => [r.entry, r]));
@@ -67,6 +73,59 @@ ${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r
 }
 `);
 
+// Lua tables that leave out empty values.
+const lua = (v) => {
+  if (Array.isArray(v)) return `{${v.map(lua).join(',')}}`;
+  if (v && typeof v === 'object') return `{${Object.entries(v).filter(([, x]) => x && x.length !== 0).map(([k, x]) => `${k}=${lua(x)}`).join(',')}}`;
+  return typeof v === 'string' ? str(v) : String(v ?? false);
+};
+const rows = (map) => [...map].sort(([a], [b]) => a - b).map(([id, v]) => `[${id}]=${lua(v)},`).join('\n');
+const at = (p) => {
+  const row = [p.place, p.x, p.y, p.side, p.more].map((v) => v || false);
+  while (row.length > 1 && !row.at(-1)) row.pop();
+  return row;
+};
+const { sources, trainers, patterns, npcs, objects, quests, costs } = acquisition;
+write('Data/Sources.lua', `${head}
+-- [spell] = { source, ... }, a source is one of:
+--   { "auto" } comes with the profession; { "trainer", index in trainers, price, skill, level, spell to know first };
+--   { "item", recipe item }; { "quest", quest }; { "discovery", recipe to know first or 0 }
+PF.Data.sources = {
+${rows(sources)}
+}
+
+-- [index] = { npc, ... }
+PF.Data.trainers = {
+${trainers.map((list) => `${lua(list)},`).join('\n')}
+}
+
+-- [item] = { quality, skill, level, side, spell to know first, bound, faction, standing (0 hated ... 7 exalted), price in copper,
+--   cost = key of costs, limited = small stock, vendors, quests, drops = { { npc, percent }, ... }, world = { from level, to level },
+--   chests = { { object, percent }, ... }, containers = { { item, percent }, ... } }
+PF.Data.patterns = {
+${rows(new Map([...patterns].map(([id, { name, ...p }]) => [id, p])))}
+}
+
+-- [npc] = { place, x, y, the only side it serves, true when it is also in other places }. A place is an area ID,
+-- a map ID with a minus for a dungeon, or false when unknown. Without coordinates x and y are false.
+PF.Data.npcs = {
+${rows(new Map([...npcs].map(([id, p]) => [id, at(p)])))}
+}
+PF.Data.objects = {
+${rows(new Map([...objects].map(([id, p]) => [id, at(p)])))}
+}
+
+-- [quest] = { level, side, npc or object that gives it }
+PF.Data.quests = {
+${rows(new Map([...quests].map(([id, { name, ...q }]) => [id, q])))}
+}
+
+-- [cost] = { honor, arena, items = { { item, count }, ... } }
+PF.Data.costs = {
+${rows(costs)}
+}
+`);
+
 for (const locale of ['enUS', 'ruRU']) {
   // English is always loaded as the fallback; Russian only on a Russian client, to save memory elsewhere.
   const guard = locale === 'enUS' ? '' : `if GetLocale() ~= "${locale}" then return end\n`;
@@ -74,5 +133,7 @@ for (const locale of ['enUS', 'ruRU']) {
     .map(([id, n]) => `[${id}]=${str(n)},`).join('\n')}\n  },`).join('\n');
   write(`Locales/${locale}_Names.lua`, `${head}${guard}\nPF.Locales.names.${locale} = {\n${tables}\n}\n`);
 }
-console.log(`recipes ${recipes.length}, items ${items.length}, items without a Russian name ${items.length - Object.keys(names.items.ruRU).length}`);
+for (const [kind, n] of Object.entries(names)) console.log(`${kind}: ${Object.keys(n.enUS).length}, without a Russian name ${Object.keys(n.enUS).filter((id) => !n.ruRU[id]).length}`);
+const unknown = recipes.filter((r) => !sources.get(r.id).length);
+console.log(`recipes without a source: ${unknown.length}, of them with a recipe item that comes from nowhere: ${unknown.filter((r) => acquisition.lost.has(r.id)).length}`);
 rejected.forEach((r) => console.log(`rejected ${r.id} ${r.name}: ${r.reason}`));

@@ -17,6 +17,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Favourites: a star on every recipe and one list for all professions.
 - Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.
 - A table of reagents in even columns: needed, bags, bank, others. The tooltip tells which character has them and when that was seen.
+- Where to learn every recipe: trainers, vendors, quests, drops, chests, discoveries, with the zone, coordinates, price and drop chance. What the character still lacks (skill, level, reputation) is red. NPCs of the other faction are left out.
+- The list shows the kind of source next to a recipe still to learn, groups recipes by source, and "Can learn" keeps those within reach now.
 - Reagents in the mail and with other characters of the same realm and faction are remembered. `/pf forget Name` removes a deleted character.
 - Settings: what opens by itself, which places are counted, crafting of missing reagents, purchases without a click (off by default), window size, opacity, language.
 - The reason why "Create" did not work, next to the button. The game shows it behind the window.

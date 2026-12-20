@@ -1,0 +1,247 @@
+// Where every recipe is learned: trainers, recipe items (bought, dropped, quest rewards), quests, discoveries.
+import { openLocale } from './client.mjs';
+import { Dbc } from './dbc.mjs';
+import { lootFinder } from './loot.mjs';
+import { openPlaces } from './places.mjs';
+import { readTable } from './sql.mjs';
+
+const LOCALES = { enUS: 0, ruRU: 8 };
+const LEARN = 36;                     // spell effect: teaches another spell
+const ON_USE = 0, ON_LEARN = 6;       // how an item casts its spell
+const ALLIANCE = 1101, HORDE = 690;   // race masks
+const CHEST = 3, FISHING = 25;        // game object types with loot
+const LOOT = ['Entry', 'Item', 'Reference', 'Chance', 'GroupId', 'MaxCount'];
+const WORLD_DROP = 12;                // more different owners than this is a world drop
+const RARE = 1 / 50;                  // owners this much worse than the best one are not worth a visit
+const HOME = 0.6;                     // share of spawns in one zone that makes it the only zone to name
+
+const group = (rows, key) => {
+  const out = new Map();
+  for (const r of rows) if (out.has(r[key])) out.get(r[key]).push(r); else out.set(r[key], [r]);
+  return out;
+};
+const push = (map, key, value) => { if (!map.has(key)) map.set(key, []); if (!map.get(key).includes(value)) map.get(key).push(value); };
+const sideOfRaces = (mask) => (mask <= 0 || (mask & ALLIANCE && mask & HORDE) ? null : mask & ALLIANCE ? 'Alliance' : mask & HORDE ? 'Horde' : null);
+
+export function readAcquisition(recipes) {
+  const known = new Set(recipes.map((r) => r.id));
+  const client = openLocale('enUS'), places = openPlaces();
+  const spells = new Dbc(client.read('DBFilesClient\\Spell.dbc')), spellRow = spells.index();
+  const lessons = (id) => {
+    const row = spellRow.get(id);
+    return row === undefined ? [] : [0, 1, 2].filter((k) => spells.uint(row, 71 + k) === LEARN).map((k) => spells.uint(row, 116 + k)).filter((s) => known.has(s));
+  };
+  const taughtBy = (id) => (known.has(id) ? [id] : lessons(id));
+
+  // Trainers.
+  const taught = new Map(), trainerNpcs = new Map();
+  for (const t of readTable('creature_default_trainer')) push(trainerNpcs, t.TrainerId, t.CreatureId);
+  for (const t of readTable('trainer_spell')) for (const id of taughtBy(t.SpellId)) {
+    const at = taught.get(id) ?? { npcs: new Set(), price: t.MoneyCost, skill: t.ReqSkillRank, level: t.ReqLevel, spells: [t.ReqAbility1, t.ReqAbility2, t.ReqAbility3].filter(Boolean) };
+    for (const npc of trainerNpcs.get(t.TrainerId) ?? []) at.npcs.add(npc);
+    taught.set(id, at);
+  }
+
+  // Items that teach a recipe.
+  const patterns = new Map();
+  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding'];
+  const spellFields = [1, 2, 3, 4, 5].flatMap((k) => [`spellid_${k}`, `spelltrigger_${k}`]);
+  const allItems = readTable('item_template', [...itemFields, ...spellFields]);
+  for (const r of allItems) {
+    const teaches = new Set([1, 2, 3, 4, 5].flatMap((k) => // An enchanting scroll casts the enchant itself on use, so on use only a learning spell counts.
+      (r[`spelltrigger_${k}`] === ON_LEARN ? taughtBy(r[`spellid_${k}`]) : r[`spelltrigger_${k}`] === ON_USE ? lessons(r[`spellid_${k}`]) : [])));
+    if (teaches.size) patterns.set(r.entry, { item: r, teaches: [...teaches], vendors: [], drops: [], quests: [], chests: [], containers: [] });
+  }
+
+  // Vendors. A negative item means "everything that vendor sells".
+  const stock = group(readTable('npc_vendor', ['entry', 'item', 'maxcount', 'ExtendedCost']), 'entry');
+  const sell = (npc, rows, seen) => {
+    for (const r of rows ?? []) {
+      if (r.item < 0) { if (!seen.has(-r.item)) sell(npc, stock.get(-r.item), seen.add(-r.item)); continue; }
+      const p = patterns.get(r.item);
+      if (!p || p.vendors.some((v) => v.npc === npc)) continue;
+      p.vendors.push({ npc, limited: r.maxcount > 0, cost: r.ExtendedCost });
+    }
+  };
+  for (const [npc, rows] of stock) sell(npc, rows, new Set([npc]));
+  const spawns = readTable('creature', ['guid', 'id1', 'id2', 'id3', 'map', 'position_x', 'position_y', 'position_z']);
+  const npcOfSpawn = new Map(spawns.map((s) => [s.guid, s.id1]));
+  for (const r of readTable('game_event_npc_vendor', ['guid', 'item', 'maxcount', 'ExtendedCost'])) {
+    if (npcOfSpawn.has(r.guid)) sell(npcOfSpawn.get(r.guid), [r], new Set());
+  }
+
+  // Loot.
+  const wanted = new Set(patterns.keys()), find = lootFinder(readTable('reference_loot_template', LOOT), wanted);
+  const creatures = readTable('creature_template', ['entry', 'difficulty_entry_1', 'difficulty_entry_2', 'difficulty_entry_3', 'name', 'minlevel', 'maxlevel', 'faction', 'lootid', 'skinloot', 'pickpocketloot']);
+  const creature = new Map(creatures.map((c) => [c.entry, c]));
+  const normal = new Map(creatures.flatMap((c) => [1, 2, 3].map((k) => c[`difficulty_entry_${k}`]).filter(Boolean).map((hard) => [hard, c.entry])));
+  const lootOf = (table, field) => {
+    const loot = find(readTable(table, LOOT));
+    for (const c of creatures) for (const [item, chance] of loot.get(c[field]) ?? []) {
+      const npc = normal.get(c.entry) ?? c.entry, drops = patterns.get(item).drops, old = drops.find((d) => d.npc === npc);
+      if (old) old.chance = Math.max(old.chance, chance); else drops.push({ npc, chance });
+    }
+  };
+  lootOf('creature_loot_template', 'lootid');
+  lootOf('skinning_loot_template', 'skinloot');
+  lootOf('pickpocketing_loot_template', 'pickpocketloot');
+  const objects = new Map(readTable('gameobject_template', ['entry', 'type', 'name', 'Data1']).map((o) => [o.entry, o]));
+  const chestLoot = find(readTable('gameobject_loot_template', LOOT));
+  for (const o of objects.values()) if (o.type === CHEST || o.type === FISHING) {
+    for (const [item, chance] of chestLoot.get(o.Data1) ?? []) patterns.get(item).chests.push({ object: o.entry, chance });
+  }
+  for (const [container, items] of find(readTable('item_loot_template', LOOT))) for (const [item, chance] of items) patterns.get(item).containers.push({ item: container, chance });
+
+  // Quests: as a reward item, or teaching the recipe directly.
+  const questGivers = new Map(), questObjects = new Map(), questRows = new Map(), questRecipes = new Map();
+  for (const r of readTable('creature_queststarter')) push(questGivers, r.quest, r.id);
+  for (const r of readTable('gameobject_queststarter')) push(questObjects, r.quest, r.id);
+  const rewardFields = [...[1, 2, 3, 4].map((k) => `RewardItem${k}`), ...[1, 2, 3, 4, 5, 6].map((k) => `RewardChoiceItemID${k}`)];
+  for (const q of readTable('quest_template', ['ID', 'LogTitle', 'MinLevel', 'QuestLevel', 'AllowableRaces', 'RewardSpell', 'RewardDisplaySpell', 'StartItem', ...rewardFields])) {
+    const use = () => questRows.set(q.ID, q);
+    for (const f of rewardFields) if (patterns.has(q[f])) { const list = patterns.get(q[f]).quests; if (!list.includes(q.ID)) list.push(q.ID); use(); }
+    for (const id of [...taughtBy(q.RewardSpell), ...taughtBy(q.RewardDisplaySpell)]) { push(questRecipes, id, q.ID); use(); }
+  }
+
+  const discovered = new Map();
+  for (const d of readTable('skill_discovery_template')) for (const id of taughtBy(d.spellId)) discovered.set(id, d.reqSpell);
+  const ability = new Dbc(client.read('DBFilesClient\\SkillLineAbility.dbc')), automatic = new Set();
+  for (let i = 0; i < ability.rows; i++) if (ability.uint(i, 9) && known.has(ability.uint(i, 2))) automatic.add(ability.uint(i, 2));
+
+  // Places. An owner of several spawns gets the zone with most of them and the spawn nearest to their middle.
+  function locate(list) {
+    const zones = new Map();
+    for (const s of list) {
+      const type = places.mapType(s.map), inside = type === 0 && places.zoneAt(s.map, s.position_x, s.position_y, s.position_z);
+      const key = inside ? inside.zone : type === 0 ? null : -s.map;
+      if (key) { if (!zones.has(key)) zones.set(key, []); zones.get(key).push(inside || {}); }
+    }
+    const best = [...zones].sort((a, b) => b[1].length - a[1].length || a[0] - b[0])[0];
+    if (!best) return null;
+    const [place, points] = best;
+    if (place < 0) return { place };
+    if (points.length < HOME * list.length) return { place, more: true };
+    const mx = points.reduce((s, p) => s + p.x, 0) / points.length, my = points.reduce((s, p) => s + p.y, 0) / points.length;
+    const p = points.reduce((a, b) => ((b.x - mx) ** 2 + (b.y - my) ** 2 < (a.x - mx) ** 2 + (a.y - my) ** 2 ? b : a));
+    return { place, x: p.x, y: p.y };
+  }
+  const spawnsOf = new Map();
+  for (const s of spawns) for (const id of new Set([s.id1, s.id2, s.id3])) if (id) { if (!spawnsOf.has(id)) spawnsOf.set(id, []); spawnsOf.get(id).push(s); }
+  const objectSpawns = group(readTable('gameobject', ['id', 'map', 'position_x', 'position_y', 'position_z']), 'id');
+
+  // Which side can talk to an NPC: one that fights a player faction serves only the other.
+  const factions = new Dbc(client.read('DBFilesClient\\FactionTemplate.dbc')), factionRow = factions.index();
+  const sideOf = (npc) => {
+    const row = factionRow.get(creature.get(npc)?.faction);
+    if (row === undefined) return null;
+    const enemies = factions.uint(row, 5), hates = (mask, faction) => enemies & mask || [6, 7, 8, 9].some((f) => factions.uint(row, f) === faction);
+    const a = hates(2, 469), h = hates(4, 67);
+    return a && !h ? 'Horde' : h && !a ? 'Alliance' : null;
+  };
+
+  // What the addon needs: one list of sources for each recipe and the tables they refer to.
+  const out = { sources: new Map(), trainers: [], patterns: new Map(), npcs: new Map(), objects: new Map(), quests: new Map(), costs: new Map(), factions: new Set(), containers: new Set() };
+  const npcPlace = (id) => {
+    if (!out.npcs.has(id)) { const p = locate(spawnsOf.get(id) ?? []); out.npcs.set(id, p && { ...p, side: sideOf(id) }); }
+    return out.npcs.get(id);
+  };
+  const objectPlace = (id) => {
+    if (!out.objects.has(id)) out.objects.set(id, locate(objectSpawns.get(id) ?? []));
+    return out.objects.get(id);
+  };
+  const useQuest = (id) => {
+    const q = questRows.get(id), npc = (questGivers.get(id) ?? []).find(npcPlace), object = npc ? null : (questObjects.get(id) ?? []).find(objectPlace);
+    if (!npc && !object) return false; // nobody gives it: removed from the game
+    out.quests.set(id, { name: q.LogTitle, level: q.MinLevel, side: sideOfRaces(q.AllowableRaces) ?? (npc ? sideOf(npc) : null), npc, object });
+    return true;
+  };
+  // The same name in the same place is one owner, with its best chance. Owners a visit is wasted on are left out.
+  const distinct = (list, key, place, nameOf) => {
+    const best = new Map(), top = Math.max(...list.map((o) => o.chance));
+    for (const o of [...list].sort((a, b) => b.chance - a.chance || a[key] - b[key])) {
+      const id = `${nameOf(o[key])}/${place(o[key])?.place}`;
+      if (o.chance >= top * RARE && !best.has(id)) best.set(id, o);
+    }
+    return [...best.values()];
+  };
+  const percent = (chance) => Number((chance * 100).toPrecision(2));
+  const setIds = new Map();
+  for (const [item, p] of patterns) {
+    const i = p.item, quests = p.quests.filter(useQuest);
+    const placed = { vendors: p.vendors.filter((v) => npcPlace(v.npc)), drops: p.drops.filter((d) => npcPlace(d.npc)), chests: p.chests.filter((c) => objectPlace(c.object)) };
+    // Some bosses, chests and vendors are placed by a script, so the tables do not tell where. They count when there is nothing better.
+    const known = quests.length + p.containers.length + placed.vendors.length + placed.drops.length + placed.chests.length > 0;
+    const { vendors, drops, chests: boxes } = known ? placed : p;
+    const droppers = distinct(drops, 'npc', npcPlace, (id) => creature.get(id).name), chests = distinct(boxes, 'object', objectPlace, (id) => objects.get(id).name);
+    const levels = droppers.map((d) => creature.get(d.npc).minlevel).sort((x, y) => x - y), world = droppers.length > WORLD_DROP;
+    const pattern = {
+      name: i.name, quality: i.Quality, skill: i.RequiredSkillRank, level: i.RequiredLevel, side: sideOfRaces(i.AllowableRace), spell: i.requiredspell, bound: i.bonding === 1,
+      faction: i.RequiredReputationFaction, standing: i.RequiredReputationRank, price: i.BuyPrice,
+      cost: vendors.find((v) => v.cost)?.cost ?? 0, limited: vendors.length > 0 && vendors.every((v) => v.limited),
+      vendors: vendors.map((v) => v.npc), quests,
+      drops: world ? [] : droppers.map((d) => [d.npc, percent(d.chance)]),
+      world: world ? [levels[Math.floor(levels.length * 0.1)], levels[Math.floor(levels.length * 0.9)]] : null,
+      chests: chests.length > WORLD_DROP ? [] : chests.map((c) => [c.object, percent(c.chance)]),
+      containers: p.containers.map((c) => [c.item, percent(c.chance)]),
+    };
+    p.found = vendors.length + quests.length + droppers.length + chests.length + p.containers.length > 0;
+    if (!p.found) continue;
+    out.patterns.set(item, pattern);
+    if (pattern.faction) out.factions.add(pattern.faction);
+    if (pattern.cost) out.costs.set(pattern.cost, null);
+    p.containers.forEach((c) => out.containers.add(c.item));
+  }
+  const itemsOf = new Map(), lost = new Map();
+  for (const [item, p] of patterns) for (const id of p.teaches) push(p.found ? itemsOf : lost, id, item);
+  for (const { id } of recipes) {
+    const list = [], t = taught.get(id), npcs = t ? [...t.npcs].filter((npc) => npcPlace(npc)).sort((x, y) => x - y) : [];
+    if (automatic.has(id)) list.push(['auto']);
+    if (npcs.length) {
+      const key = npcs.join();
+      if (!setIds.has(key)) setIds.set(key, out.trainers.push(npcs));
+      list.push(['trainer', setIds.get(key), t.price, t.skill, t.level, ...t.spells.slice(0, 1)]);
+    }
+    for (const item of itemsOf.get(id) ?? []) list.push(['item', item]);
+    for (const quest of questRecipes.get(id) ?? []) if (useQuest(quest)) list.push(['quest', quest]);
+    if (discovered.has(id)) list.push(['discovery', discovered.get(id)]);
+    out.sources.set(id, list);
+  }
+  // Drop the ones that were only looked at, such as the many owners of a world drop.
+  const inUse = {
+    npcs: new Set([...out.trainers.flat(), ...[...out.quests.values()].map((q) => q.npc), ...[...out.patterns.values()].flatMap((p) => [...p.vendors, ...p.drops.map(([npc]) => npc)])]),
+    objects: new Set([...[...out.quests.values()].map((q) => q.object), ...[...out.patterns.values()].flatMap((p) => p.chests.map(([object]) => object))]),
+  };
+  for (const kind of ['npcs', 'objects']) for (const [id, at] of out[kind]) {
+    if (!inUse[kind].has(id)) out[kind].delete(id);
+    else if (!at) out[kind].set(id, { place: null, side: kind === 'npcs' ? sideOf(id) : null });
+  }
+
+  // Prices in honor, arena points and items.
+  const extended = new Dbc(client.read('DBFilesClient\\ItemExtendedCost.dbc')), extendedRow = extended.index();
+  for (const id of out.costs.keys()) {
+    const row = extendedRow.get(id), items = [0, 1, 2, 3, 4].map((k) => [extended.uint(row, 4 + k), extended.uint(row, 9 + k)]).filter(([item]) => item);
+    out.costs.set(id, { honor: extended.uint(row, 1), arena: extended.uint(row, 2), items });
+  }
+  client.close();
+  places.close();
+
+  // Names in both languages.
+  const uses = { npcs: new Set(out.npcs.keys()), objects: new Set(out.objects.keys()), quests: new Set(out.quests.keys()) };
+  const used = new Set([...out.npcs.values(), ...out.objects.values()].map((at) => at.place).filter(Boolean));
+  out.names = { npcs: { enUS: {}, ruRU: {} }, objects: { enUS: {}, ruRU: {} }, quests: { enUS: {}, ruRU: {} }, places: { enUS: {}, ruRU: {} }, factions: { enUS: {}, ruRU: {} } };
+  for (const id of uses.npcs) out.names.npcs.enUS[id] = creature.get(id).name;
+  for (const id of uses.objects) out.names.objects.enUS[id] = objects.get(id).name;
+  for (const [id, q] of out.quests) out.names.quests.enUS[id] = q.name;
+  for (const [kind, table, key, column] of [['npcs', 'creature_template_locale', 'entry', 'Name'], ['objects', 'gameobject_template_locale', 'entry', 'name'], ['quests', 'quest_template_locale', 'ID', 'Title']]) {
+    for (const r of readTable(table, [key, 'locale', column])) if (r.locale === 'ruRU' && r[column] && uses[kind].has(r[key])) out.names[kind].ruRU[r[key]] = r[column];
+  }
+  for (const [locale, offset] of Object.entries(LOCALES)) {
+    const c = openLocale(locale), dbc = (name) => new Dbc(c.read(`DBFilesClient\\${name}.dbc`));
+    const areas = dbc('AreaTable'), maps = dbc('Map'), reputation = dbc('Faction'), areaRow = areas.index(), mapRow = maps.index(), reputationRow = reputation.index();
+    for (const place of used) out.names.places[locale][place] = place > 0 ? areas.string(areaRow.get(place), 11 + offset) : maps.string(mapRow.get(-place), 5 + offset);
+    for (const id of out.factions) out.names.factions[locale][id] = reputation.string(reputationRow.get(id), 23 + offset);
+    c.close();
+  }
+  out.lost = lost; // recipe -> items that teach it but come from nowhere
+  return out;
+}
