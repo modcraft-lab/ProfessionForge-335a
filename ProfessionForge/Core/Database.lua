@@ -1,9 +1,11 @@
 local _, PF = ...
 local Core = PF.Core
 
-local SCHEMA = 1
+local SCHEMA = 2
 
--- Switches the player can change on the settings page.
+-- A profile holds everything on the settings page. Each character uses one; a new character starts with this one.
+local FIRST = "Default"
+local LOOK = { language = "auto", scale = 1, opacity = 1 }
 local OPTIONS = {
     replaceWindow = true,  -- our window opens instead of the standard one
     bankCounts = true, mailCounts = true, altsCount = true, -- places counted besides the bags
@@ -11,19 +13,81 @@ local OPTIONS = {
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     autoBuy = false,       -- spends money without a click
     autoTake = false,      -- takes items from the bank without a click
+    number = "level",      -- shown before a recipe: "level" to use the product, "skill" of the recipe or "none"
 }
 
-function Core.Option(key) return Core.account.options[key] end
+function Core.Option(key) return Core.profile.options[key] end
 function Core.SetOption(key, value)
-    Core.account.options[key] = value
+    Core.profile.options[key] = value
     Core.Emit("OPTION_CHANGED", key)
 end
 
--- Core.account is shared by all characters, Core.char belongs to this one.
---   account = { schema, language = "auto" | "enUS" | "ruRU", scale, opacity, options,
+-- Adds what a profile lacks: everything for a new one, new options for an old one.
+local function complete(profile)
+    profile.options = profile.options or {}
+    for key, value in pairs(LOOK) do
+        if profile[key] == nil then profile[key] = value end
+    end
+    for key, value in pairs(OPTIONS) do
+        if profile.options[key] == nil then profile.options[key] = value end
+    end
+    return profile
+end
+
+-- A profile may be gone: another character deleted it.
+local function choose(name)
+    local profiles = Core.account.profiles
+    Core.char.profile = profiles[name] and name or FIRST
+    profiles[Core.char.profile] = complete(profiles[Core.char.profile] or {})
+    Core.profile = profiles[Core.char.profile]
+end
+
+function Core.UseProfile(name)
+    choose(name)
+    Core.Emit("PROFILE_CHANGED")
+    Core.Emit("OPTION_CHANGED")
+end
+
+-- The first profile cannot be deleted, so there is always one.
+function Core.IsFirstProfile() return Core.char.profile == FIRST end
+
+function Core.Profiles()
+    local names = {}
+    for name in pairs(Core.account.profiles) do
+        if name ~= FIRST then table.insert(names, name) end
+    end
+    table.sort(names)
+    table.insert(names, 1, FIRST)
+    return names
+end
+
+-- Starts as a copy of the current profile. Returns false when the name is empty or taken.
+function Core.CreateProfile(name)
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" or Core.account.profiles[name] then return false end
+    local copy = { options = {} }
+    for key in pairs(LOOK) do copy[key] = Core.profile[key] end
+    for key in pairs(OPTIONS) do copy.options[key] = Core.profile.options[key] end
+    Core.account.profiles[name] = copy
+    Core.UseProfile(name)
+    return true
+end
+
+function Core.ResetProfile()
+    Core.account.profiles[Core.char.profile] = {}
+    Core.UseProfile(Core.char.profile)
+end
+
+function Core.DeleteProfile()
+    Core.account.profiles[Core.char.profile] = nil
+    Core.UseProfile(FIRST)
+end
+
+-- Core.account is shared by all characters, Core.char belongs to this one, Core.profile is the profile it uses.
+--   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
 --                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profession, position, shoppingPosition, order = "group" | "skill" | "source", favourites = { [spell] = true },
+--   char    = { schema, profile, profession, position, shoppingPosition, order = "group" | "skill" | "source", favourites = { [spell] = true },
 --              collapsed = { [group] = true },
 --              queue = { { recipe, left }, ... },
 --              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
@@ -32,18 +96,15 @@ function Core.LoadDatabase()
     ProfessionForgeCharDB = ProfessionForgeCharDB or {}
     local account, char = ProfessionForgeDB, ProfessionForgeCharDB
     account.schema, char.schema = SCHEMA, SCHEMA
-    account.language = account.language or "auto"
-    account.scale = account.scale or 1
-    account.opacity = account.opacity or 1
-    account.options = account.options or {}
+    -- Schema 1 had one set of settings for everybody.
+    account.profiles = account.profiles or { [FIRST] = { language = account.language, scale = account.scale, opacity = account.opacity, options = account.options } }
+    account.language, account.scale, account.opacity, account.options = nil, nil, nil, nil
     account.characters = account.characters or {}
-    for key, value in pairs(OPTIONS) do
-        if account.options[key] == nil then account.options[key] = value end
-    end
     char.order, char.flat = char.order or char.flat and "skill" or "group", nil
     char.trades = char.trades or {}
     char.collapsed = char.collapsed or {}
     char.queue = char.queue or {}
     char.favourites = char.favourites or {}
     Core.account, Core.char = account, char
+    choose(char.profile or FIRST)
 end

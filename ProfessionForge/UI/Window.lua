@@ -35,17 +35,17 @@ local function refreshHeader()
 end
 
 local function applyLook()
-    window:SetScale(math.min(Core.account.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- never wider than the screen
-    window:SetAlpha(Core.account.opacity)
+    window:SetScale(math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / WIDTH)) -- never wider than the screen
+    window:SetAlpha(Core.profile.opacity)
 end
 
-local function refresh(languageChanged)
+local function refresh()
     if not window or not window:IsShown() then return end
     refreshHeader()
     if window.settings:IsShown() then
         window.settings:Refresh()
     else
-        window.recipes:Refresh(languageChanged)
+        window.recipes:Refresh()
         window.queue:Refresh()
     end
 end
@@ -98,7 +98,7 @@ local function create()
     window.standard:SetPoint("RIGHT", close, "LEFT", -G.space, 0)
     window.options = UI.Button(window, wide, function()
         UI.Toggle(window.settings, not window.settings:IsShown())
-        refresh(true)
+        refresh()
     end)
     window.options:SetPoint("RIGHT", window.standard, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
@@ -141,7 +141,12 @@ local function toggle()
     end
 end
 
-Core.On("READY", function() Locales.SetLanguage(Core.account.language) end)
+Core.On("READY", function() Locales.SetLanguage(Core.profile.language) end)
+Core.On("PROFILE_CHANGED", function()
+    Locales.SetLanguage(Core.profile.language)
+    if window then applyLook() end
+    refresh()
+end)
 Core.On("TRADE_OPENED", function(line)
     local shown = window and window:IsShown()
     -- The favourites stay on screen when the profession was opened for the recipe chosen there.
@@ -160,9 +165,9 @@ SLASH_PROFESSIONFORGE2 = "/professionforge"
 SlashCmdList["PROFESSIONFORGE"] = function(command)
     local language, forget = LANGUAGES[command:lower()], command:match("^forget%s+(%S+)")
     if language then
-        Core.account.language = language
+        Core.profile.language = language
         Locales.SetLanguage(language)
-        refresh(true)
+        refresh()
     elseif forget then
         local done = PF.Game.Storage.Forget(forget)
         print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))

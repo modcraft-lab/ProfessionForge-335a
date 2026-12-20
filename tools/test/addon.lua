@@ -855,6 +855,90 @@ test("settings", function()
     PF.Core.SetOption("replaceWindow", true)
 end)
 
+test("the order of recipes and the number before them", function()
+    press("All")
+    for _, line in ipairs({ SMELTING, JEWELCRAFTING, 171 }) do
+        PF.UI.OpenProfession(line)
+        for _, group in ipairs(list().values) do
+            local last, lastName
+            for _, id in ipairs(type(group) == "table" and group.recipes or {}) do
+                local skill, name = Recipes.Thresholds(id), Locales.Lower((Locales.Name("recipes", id)))
+                assert(not last or skill < last or skill == last and lastName <= name, "out of order: " .. name)
+                last, lastName = skill, name
+            end
+        end
+    end
+    local function check(numberOf)
+        local seen = 0
+        for _, row in ipairs(list().rows) do
+            if type(row.value) == "number" and row:IsShown() then
+                local number = numberOf(row.value)
+                equal(tostring(row.number.text), tostring(number or ""), "the number of " .. row.value)
+                if number then seen = seen + 1 end
+            end
+        end
+        return seen
+    end
+    local function level(id)
+        local value = Recipes.RequiredLevel(id)
+        return value and value > 1 and value or nil
+    end
+    assert(check(level) > 0, "levels of potions")
+    PF.Core.SetOption("number", "skill")
+    assert(check(function(id) return (Recipes.Thresholds(id)) end) > 0)
+    PF.Core.SetOption("number", "none")
+    equal(check(function() end), 0)
+    press("By group")
+    assert(check(function(id) return (Recipes.Thresholds(id)) end) > 0, "sorted by skill, so the skill is shown")
+    press("By skill")
+    press("By source")
+    PF.Core.SetOption("number", "level")
+    PF.UI.OpenProfession(SMELTING)
+    equal(check(level), 0, "bars have no level")
+    press("Known")
+end)
+
+test("profiles", function()
+    local Core, char = PF.Core, ProfessionForgeCharDB
+    equal(table.concat(Core.Profiles(), ","), "Default")
+    assert(not Core.CreateProfile("  ") and not Core.CreateProfile("Default"), "a name of its own")
+    press("Settings")
+    local box
+    for _, f in ipairs(Client.frames) do
+        if f.kind == "EditBox" and f:IsVisible() then box = f end
+    end
+    Core.SetOption("bankCounts", false)
+    box:SetText(" Raid ")
+    press("Create from the current one")
+    equal(char.profile .. " " .. box:GetText(), "Raid ")
+    equal(Core.Option("bankCounts"), false, "a copy of the current one")
+    Core.SetOption("bankCounts", true)
+    Core.profile.scale = 1.2
+    Core.UseProfile("Default")
+    equal(Core.Option("bankCounts"), false, "the first one is not touched")
+    equal(ProfessionForgeWindow:GetScale(), 1, "its size too")
+    press("Reset")
+    equal(Core.Option("bankCounts"), false, "the first click only asks")
+    press("Reset for sure?")
+    equal(Core.Option("bankCounts"), true)
+    press(">")
+    equal(char.profile, "Raid")
+    press("Delete")
+    press("Delete for sure?")
+    equal(char.profile .. " " .. #Core.Profiles(), "Default 1")
+    press("Settings")
+
+    -- Settings of the first schema become the first profile; a deleted profile falls back to it.
+    local account = ProfessionForgeDB
+    ProfessionForgeDB, ProfessionForgeCharDB = { scale = 1.1, language = "enUS", options = { altsCount = false } }, { profile = "Gone" }
+    Core.LoadDatabase()
+    equal(Core.profile.scale .. " " .. Core.profile.language .. " " .. tostring(Core.Option("altsCount")) .. " " .. tostring(Core.Option("mailCounts")), "1.1 enUS false true")
+    equal(ProfessionForgeCharDB.profile, "Default")
+    equal(ProfessionForgeDB.options, nil)
+    ProfessionForgeDB, ProfessionForgeCharDB = account, char
+    Core.LoadDatabase()
+end)
+
 test("the amount slider", function()
     startQueue({ [COPPER_BAR] = 14, [TIN_BAR] = 20 })
     PF.UI.OpenProfession(SMELTING, BRONZE)

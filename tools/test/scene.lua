@@ -65,6 +65,10 @@ local scenes = {
     end,
     favourites = function() PF.UI.OpenProfession(PF.UI.FAVOURITES) end,
     settings = function() press("Settings") end,
+    alchemy = function()
+        press("All")
+        PF.UI.OpenProfession(171)
+    end,
     shopping = function() press("Shopping list") end,
 }
 function Scene(name)

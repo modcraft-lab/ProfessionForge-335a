@@ -16,6 +16,8 @@ function Locales.SetLanguage(choice)
     language = Locales.names[wanted] and wanted or "enUS"
 end
 
+function Locales.Language() return language end
+
 -- Client names (GetItemInfo and others) are usable only when both languages match.
 function Locales.MatchesClient()
     local client = GetLocale()

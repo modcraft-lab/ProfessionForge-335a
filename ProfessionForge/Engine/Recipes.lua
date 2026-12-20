@@ -19,6 +19,12 @@ function Recipes.Tools(id) return data[id][TOOLS] or {}, data[id][TOOL_ITEMS] or
 -- nil when the result is not fixed (inscription and alchemy research).
 function Recipes.Product(id) return data[id][PRODUCT] or nil end
 
+-- Character level needed to use the product; nil for an enchant or a result that is not fixed.
+function Recipes.RequiredLevel(id)
+    local item = not data[id][ENCHANT] and PF.Data.items[data[id][PRODUCT]]
+    return item and item[7] or nil
+end
+
 -- A crafted item shows its own icon; an enchant has only the spell icon.
 function Recipes.Icon(id)
     local r = data[id]

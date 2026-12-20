@@ -135,6 +135,8 @@ function Widget:SetBackdropColor(r, g, b, a) self.back = { r, g, b, a or 1 } end
 function Widget:SetBackdropBorderColor(r, g, b) self.border = { r, g, b, 1 } end
 function Widget:SetJustifyH(side) self.justify = side end
 function Widget:SetJustifyV(side) self.justifyV = side end
+function Widget:SetScale(scale) self.scale = scale end
+function Widget:GetScale() return self.scale or 1 end
 function Widget:SetAlpha(alpha) self.alpha = alpha end
 function Widget:SetText(text)
     self.text = text or ""

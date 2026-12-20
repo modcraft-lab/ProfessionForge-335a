@@ -6,7 +6,7 @@ local TradeSkill, Bags, Character, Sources = PF.Game.TradeSkill, PF.Game.Bags, P
 -- Shown in place of a profession: favourite recipes of all professions.
 UI.FAVOURITES = "favourites"
 
--- Text to search in: the recipe and its reagents. Built on the first search, dropped on a language change.
+-- Text to search in: the recipe and its reagents. Built on the first search.
 local searchText = {}
 local function textOf(id)
     if not searchText[id] then
@@ -52,11 +52,35 @@ local GROUPING = {
     profession = { Recipes.Profession, function(key) return Locales.Name("professions", key) end },
 }
 
+-- Recipes of a profession, highest skill first, then by name as in the standard window. Built once for a language.
+local ordered, language = {}, nil
+local function listOf(line)
+    if language ~= Locales.Language() then
+        language = Locales.Language()
+        wipe(ordered)
+        wipe(searchText)
+    end
+    if not ordered[line] then
+        local names, list = {}, {}
+        for i, id in ipairs(Recipes.List(line)) do
+            names[id], list[i] = Locales.Lower((Locales.Name("recipes", id))), id
+        end
+        table.sort(list, function(a, b)
+            local x, y = Recipes.Thresholds(a), Recipes.Thresholds(b)
+            if x ~= y then return x > y end
+            if names[a] ~= names[b] then return names[a] < names[b] end
+            return a < b
+        end)
+        ordered[line] = list
+    end
+    return ordered[line]
+end
+
 local function recipesOf(profession)
-    if profession ~= UI.FAVOURITES then return Recipes.List(profession) end
+    if profession ~= UI.FAVOURITES then return listOf(profession) end
     local out = {}
     for line in pairs(PF.Data.professions) do
-        for _, id in ipairs(Recipes.List(line)) do
+        for _, id in ipairs(listOf(line)) do
             if Core.char.favourites[id] then table.insert(out, id) end
         end
     end
@@ -74,20 +98,23 @@ local function rowsByGroup(groups, open)
     return rows
 end
 
+local NUMBER_WIDTH = 24
+
 local function createRow(row)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetWidth(20)
     row.icon:SetHeight(20)
-    row.icon:SetPoint("LEFT", 4, 0)
     row.star = row:CreateTexture(nil, "OVERLAY")
     row.star:SetTexture(UI.STAR)
     row.star:SetWidth(11)
     row.star:SetHeight(11)
     row.star:SetPoint("BOTTOMRIGHT", row.icon, 3, -2)
     row.star:SetVertexColor(unpack(C.star))
-    row.level = UI.Text(row, nil, C.muted, "RIGHT")
-    row.level:SetPoint("RIGHT", -6, 0)
-    row.level:SetWidth(26)
+    row.number = UI.Text(row, nil, nil, "RIGHT")
+    row.number:SetPoint("LEFT", 2, 0)
+    row.number:SetWidth(NUMBER_WIDTH)
+    row.count = UI.Text(row, nil, C.muted, "RIGHT") -- recipes in a group
+    row.count:SetPoint("RIGHT", -6, 0)
     row.sources = UI.SourceCells(row)
     row.origin = UI.Text(row, nil, nil, "RIGHT") -- where an unknown recipe is learned
     row.name = UI.Text(row)
@@ -101,19 +128,26 @@ local function createRow(row)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
-local KIND_WIDTH = 74
+local KIND_WIDTH, MARGIN = 74, 6
 
--- The skill level is shown only in the list sorted by it; elsewhere the room belongs to the name.
-local function showsLevel() return Core.char.order == "skill" and Core.char.profession ~= UI.FAVOURITES end
+-- The number before a recipe. A list sorted by skill always shows the skill.
+local function numberOf(id)
+    local kind = Core.char.order == "skill" and Core.char.profession ~= UI.FAVOURITES and "skill" or Core.Option("number")
+    if kind == "skill" then return (Recipes.Thresholds(id)) end
+    local level = kind == "level" and Recipes.RequiredLevel(id)
+    return level and level > 1 and level or nil
+end
+local numbered -- whether any recipe of the list has a number: without them the room belongs to the names
 
 local function fillRow(row, value)
     local group = type(value) == "table" and value
-    for _, part in ipairs({ row.icon, row.name }) do UI.Toggle(part, not group) end
+    for _, part in ipairs({ row.icon, row.name, row.number }) do UI.Toggle(part, not group) end
     UI.Toggle(row.group, group)
+    UI.Toggle(row.count, group)
     UI.Toggle(row.star, not group and Core.char.favourites[value])
     if group then
         row.group:SetText((group.open and "-  " or "+  ") .. group.name)
-        row.level:SetText(#group.recipes)
+        row.count:SetText(#group.recipes)
         row.sources:Set(nil)
         row.origin:SetText("")
         row:SetAlpha(1)
@@ -121,16 +155,17 @@ local function fillRow(row, value)
     end
     local rank = rankOf(value)
     UI.SetIcon(row.icon, Recipes.Icon(value))
+    row.icon:SetPoint("LEFT", numbered and NUMBER_WIDTH + 8 or 4, 0)
+    row.number:SetText(numberOf(value) or "")
     row.name:SetText((Locales.Name("recipes", value)))
     row.name:SetTextColor(unpack(rank and C[Recipes.Color(value, rank)] or C.text))
-    row.level:SetText(showsLevel() and (Recipes.Thresholds(value)) or "")
-    local right, known = showsLevel() and 38 or 6, TradeSkill.Knows(value)
-    local used = row.sources:Set(known and Bags.Sources(value) or nil, right)
+    local known = TradeSkill.Knows(value)
+    local used = row.sources:Set(known and Bags.Sources(value) or nil, MARGIN)
     local kind = UI.kinds[kindOf(value)]
     row.origin:SetText(known and "" or L[kind.short or kind.name])
     row.origin:SetTextColor(unpack(kind.color))
-    row.origin:SetPoint("RIGHT", -right, 0)
-    row.name:SetPoint("RIGHT", -right - (known and used or KIND_WIDTH) - 4, 0)
+    row.origin:SetPoint("RIGHT", -MARGIN, 0)
+    row.name:SetPoint("RIGHT", -MARGIN - (known and used or KIND_WIDTH) - 4, 0)
     -- Dim: cannot be learned yet.
     row:SetAlpha(rank and not known and not Character.CanLearn(value) and 0.55 or 1)
 end
@@ -170,6 +205,13 @@ function UI.RecipesView(parent)
             end
             return true
         end)
+        numbered = false
+        for _, id in ipairs(shown) do
+            if numberOf(id) then
+                numbered = true
+                break
+            end
+        end
         local grouping = GROUPING[orderBy]
         groups = Recipes.Groups(shown, (grouping or GROUPING.group)[1])
         for _, group in ipairs(groups) do
@@ -318,8 +360,7 @@ function UI.RecipesView(parent)
     function view:Selected() return list.selected end
 
     -- New data for what is already on screen.
-    function view:Refresh(languageChanged)
-        if languageChanged then wipe(searchText) end
+    function view:Refresh()
         select(list.selected)
         refresh(true)
     end
