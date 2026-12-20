@@ -154,6 +154,7 @@ end
 function Widget:GetValue() return self.value or 0 end
 function Widget:SetOwner() Client.tooltip = {} end
 function Widget:SetHyperlink(link) Client.tooltip.link = link end
+function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
 
 UIParent, GameTooltip = new("Frame"), new("GameTooltip")
 GameTooltip.scripts = {}
@@ -297,4 +298,18 @@ function Client.Draw()
     end
     for _, w in ipairs(children[UIParent] or {}) do if w.name then draw(w, 1) end end
     return table.concat(out, "\n")
+end
+
+-- Client.letters = { { payment, { item, count }, ... }, ... }
+ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 end, os.date
+Client.letters = {}
+function GetRealmName() return "Realm" end
+function UnitName() return "Hero" end
+function UnitFactionGroup() return "Horde" end
+function GetInboxNumItems() return #Client.letters, #Client.letters end
+function GetInboxHeaderInfo(i) return "package", "stationery", "sender", "subject", 0, Client.letters[i][1], 30 end
+function GetInboxItem(i, j) return "name", "texture", Client.letters[i][j + 1][2], 1, 1 end
+function GetInboxItemLink(i, j)
+    local attachment = Client.letters[i][j + 1]
+    return attachment and "|cffffffff|Hitem:" .. attachment[1] .. ":0|h[name]|h|r"
 end

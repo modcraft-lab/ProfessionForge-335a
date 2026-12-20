@@ -11,12 +11,14 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 ### Added
 - Addon window (`/pf`): recipes of all 11 professions with icons, skill levels, reagents and requirements, without opening the profession first.
 - The window opens instead of the standard one when a profession is opened. "Standard window" switches back; other players' professions and runeforging always use the standard window.
-- How many times a recipe can be made: from the bags, with the bank, and with missing reagents crafted first. Counted from the items themselves, so spells of other addons cannot change it.
+- How many times a recipe can be made from the bags, and how many more with the bank, with the mail and other characters, and with missing reagents crafted first. Each place has its own color and icon in the list. Counted from the items themselves, so spells of other addons cannot change it.
 - "Create" with an amount, a slider (drag or mouse wheel) and "Max" with the number that can be made; the amount counts down while crafting.
 - Filters that combine: can make, gives skill, favourites.
 - Favourites: a star on every recipe and one list for all professions.
 - Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.
-- Settings: what opens by itself, counting the bank, crafting of missing reagents, purchases without a click (off by default), window size, opacity, language.
+- A table of reagents in even columns: needed, bags, bank, others. The tooltip tells which character has them and when that was seen.
+- Reagents in the mail and with other characters of the same realm and faction are remembered. `/pf forget Name` removes a deleted character.
+- Settings: what opens by itself, which places are counted, crafting of missing reagents, purchases without a click (off by default), window size, opacity, language.
 - The reason why "Create" did not work, next to the button. The game shows it behind the window.
 - Collapsible groups for all recipes: gear by material and slot, enchants by slot, other items by kind. A button switches to a plain list by skill level.
 - Required character level of the crafted item.

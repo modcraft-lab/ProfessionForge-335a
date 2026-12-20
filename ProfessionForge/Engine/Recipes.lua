@@ -85,6 +85,24 @@ function Recipes.Groups(ids, byProfession)
     return out
 end
 
+-- Every item that some recipe needs.
+local reagentItems
+function Recipes.ReagentItems()
+    if not reagentItems then
+        local seen = {}
+        reagentItems = {}
+        for id in pairs(data) do
+            for item in Recipes.Reagents(id) do
+                if not seen[item] then
+                    seen[item] = true
+                    table.insert(reagentItems, item)
+                end
+            end
+        end
+    end
+    return reagentItems
+end
+
 -- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first.
 local makers
 function Recipes.Maker(item, accept)

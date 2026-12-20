@@ -150,7 +150,7 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
 
@@ -158,11 +158,14 @@ local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
 SLASH_PROFESSIONFORGE1 = "/pf"
 SLASH_PROFESSIONFORGE2 = "/professionforge"
 SlashCmdList["PROFESSIONFORGE"] = function(command)
-    local language = LANGUAGES[command:lower()]
+    local language, forget = LANGUAGES[command:lower()], command:match("^forget%s+(%S+)")
     if language then
         Core.account.language = language
         Locales.SetLanguage(language)
         refresh(true)
+    elseif forget then
+        local done = PF.Game.Storage.Forget(forget)
+        print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))
     else
         toggle()
     end

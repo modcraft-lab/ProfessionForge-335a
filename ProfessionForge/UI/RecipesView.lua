@@ -31,9 +31,7 @@ local SCOPES = {
 -- ...and any of these narrow it down.
 local CONDITIONS = {
     Makeable = function(id)
-        if not TradeSkill.Knows(id) then return false end
-        local fromBags, withBank = Bags.Craftable(id)
-        return (Core.Option("bankCounts") and withBank or fromBags) > 0
+        return TradeSkill.Knows(id) and Bags.Sources(id).total > 0
     end,
     Skill = function(id)
         local rank = rankOf(id)
@@ -78,25 +76,31 @@ local function createRow(row)
     row.level = UI.Text(row, nil, C.muted, "RIGHT")
     row.level:SetPoint("RIGHT", -6, 0)
     row.level:SetWidth(26)
-    row.can = UI.Text(row, nil, nil, "RIGHT")
-    row.can:SetPoint("RIGHT", row.level, "LEFT", -6, 0)
+    row.sources = UI.SourceCells(row)
     row.name = UI.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-    row.name:SetPoint("RIGHT", row.can, "LEFT", -6, 0)
     row.name:SetHeight(14) -- one line; a longer name is cut with dots
     row.group = UI.Text(row, "GameFontNormalSmall", C.title)
     row.group:SetPoint("LEFT", 6, 0)
+    row:SetScript("OnEnter", function(self)
+        if type(self.value) == "number" then UI.ShowSourcesTooltip(self, self.value) end
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
+
+-- The skill level is shown only in the list sorted by it; elsewhere the room belongs to the name.
+local function showsLevel() return Core.char.flat and Core.char.profession ~= UI.FAVOURITES end
 
 local function fillRow(row, value)
     local group = type(value) == "table" and value
-    for _, part in ipairs({ row.icon, row.name, row.can }) do UI.Toggle(part, not group) end
+    for _, part in ipairs({ row.icon, row.name }) do UI.Toggle(part, not group) end
     UI.Toggle(row.group, group)
     UI.Toggle(row.star, not group and Core.char.favourites[value])
     if group then
         local name = group.profession and Locales.Name("professions", group.profession) or Locales.Name("groups", group.id)
         row.group:SetText((group.open and "-  " or "+  ") .. name)
         row.level:SetText(#group.recipes)
+        row.sources:Set(nil)
         row:SetAlpha(1)
         return
     end
@@ -104,10 +108,9 @@ local function fillRow(row, value)
     UI.SetIcon(row.icon, Recipes.Icon(value))
     row.name:SetText((Locales.Name("recipes", value)))
     row.name:SetTextColor(unpack(rank and C[Recipes.Color(value, rank)] or C.text))
-    row.level:SetText((Recipes.Thresholds(value)))
-    local fromBags, withBank = Bags.Craftable(value)
-    row.can:SetText((fromBags > 0 and UI.Paint("[" .. fromBags .. "]", C.enough) or "")
-        .. (withBank > fromBags and Core.Option("bankCounts") and UI.Paint("[" .. withBank .. "]", C.bank) or ""))
+    row.level:SetText(showsLevel() and (Recipes.Thresholds(value)) or "")
+    local right = showsLevel() and 38 or 6
+    row.name:SetPoint("RIGHT", -right - row.sources:Set(Bags.Sources(value), right) - 4, 0)
     row:SetAlpha(rank and not TradeSkill.Knows(value) and 0.55 or 1)
 end
 
@@ -163,8 +166,7 @@ function UI.RecipesView(parent)
         for key, button in pairs(narrow) do button:SetActive(conditions[key] or favourites and key == "Favourite") end
         narrow.Favourite:SetUsable(not favourites)
 
-        legend:SetText(UI.Paint("[n]", C.enough) .. " " .. L["from bags"]
-            .. (Core.Option("bankCounts") and "   " .. UI.Paint("[n]", C.bank) .. " " .. L["with bank"] or ""))
+        legend()
         back.label:SetText(L["Back"])
         UI.Toggle(back, #history > 0)
         search.placeholder:SetText(L["Search by recipe or reagent"])
@@ -253,11 +255,10 @@ function UI.RecipesView(parent)
     narrow = UI.ButtonRow(left, -G.margin - 52, { toggle("Makeable"), toggle("Skill"), toggle("Favourite") })
 
     back = UI.Button(details, 80, function() follow(table.remove(history)) end)
-    back:SetPoint("BOTTOMRIGHT", details.reagentsTitle, "BOTTOMRIGHT", 0, -2)
+    back:SetPoint("TOPRIGHT", -G.margin, -G.margin - 28)
     count = UI.Text(left, nil, C.muted)
     count:SetPoint("BOTTOMLEFT", G.margin + 4, G.lower + 4)
-    legend = UI.Text(left, nil, C.muted, "RIGHT")
-    legend:SetPoint("BOTTOMRIGHT", -G.margin - 4, G.lower + 4)
+    legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, function()

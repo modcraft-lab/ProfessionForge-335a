@@ -6,7 +6,7 @@ local SCHEMA = 1
 -- Switches the player can change on the settings page.
 local OPTIONS = {
     replaceWindow = true,  -- our window opens instead of the standard one
-    bankCounts = true,     -- craftable counts also show the bank
+    bankCounts = true, mailCounts = true, altsCount = true, -- places counted besides the bags
     craftReagents = true,  -- the queue crafts missing reagents first
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     autoBuy = false,       -- spends money without a click
@@ -20,7 +20,9 @@ function Core.SetOption(key, value)
 end
 
 -- Core.account is shared by all characters, Core.char belongs to this one.
---   account = { schema, language = "auto" | "enUS" | "ruRU", scale, opacity, options }
+--   account = { schema, language = "auto" | "enUS" | "ruRU", scale, opacity, options,
+--              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
+--                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
 --   char    = { schema, profession, position, shoppingPosition, flat, favourites = { [spell] = true },
 --              collapsed = { [group] = true },
 --              queue = { { recipe, left }, ... },
@@ -34,6 +36,7 @@ function Core.LoadDatabase()
     account.scale = account.scale or 1
     account.opacity = account.opacity or 1
     account.options = account.options or {}
+    account.characters = account.characters or {}
     for key, value in pairs(OPTIONS) do
         if account.options[key] == nil then account.options[key] = value end
     end

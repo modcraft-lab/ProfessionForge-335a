@@ -22,12 +22,15 @@ Engine\Recipes.lua
 Engine\Craftable.lua
 Engine\Queue.lua
 Game\TradeSkill.lua
+Game\Storage.lua
 Game\Bags.lua
 Game\Queue.lua
 Game\Shopping.lua
 UI\Theme.lua
 UI\List.lua
+UI\Sources.lua
 UI\CraftStatus.lua
+UI\ReagentTable.lua
 UI\RecipeDetails.lua
 UI\RecipesView.lua
 UI\QueuePanel.lua

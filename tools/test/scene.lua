@@ -16,6 +16,9 @@ for item in pairs(PF.Data.items) do
     Client.bags[item] = n % 5 * 3
     Client.bank[item] = n % 3 * 4
 end
+local friend = { faction = "Horde", items = {}, mail = {}, seen = time() }
+for i, item in ipairs(PF.Engine.Recipes.ReagentItems()) do friend.items[item] = i % 4 > 0 and i % 4 * 3 or nil end
+ProfessionForgeDB.characters.Realm.Friend = friend
 Client.Fire("TRADE_SKILL_SHOW")
 for i = 3, 9, 2 do Queue.Add(known[i], i) end
 ProfessionForgeCharDB.favourites[known[4]], ProfessionForgeCharDB.favourites[known[6]] = true, true

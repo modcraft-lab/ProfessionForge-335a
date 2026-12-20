@@ -11,7 +11,7 @@ const addon = path.join(root, 'ProfessionForge');
 const { recipes, rejected, professions, names, words, displayIcon } = readRecipes();
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
-const items = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel'])
+const items = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'bonding'])
   .filter((r) => ids.has(r.entry)).sort((a, b) => a.entry - b.entry);
 const ruItems = new Map(readTable('item_template_locale', ['ID', 'locale', 'Name', 'VerifiedBuild']).filter((r) => r.locale === 'ruRU').map((r) => [r.ID, r]));
 
@@ -61,9 +61,9 @@ ${recipes.map((r) => `[${r.id}]={${[r.profession, r.group, r.yellow, r.grey, r.i
 `);
 
 write('Data/Items.lua', `${head}
--- [item] = { icon, quality, class, subclass, inventory type, item level, required level }
+-- [item] = { icon, quality, class, subclass, inventory type, item level, required level, true when bound on pickup }
 PF.Data.items = {
-${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r.class, r.subclass, r.InventoryType, r.ItemLevel, r.RequiredLevel].join(',')}},`).join('\n')}
+${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r.class, r.subclass, r.InventoryType, r.ItemLevel, r.RequiredLevel, ...(r.bonding === 1 ? ['true'] : [])].join(',')}},`).join('\n')}
 }
 `);
 

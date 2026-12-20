@@ -8,8 +8,9 @@ local COLUMN, ROW = 480, 30
 local SWITCHES = {
     { "replaceWindow", "Open instead of the standard window" }, { "shopAtMerchant", "Shopping list at merchants" },
     { "bankCounts", "Count reagents in the bank" }, { "shopAtBank", "Shopping list at the bank" },
-    { "craftReagents", "Queue crafts missing reagents" }, { "shopAtAuction", "Shopping list at the auction house" },
-    { "autoTake", "Take from the bank without a click" }, { "autoBuy", "Buy from merchants without a click" },
+    { "mailCounts", "Count reagents in the mail" }, { "shopAtAuction", "Shopping list at the auction house" },
+    { "altsCount", "Count reagents of other characters" }, { "autoTake", "Take from the bank without a click" },
+    { "craftReagents", "Queue crafts missing reagents" }, { "autoBuy", "Buy from merchants without a click" },
 }
 local LANGUAGES = { { "auto", "As in the game" }, { "enUS", "English" }, { "ruRU", "Russian" } }
 
@@ -29,9 +30,9 @@ function UI.SettingsView(parent, onChange)
     local steppers = {}
     local function stepper(x, key, name, low, high)
         local label = UI.Text(view, "GameFontNormal", C.title, "CENTER")
-        label:SetPoint("TOP", x, -220)
+        label:SetPoint("TOP", x, -252)
         local value = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-        value:SetPoint("TOP", x, -247)
+        value:SetPoint("TOP", x, -279)
         for _, side in ipairs({ -1, 1 }) do
             local button = UI.Button(view, 40, function()
                 local steps = math.floor(Core.account[key] * 20 + 0.5) + side -- 5 % each
@@ -39,7 +40,7 @@ function UI.SettingsView(parent, onChange)
                 onChange()
             end)
             button.label:SetText(side < 0 and "-" or "+")
-            button:SetPoint("TOP", x + side * 60, -242)
+            button:SetPoint("TOP", x + side * 60, -274)
         end
         table.insert(steppers, function()
             label:SetText(L[name])
@@ -50,7 +51,7 @@ function UI.SettingsView(parent, onChange)
     stepper(COLUMN / 2, "opacity", "Opacity", 0.4, 1)
 
     local languageTitle = UI.Text(view, "GameFontNormal", C.title, "CENTER")
-    languageTitle:SetPoint("TOP", 0, -300)
+    languageTitle:SetPoint("TOP", 0, -330)
     local languages = {}
     for i, language in ipairs(LANGUAGES) do
         languages[i] = UI.Button(view, 140, function()
@@ -58,7 +59,7 @@ function UI.SettingsView(parent, onChange)
             Locales.SetLanguage(language[1])
             onChange()
         end)
-        languages[i]:SetPoint("TOP", (i - 2) * 144, -322)
+        languages[i]:SetPoint("TOP", (i - 2) * 144, -352)
     end
     local keyHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")
     keyHint:SetPoint("BOTTOM", 0, 24)

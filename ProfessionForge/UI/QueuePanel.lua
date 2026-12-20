@@ -20,11 +20,13 @@ function UI.ShoppingItems(missing, take)
     return items
 end
 
--- "4  in bank: 2": red is what is nowhere yet, blue waits in the bank.
-function UI.ShoppingAmounts(missing, take)
+-- "4  in bank: 2  others: 3": red is missing, blue waits in the bank, violet in the mail or with another character.
+function UI.ShoppingAmounts(item, missing, take)
     local parts = {}
+    local others = math.min(missing or 0, PF.Game.Storage.Elsewhere(item))
     if missing then table.insert(parts, UI.Paint(missing, C.short)) end
     if take then table.insert(parts, UI.Paint(L["bank: %d"]:format(take), C.bank)) end
+    if others > 0 then table.insert(parts, UI.Paint(L["others: %d"]:format(others), C.others)) end
     return table.concat(parts, "  ")
 end
 
@@ -36,7 +38,7 @@ local function missingText(missing, take)
             table.insert(lines, L["and %d more"]:format(#items - i + 1))
             break
         end
-        table.insert(lines, UI.ItemName(item) .. "  " .. UI.ShoppingAmounts(missing[item], take[item]))
+        table.insert(lines, UI.ItemName(item) .. "  " .. UI.ShoppingAmounts(item, missing[item], take[item]))
     end
     return table.concat(lines, "\n")
 end

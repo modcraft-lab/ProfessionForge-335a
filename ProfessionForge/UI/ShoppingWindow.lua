@@ -61,13 +61,13 @@ local function create()
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
         row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
         row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self) Core.ShowItemTooltip(self, self.value, UI.ItemName(self.value)) end)
+        row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.value) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, item)
         local offer = window.offers[item]
         UI.SetIcon(row.icon, PF.Data.items[item][1])
         row.name:SetText(UI.ItemName(item))
-        row.count:SetText(UI.ShoppingAmounts(window.missing[item], window.take[item])
+        row.count:SetText(UI.ShoppingAmounts(item, window.missing[item], window.take[item])
             .. (offer and "  " .. GetCoinTextureString(offer.cost) or ""))
     end, function(item)
         Shopping.Search(GetItemInfo(item) or UI.ItemName(item))
@@ -106,7 +106,7 @@ end
 local function update()
     if window and window:IsShown() then refresh() end
 end
-for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
+for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "STORAGE_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
 
 Core.On("PLACE_CHANGED", function(place)
     local _, missing, take = Queue.Plan()

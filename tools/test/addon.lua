@@ -314,19 +314,29 @@ test("our window replaces the standard one", function()
     assert(ProfessionForgeWindow:IsShown(), "closing of the previous profession does not close the new one")
 end)
 
-test("how many can be made", function()
-    local bags, bank, deep = PF.Game.Bags.Craftable, Client.bank, PF.Game.Bags.CraftableDeep
+local function sources(id)
+    local s = PF.Game.Bags.Sources(id)
+    return table.concat({ s.bags, s.bank, s.others, s.craft }, " ")
+end
+test("how many can be made, and what each place adds", function()
+    local bank = Client.bank
     Client.bags[COPPER_BAR], Client.bags[TIN_BAR] = 3, 5
-    equal(table.concat({ bags(BRONZE) }, " "), "3 3")
+    equal(sources(BRONZE), "3 0 0 0")
     bank[COPPER_BAR] = 10
-    equal(table.concat({ bags(BRONZE) }, " "), "3 5", "with bank")
+    equal(sources(BRONZE), "3 2 0 0", "with the bank")
     bank[TIN_ORE] = 4
-    equal(deep(BRONZE), 9, "tin ore is smelted")
+    equal(sources(BRONZE), "3 2 0 4", "tin ore is smelted")
     bank[COPPER_ORE] = 100
-    equal(deep(BRONZE), 9, "tin is still the limit")
+    equal(sources(BRONZE), "3 2 0 4", "tin is still the limit")
     PF.Game.TradeSkill.State(SMELTING).known[SMELT_TIN] = nil
-    equal(deep(BRONZE), 5, "only known recipes count")
+    equal(sources(BRONZE), "3 2 0 0", "only known recipes count")
     PF.Game.TradeSkill.State(SMELTING).known[SMELT_TIN] = true
+    PF.Core.SetOption("craftReagents", false)
+    equal(sources(BRONZE), "3 2 0 0", "switched off")
+    PF.Core.SetOption("craftReagents", true)
+    PF.Core.SetOption("bankCounts", false)
+    equal(sources(BRONZE), "3 0 0 0", "the bank is not counted")
+    PF.Core.SetOption("bankCounts", true)
 
     -- Disenchanting or any other spell of any addon changes nothing while the reagents are in place.
     for _ = 1, 5 do
@@ -334,7 +344,87 @@ test("how many can be made", function()
         Client.Fire("BAG_UPDATE", 0)
         Client.Wait(1)
     end
-    equal(table.concat({ bags(BRONZE) }, " "), "3 5", "after foreign casts")
+    equal(sources(BRONZE), "3 2 0 4", "after foreign casts")
+end)
+
+test("the mail and other characters", function()
+    local Storage, realm = PF.Game.Storage, ProfessionForgeDB.characters.Realm
+    Client.Wait(2)
+    equal(realm.Hero.items[COPPER_BAR], 13, "the bags and the bank are remembered together")
+    Client.letters = { { 0, { COPPER_BAR, 2 }, { 9999, 1 } }, { 500, { COPPER_BAR, 100 } }, { 0, { TIN_BAR, 20 } } }
+    Client.Fire("MAIL_INBOX_UPDATE")
+    equal(Storage.Elsewhere(COPPER_BAR), 0, "the mailbox is closed")
+    Client.Fire("MAIL_SHOW")
+    Client.Fire("MAIL_INBOX_UPDATE")
+    Client.Fire("MAIL_CLOSED")
+    equal(Storage.Elsewhere(COPPER_BAR), 2, "letters with a payment do not count")
+    equal(sources(BRONZE), "3 2 10 14", "the mailed bars, then the ore in the bank")
+
+    local BOUND
+    for item, data in pairs(PF.Data.items) do if data[8] then BOUND = item end end
+    local seen = time()
+    realm.Friend = { faction = "Horde", items = { [COPPER_BAR] = 5, [BOUND] = 9 }, mail = { [COPPER_BAR] = 1 }, seen = seen, mailSeen = seen }
+    realm.Enemy = { faction = "Alliance", items = { [COPPER_BAR] = 500 }, mail = {}, seen = seen }
+    ProfessionForgeDB.characters.Other = { Far = { faction = "Horde", items = { [COPPER_BAR] = 500 }, mail = {}, seen = seen } }
+    PF.Core.Emit("OPTION_CHANGED")
+    equal(Storage.Elsewhere(COPPER_BAR), 8, "same realm and faction only")
+    equal(Storage.Elsewhere(BOUND), 0, "bound items cannot be sent")
+    PF.UI.ShowReagentTooltip(UIParent, COPPER_BAR)
+    local day = " (" .. date("%d.%m", seen) .. ") = "
+    equal(table.concat(Client.tooltip, "; "), "Friend" .. day .. "5; " .. PF.L["Mail"] .. day .. "2; "
+        .. PF.L["%s, mail"]:format("Friend") .. day .. "1")
+    PF.Core.SetOption("mailCounts", false)
+    equal(Storage.Elsewhere(COPPER_BAR), 5)
+    PF.Core.SetOption("altsCount", false)
+    equal(Storage.Elsewhere(COPPER_BAR), 0)
+    PF.Core.SetOption("mailCounts", true)
+    equal(Storage.Elsewhere(COPPER_BAR), 2)
+    PF.Core.SetOption("altsCount", true)
+
+    -- The window: the same places in the list, in the table and on the button.
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    press("Known")
+    local row
+    for _, r in ipairs(list().rows) do if r.value == BRONZE then row = r end end
+    local shown = {}
+    for i, cell in ipairs(row.sources) do shown[i] = cell.text.shown and cell.text.text or "-" end
+    equal(table.concat(shown, " "), "3 +2 +16 +8")
+    assert(row.sources[3].icon.points.RIGHT[3] > row.sources[2].icon.points.RIGHT[3], "nearest place first")
+    press("All")
+    local function slot(line, i) return tostring(line.cells[i].text) end
+    local reagent
+    for _, f in ipairs(Client.frames) do if f.item == COPPER_BAR and f.shown and rawget(f, "cells") then reagent = f end end
+    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3), "1 3 10 8")
+
+    slash("forget Nobody")
+    assert(not Storage.Forget("Hero"), "not the character that is played")
+    slash("forget Friend")
+    equal(Storage.Elsewhere(COPPER_BAR), 2, "forgotten")
+    realm.Enemy, ProfessionForgeDB.characters.Other = nil, nil
+    Client.letters = {}
+    Client.Fire("MAIL_SHOW")
+    Client.Fire("MAIL_INBOX_UPDATE")
+    Client.Fire("MAIL_CLOSED")
+    equal(Storage.Elsewhere(COPPER_BAR), 0)
+end)
+
+test("the longest recipes fit above the buttons", function()
+    local slider, reagents
+    for _, f in ipairs(Client.frames) do
+        if f.kind == "Slider" and rawget(f, "Sync") then slider = f elseif f.kind == "Frame" and rawget(f, "Set") then reagents = f end
+    end
+    local _, _, _, top = Client.Rect(slider)
+    for line in pairs(PF.Data.professions) do
+        for _, id in ipairs(Recipes.List(line)) do
+            local count = 0
+            for _ in Recipes.Reagents(id) do count = count + 1 end
+            if count > 5 then
+                PF.UI.OpenProfession(line, id)
+                local _, bottom = Client.Rect(reagents)
+                assert(bottom > top + 34, id .. ": the table reaches the status text")
+            end
+        end
+    end
 end)
 
 test("one material is not promised twice", function()
@@ -355,11 +445,11 @@ test("crafting from the window", function()
     Client.learned["spell2656"] = "x"
     PF.UI.OpenProfession(SMELTING, BRONZE)
     pressMax()
-    press("Create")
-    equal(calls(), "craft 3 3", "list position and amount")
+    press("Create %d", 3)
+    equal(calls(), "craft 3 3", "list position, and the amount the bags allow")
     Client.trade.recipes = { "header", BRONZE, SMELT_COPPER }
     press("+")
-    press("Create")
+    press("Create %d", 3)
     equal(calls(), "craft 2 3", "the position is looked up again, the amount is limited by the bags")
     Client.repeats = 2
     Client.Fire("UPDATE_TRADESKILL_RECAST")
