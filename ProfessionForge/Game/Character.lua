@@ -12,7 +12,11 @@ function Character.Standing(faction)
 end
 
 -- What Sources.Missing compares with, for the profession of a recipe.
-local who = { Standing = Character.Standing, Knows = function(spell) return IsSpellKnown(spell) end }
+local who = {
+    Standing = Character.Standing,
+    Knows = function(spell) return IsSpellKnown(spell) end,
+    Achieved = function(achievement) return (select(4, GetAchievementInfo(achievement))) end,
+}
 function Character.For(recipe)
     local trade = TradeSkill.State(Recipes.Profession(recipe))
     who.rank, who.level = trade and trade.rank or 0, UnitLevel("player")
@@ -43,4 +47,4 @@ local function changed()
         Core.Emit("CHARACTER_CHANGED")
     end)
 end
-for _, event in ipairs({ "PLAYER_LEVEL_UP", "UPDATE_FACTION", "SPELLS_CHANGED" }) do Core.OnEvent(event, changed) end
+for _, event in ipairs({ "PLAYER_LEVEL_UP", "UPDATE_FACTION", "SPELLS_CHANGED", "ACHIEVEMENT_EARNED" }) do Core.OnEvent(event, changed) end

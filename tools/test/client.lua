@@ -320,6 +320,7 @@ function UnitLevel() return Client.level end
 function GetFactionInfoByID(faction)
     if Client.standings[faction] then return "faction", "", Client.standings[faction] end
 end
+function GetAchievementInfo(id) return id, "Achievement " .. id, 10, Client.achieved ~= nil and Client.achieved[id] == true end
 function IsSpellKnown(spell) return Client.learned["spell" .. spell] ~= nil end
 function GetRealZoneText() return Client.zone end
 function GetItemQualityColor() return 0.2, 0.7, 1, "|cff33b2ff" end

@@ -4,7 +4,7 @@ PF.Engine.Sources = {}
 local Sources = PF.Engine.Sources
 
 -- Every kind of source, the easiest to reach first. The number also sorts the groups of the list.
-local KINDS = { "auto", "trainer", "vendor", "quest", "discovery", "drop", "chest", "container", "world", "otherside", "none" }
+local KINDS = { "auto", "trainer", "vendor", "talk", "read", "quest", "crafted", "discovery", "drop", "chest", "container", "world", "otherside", "unused", "none" }
 local RANK = {}
 for i, kind in ipairs(KINDS) do RANK[kind] = i end
 function Sources.Rank(kind) return RANK[kind] end
@@ -21,14 +21,16 @@ local function serves(npcSide, side) return not npcSide or npcSide == side end
 -- All ways to learn a recipe for a character of this side, as { kind, ... } with the fields that apply:
 --   item: the recipe item; skill, level, spell, faction, standing: what is needed; price in copper, cost, limited;
 --   npc, object, container or quest: who has it; place, x, y, more places; chance in percent; from, to: levels of a world drop;
---   recipe: what to know for a discovery.
+--   recipe: what to know for a discovery, or what makes the recipe item; achievement; questDone: to complete first; starter: the item that starts a quest.
 -- closed is true when a source exists, but only for the other side.
 function Sources.Of(recipe, side)
     local out, closed = {}, false
     local needs -- of the source being read
     local function add(kind, fields)
         fields.kind = kind
+        local skill = math.max(fields.skill or 0, needs.skill or 0) -- a quest and its reward may both ask for skill
         for key, value in pairs(needs) do fields[key] = value end
+        fields.skill = skill
         table.insert(out, fields)
     end
     local function owner(kind, field, id, fields)
@@ -44,8 +46,26 @@ function Sources.Of(recipe, side)
             closed = true
             return
         end
-        local at = q.npc and data.npcs[q.npc] or data.objects[q.object]
-        add("quest", put({ quest = id, npc = q.npc, object = q.object, questLevel = q.level }, at))
+        local fields = { quest = id, npc = q.npc, object = q.object, starter = q.item, questLevel = q.level, skill = q.skill }
+        add("quest", put(fields, q.npc and data.npcs[q.npc] or data.objects[q.object] or {}))
+    end
+    local function item(id)
+        local pattern = data.patterns[id]
+        if not serves(pattern.side, side) then
+            closed = true
+            return
+        end
+        needs = { item = id, skill = pattern.skill, level = pattern.level, spell = pattern.spell, faction = pattern.faction, standing = pattern.standing }
+        for _, npc in ipairs(pattern.vendors or {}) do
+            owner("vendor", "npc", npc, { price = pattern.price, cost = pattern.cost, limited = pattern.limited })
+        end
+        for _, by in ipairs(pattern.crafted or {}) do add("crafted", { recipe = by }) end
+        -- A hostile creature has a side too, and that does not matter for a drop.
+        for _, drop in ipairs(pattern.drops or {}) do add("drop", put({ npc = drop[1], chance = drop[2] }, data.npcs[drop[1]])) end
+        for _, chest in ipairs(pattern.chests or {}) do owner("chest", "object", chest[1], { chance = chest[2] }) end
+        for _, box in ipairs(pattern.containers or {}) do add("container", { container = box[1], chance = box[2] }) end
+        if pattern.world then add("world", { from = pattern.world[1], to = pattern.world[2] }) end
+        for _, q in ipairs(pattern.quests or {}) do quest(q) end
     end
 
     for _, source in ipairs(data.sources[recipe]) do
@@ -60,24 +80,13 @@ function Sources.Of(recipe, side)
             add("discovery", { recipe = id > 0 and id or nil })
         elseif kind == "auto" then
             add("auto", {})
+        elseif kind == "unused" then
+            add("unused", {})
+        elseif kind == "gossip" then
+            needs = { skill = id.skill, achievement = id.achievement, questDone = id.quest }
+            if serves(id.side, side) then owner(id.npc and "talk" or "read", id.npc and "npc" or "object", id.npc or id.object) else closed = true end
         else
-            local item = data.patterns[id]
-            if serves(item.side, side) then
-                needs = { item = id, skill = item.skill, level = item.level, spell = item.spell, faction = item.faction, standing = item.standing }
-                for _, npc in ipairs(item.vendors or {}) do
-                    owner("vendor", "npc", npc, { price = item.price, cost = item.cost, limited = item.limited })
-                end
-                for _, q in ipairs(item.quests or {}) do quest(q) end
-                -- A hostile creature has a side too, and that does not matter for a drop.
-                for _, drop in ipairs(item.drops or {}) do
-                    add("drop", put({ npc = drop[1], chance = drop[2] }, data.npcs[drop[1]]))
-                end
-                for _, chest in ipairs(item.chests or {}) do owner("chest", "object", chest[1], { chance = chest[2] }) end
-                for _, box in ipairs(item.containers or {}) do add("container", { container = box[1], chance = box[2] }) end
-                if item.world then add("world", { from = item.world[1], to = item.world[2] }) end
-            else
-                closed = true
-            end
+            item(id)
         end
     end
     return out, closed
@@ -99,17 +108,18 @@ function Sources.Kind(recipe, side)
     return known[recipe]
 end
 
--- The first thing a character lacks for a source: "skill", "level", "spell" or "standing"; nil when nothing is missing.
--- who = { rank, level, Standing = function(faction), Knows = function(spell) }
+-- The first thing a character lacks for a source: "skill", "level", "spell", "standing" or "achievement"; nil when nothing is missing.
+-- who = { rank, level, Standing = function(faction), Knows = function(spell), Achieved = function(achievement) }
 function Sources.Missing(source, who)
     if (source.skill or 0) > who.rank then return "skill" end
     if math.max(source.level or 0, source.questLevel or 0) > who.level then return "level" end
     if source.spell and not who.Knows(source.spell) then return "spell" end
     if source.faction and who.Standing(source.faction) < source.standing then return "standing" end
+    if source.achievement and not who.Achieved(source.achievement) then return "achievement" end
 end
 
 -- Sources that need no luck: going there is enough.
-local SURE = { trainer = true, vendor = true, quest = true }
+local SURE = { trainer = true, vendor = true, talk = true, read = true, quest = true }
 function Sources.CanLearn(recipe, side, who)
     if not SURE[Sources.Kind(recipe, side)] then return false end
     for _, source in ipairs((Sources.Of(recipe, side))) do

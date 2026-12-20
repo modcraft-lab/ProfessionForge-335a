@@ -89,7 +89,8 @@ const { sources, trainers, patterns, npcs, objects, quests, costs } = acquisitio
 write('Data/Sources.lua', `${head}
 -- [spell] = { source, ... }, a source is one of:
 --   { "auto" } comes with the profession; { "trainer", index in trainers, price, skill, level, spell to know first };
---   { "item", recipe item }; { "quest", quest }; { "discovery", recipe to know first or 0 }
+--   { "item", recipe item }; { "quest", quest }; { "discovery", recipe to know first or 0 };
+--   { "gossip", { npc or object, skill, quest done, achievement, side } }; { "unused" } no spell and no item teaches it
 PF.Data.sources = {
 ${rows(sources)}
 }
@@ -101,7 +102,7 @@ ${trainers.map((list) => `${lua(list)},`).join('\n')}
 
 -- [item] = { quality, skill, level, side, spell to know first, bound, faction, standing (0 hated ... 7 exalted), price in copper,
 --   cost = key of costs, limited = small stock, vendors, quests, drops = { { npc, percent }, ... }, world = { from level, to level },
---   chests = { { object, percent }, ... }, containers = { { item, percent }, ... } }
+--   chests = { { object, percent }, ... }, containers = { { item, percent }, ... }, crafted = recipes that make it }
 PF.Data.patterns = {
 ${rows(new Map([...patterns].map(([id, { name, ...p }]) => [id, p])))}
 }
@@ -115,7 +116,7 @@ PF.Data.objects = {
 ${rows(new Map([...objects].map(([id, p]) => [id, at(p)])))}
 }
 
--- [quest] = { level, side, npc or object that gives it }
+-- [quest] = { level, side, npc or object that gives it, or the item that starts it, skill }
 PF.Data.quests = {
 ${rows(new Map([...quests].map(([id, { name, ...q }]) => [id, q])))}
 }

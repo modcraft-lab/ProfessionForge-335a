@@ -330,7 +330,7 @@ test("every source refers to something that exists", function()
     for id, at in pairs(PF.Data.objects) do named("objects", id); place("object", id, at) end
     for id, q in pairs(PF.Data.quests) do
         named("quests", id)
-        check(PF.Data.npcs[q.npc] or PF.Data.objects[q.object], "nobody gives the quest " .. id)
+        check(PF.Data.npcs[q.npc] or PF.Data.objects[q.object] or PF.Locales.Name("items", q.item), "nobody gives the quest " .. id)
     end
     for id, p in pairs(PF.Data.patterns) do
         named("items", id)
@@ -340,6 +340,7 @@ test("every source refers to something that exists", function()
         for _, drop in ipairs(p.drops or {}) do check(PF.Data.npcs[drop[1]] and drop[2] > 0, "bad drop of " .. id) end
         for _, chest in ipairs(p.chests or {}) do check(PF.Data.objects[chest[1]], "unknown chest " .. chest[1]) end
         for _, box in ipairs(p.containers or {}) do named("items", box[1]) end
+        for _, by in ipairs(p.crafted or {}) do check(data[by], "unknown maker " .. by) end
     end
     for _, cost in pairs(PF.Data.costs) do for _, item in ipairs(cost.items or {}) do named("items", item[1]) end end
     for id in pairs(data) do
@@ -351,9 +352,12 @@ test("every source refers to something that exists", function()
         end
     end
     assert(#bad == 0, table.concat(bad, "; "))
-    local unknown = 0
-    for id in pairs(data) do if #PF.Data.sources[id] == 0 then unknown = unknown + 1 end end
-    equal(unknown, 80, "recipes without a source, see docs/DATA.md")
+    local unknown, unused = 0, 0
+    for id in pairs(data) do
+        local first = PF.Data.sources[id][1]
+        if not first then unknown = unknown + 1 elseif first[1] == "unused" then unused = unused + 1 end
+    end
+    equal(unknown .. " " .. unused, "20 45", "recipes without a source, see docs/DATA.md")
 end)
 
 test("who can learn a recipe", function()
@@ -368,6 +372,9 @@ test("who can learn a recipe", function()
     equal(Sources.Missing(source, who(350, 70, 4, true)), "standing")
     equal(Sources.Missing(source, who(350, 70, 5, true)), nil)
     equal(Sources.Missing({}, who(0, 1, 0, false)), nil)
+    local feat = { achievement = 1 }
+    equal(Sources.Missing(feat, { rank = 0, level = 1, Achieved = function() return false end }), "achievement")
+    equal(Sources.Missing(feat, { rank = 0, level = 1, Achieved = function() return true end }), nil)
     -- What one side buys for reputation, the other side is told it cannot have or gets from its own vendor.
     for id in pairs(data) do
         for _, side in ipairs({ "Alliance", "Horde" }) do
@@ -970,7 +977,7 @@ test("a recipe still to learn tells where to get it", function()
             if type(f.text) == "string" and f.text:find(text, 1, true) and f:IsVisible() then return f end
         end
     end
-    for _, kind in ipairs({ "drop", "quest", "chest", "container", "world", "none" }) do
+    for _, kind in ipairs({ "drop", "quest", "chest", "container", "world", "talk", "read", "crafted", "unused", "none" }) do
         local id
         for other in pairs(data) do
             if Sources.Kind(other, "Horde") == kind and not PF.Game.TradeSkill.Learned()[Recipes.Profession(other)] then id = math.min(id or other, other) end
@@ -979,6 +986,8 @@ test("a recipe still to learn tells where to get it", function()
         local first = Sources.Of(id, "Horde")[1]
         local name = kind == "drop" and Locales.Name("npcs", first.npc) or kind == "quest" and Locales.Name("quests", first.quest)
             or kind == "chest" and Locales.Name("objects", first.object) or kind == "container" and Locales.Name("items", first.container)
+            or kind == "talk" and Locales.Name("npcs", first.npc) or kind == "read" and Locales.Name("objects", first.object)
+            or kind == "crafted" and Locales.Name("recipes", first.recipe)
         assert(shown(name or PF.L[PF.UI.kinds[kind].name]), kind .. " is not shown: " .. id)
         if kind == "quest" then
             local row = shown(name).parent

@@ -51,6 +51,12 @@ local scenes = {
             if PF.Engine.Sources.Kind(id, "Horde") == "drop" and #PF.Engine.Sources.Of(id, "Horde") > 2 and PF.Engine.Sources.Of(id, "Horde")[1].place then return PF.UI.OpenProfession(JEWELCRAFTING, id) end
         end
     end,
+    talk = function()
+        press("Unknown")
+        press("By group")
+        press("By skill")
+        PF.UI.OpenProfession(197, 56017)
+    end,
     trainer = function()
         press("Unknown")
         for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do

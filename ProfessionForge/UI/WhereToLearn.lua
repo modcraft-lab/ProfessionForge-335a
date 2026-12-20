@@ -1,5 +1,5 @@
 local _, PF = ...
-local UI, L, Locales, Sources = PF.UI, PF.L, PF.Locales, PF.Engine.Sources
+local UI, L, Locales, Recipes, Sources = PF.UI, PF.L, PF.Locales, PF.Engine.Recipes, PF.Engine.Sources
 local C = UI.colors
 local Character = PF.Game.Character
 
@@ -9,12 +9,16 @@ UI.kinds = {
     trainer = { name = "Trainer", color = C.enough },
     vendor = { name = "Vendor", color = C.star },
     quest = { name = "Quest", color = C.craft },
+    talk = { name = "Conversation", color = C.star },
+    read = { name = "Read on the spot", short = "Read", color = C.star },
+    crafted = { name = "Made by players", short = "Crafted", color = C.craft },
     discovery = { name = "Discovery", color = C.bank },
     drop = { name = "Drop", color = C.others },
     chest = { name = "Chest", color = C.others },
     container = { name = "Found inside", short = "Inside", color = C.others },
     world = { name = "World drop", short = "World", color = C.others },
     otherside = { name = "Only for the other faction", short = "Other side", color = C.muted },
+    unused = { name = "Probably not in the game", short = "Not in game", color = C.muted },
     none = { name = "Source unknown", short = "Unknown source", color = C.muted },
 }
 
@@ -35,6 +39,8 @@ local function price(source)
 end
 
 local function placeText(source)
+    if source.kind == "crafted" then return Locales.Name("professions", Recipes.Profession(source.recipe)) end
+    if source.starter then return L["place unknown"] end
     if not source.place then return (source.npc or source.object) and L["place unknown"] or "" end
     local name = Locales.Name("places", source.place)
     if source.x then return string.format("%s %.0f, %.0f", name, source.x, source.y) end
@@ -49,6 +55,8 @@ local function ownerText(source)
         or source.object and Locales.Name("objects", source.object) or source.container and Locales.Name("items", source.container)
     if source.kind == "world" then return L["Creatures of level %d-%d"]:format(source.from, source.to) end
     if source.kind == "auto" then return L["Learned together with the profession"] end
+    if source.kind == "unused" then return L["No item and no spell teaches it"] end
+    if source.kind == "crafted" then return (Locales.Name("recipes", source.recipe)) end
     if source.kind == "discovery" then
         return source.recipe and L["By chance, while crafting %s"]:format((Locales.Name("recipes", source.recipe))) or L["By chance, while crafting"]
     end
@@ -67,6 +75,7 @@ local function needsOf(source, who)
         add(string.format("%s: %s", Locales.Name("factions", source.faction), _G["FACTION_STANDING_LABEL" .. source.standing + 1]),
             who.Standing(source.faction) >= source.standing)
     end
+    if source.achievement then add((select(2, GetAchievementInfo(source.achievement))), who.Achieved(source.achievement)) end
     return out
 end
 
@@ -104,6 +113,7 @@ local function rowsFor(recipe)
                 table.insert(needs, UI.Paint(need.text, need.met and C.enough or C.short))
             end
             if #needs > 0 then table.insert(rows, { left = table.concat(needs, "   ") }) end
+            if source.questDone then table.insert(rows, { left = L["After the quest: %s"]:format((Locales.Name("quests", source.questDone))) }) end
         end
         table.insert(rows, { left = source.owner, right = source.where, source = source })
     end
@@ -125,7 +135,12 @@ local function createRow(row)
         elseif value.source then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(value.source.owner)
-            local giver = value.source.quest and (value.source.npc and Locales.Name("npcs", value.source.npc) or Locales.Name("objects", value.source.object))
+            local giver
+            if value.source.starter then
+                giver = L["Starts from the item: %s"]:format((Locales.Name("items", value.source.starter)))
+            elseif value.source.quest then
+                giver = value.source.npc and Locales.Name("npcs", value.source.npc) or Locales.Name("objects", value.source.object)
+            end
             if giver then GameTooltip:AddLine(giver, unpack(C.text)) end
             if value.source.where ~= "" then GameTooltip:AddLine(value.source.where, unpack(C.text)) end
             if value.source.limited then GameTooltip:AddLine(L["Limited stock"], unpack(C.short)) end

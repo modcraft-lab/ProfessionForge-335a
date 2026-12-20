@@ -1,6 +1,7 @@
 // Where every recipe is learned: trainers, recipe items (bought, dropped, quest rewards), quests, discoveries.
 import { openLocale } from './client.mjs';
 import { Dbc } from './dbc.mjs';
+import { readGossip } from './gossip.mjs';
 import { lootFinder } from './loot.mjs';
 import { openPlaces } from './places.mjs';
 import { readTable } from './sql.mjs';
@@ -31,6 +32,7 @@ export function readAcquisition(recipes) {
     const row = spellRow.get(id);
     return row === undefined ? [] : [0, 1, 2].filter((k) => spells.uint(row, 71 + k) === LEARN).map((k) => spells.uint(row, 116 + k)).filter((s) => known.has(s));
   };
+  const lessonsFor = new Set([...spellRow.keys()].flatMap(lessons)); // recipes some spell teaches
   const taughtBy = (id) => (known.has(id) ? [id] : lessons(id));
 
   // Trainers.
@@ -44,14 +46,31 @@ export function readAcquisition(recipes) {
 
   // Items that teach a recipe.
   const patterns = new Map();
-  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding'];
+  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding', 'startquest'];
   const spellFields = [1, 2, 3, 4, 5].flatMap((k) => [`spellid_${k}`, `spelltrigger_${k}`]);
   const allItems = readTable('item_template', [...itemFields, ...spellFields]);
   for (const r of allItems) {
     const teaches = new Set([1, 2, 3, 4, 5].flatMap((k) => // An enchanting scroll casts the enchant itself on use, so on use only a learning spell counts.
       (r[`spelltrigger_${k}`] === ON_LEARN ? taughtBy(r[`spellid_${k}`]) : r[`spelltrigger_${k}`] === ON_USE ? lessons(r[`spellid_${k}`]) : [])));
-    if (teaches.size) patterns.set(r.entry, { item: r, teaches: [...teaches], vendors: [], drops: [], quests: [], chests: [], containers: [] });
+    if (teaches.size) patterns.set(r.entry, { item: r, teaches: [...teaches], vendors: [], drops: [], quests: [], chests: [], containers: [], crafted: [] });
   }
+
+  // Quests: as a reward item, or teaching the recipe directly.
+  const questGivers = new Map(), questObjects = new Map(), questRows = new Map(), questRecipes = new Map();
+  for (const r of readTable('creature_queststarter')) push(questGivers, r.quest, r.id);
+  for (const r of readTable('gameobject_queststarter')) push(questObjects, r.quest, r.id);
+  const rewardFields = [...[1, 2, 3, 4].map((k) => `RewardItem${k}`), ...[1, 2, 3, 4, 5, 6].map((k) => `RewardChoiceItemID${k}`)];
+  const allQuests = readTable('quest_template', ['ID', 'LogTitle', 'MinLevel', 'QuestLevel', 'AllowableRaces', 'RewardSpell', 'RewardDisplaySpell', 'StartItem', ...rewardFields]);
+  const questSkill = new Map(readTable('quest_template_addon', ['ID', 'RequiredSkillID', 'RequiredSkillPoints']).filter((r) => r.RequiredSkillID).map((r) => [r.ID, r]));
+  for (const q of allQuests) {
+    const use = () => questRows.set(q.ID, q);
+    for (const f of rewardFields) if (patterns.has(q[f])) { const list = patterns.get(q[f]).quests; if (!list.includes(q.ID)) list.push(q.ID); use(); }
+    for (const id of [...taughtBy(q.RewardSpell), ...taughtBy(q.RewardDisplaySpell)]) { push(questRecipes, id, q.ID); use(); }
+  }
+  // A quest nobody gives may start from an item.
+  const starterOf = new Map();
+  for (const r of allItems) if (questRows.has(r.startquest) && !questGivers.has(r.startquest) && !questObjects.has(r.startquest)) starterOf.set(r.startquest, r.entry);
+  for (const r of recipes) if (patterns.has(r.item)) patterns.get(r.item).crafted.push(r.id);
 
   // Vendors. A negative item means "everything that vendor sells".
   const stock = group(readTable('npc_vendor', ['entry', 'item', 'maxcount', 'ExtendedCost']), 'entry');
@@ -92,18 +111,7 @@ export function readAcquisition(recipes) {
   }
   for (const [container, items] of find(readTable('item_loot_template', LOOT))) for (const [item, chance] of items) patterns.get(item).containers.push({ item: container, chance });
 
-  // Quests: as a reward item, or teaching the recipe directly.
-  const questGivers = new Map(), questObjects = new Map(), questRows = new Map(), questRecipes = new Map();
-  for (const r of readTable('creature_queststarter')) push(questGivers, r.quest, r.id);
-  for (const r of readTable('gameobject_queststarter')) push(questObjects, r.quest, r.id);
-  const rewardFields = [...[1, 2, 3, 4].map((k) => `RewardItem${k}`), ...[1, 2, 3, 4, 5, 6].map((k) => `RewardChoiceItemID${k}`)];
-  for (const q of readTable('quest_template', ['ID', 'LogTitle', 'MinLevel', 'QuestLevel', 'AllowableRaces', 'RewardSpell', 'RewardDisplaySpell', 'StartItem', ...rewardFields])) {
-    const use = () => questRows.set(q.ID, q);
-    for (const f of rewardFields) if (patterns.has(q[f])) { const list = patterns.get(q[f]).quests; if (!list.includes(q.ID)) list.push(q.ID); use(); }
-    for (const id of [...taughtBy(q.RewardSpell), ...taughtBy(q.RewardDisplaySpell)]) { push(questRecipes, id, q.ID); use(); }
-  }
-
-  const discovered = new Map();
+  const gossip = readGossip(client, taughtBy), discovered = new Map();
   for (const d of readTable('skill_discovery_template')) for (const id of taughtBy(d.spellId)) discovered.set(id, d.reqSpell);
   const ability = new Dbc(client.read('DBFilesClient\\SkillLineAbility.dbc')), automatic = new Set();
   for (let i = 0; i < ability.rows; i++) if (ability.uint(i, 9) && known.has(ability.uint(i, 2))) automatic.add(ability.uint(i, 2));
@@ -149,10 +157,12 @@ export function readAcquisition(recipes) {
     if (!out.objects.has(id)) out.objects.set(id, locate(objectSpawns.get(id) ?? []));
     return out.objects.get(id);
   };
+  const questById = new Map(allQuests.map((q) => [q.ID, q]));
   const useQuest = (id) => {
-    const q = questRows.get(id), npc = (questGivers.get(id) ?? []).find(npcPlace), object = npc ? null : (questObjects.get(id) ?? []).find(objectPlace);
-    if (!npc && !object) return false; // nobody gives it: removed from the game
-    out.quests.set(id, { name: q.LogTitle, level: q.MinLevel, side: sideOfRaces(q.AllowableRaces) ?? (npc ? sideOf(npc) : null), npc, object });
+    const q = questById.get(id), item = starterOf.get(id), npc = (questGivers.get(id) ?? []).find(npcPlace), object = npc ? null : (questObjects.get(id) ?? []).find(objectPlace);
+    if (!npc && !object && !item) return false; // nobody gives it: removed from the game
+    if (item) out.containers.add(item); // needs a name
+    out.quests.set(id, { name: q.LogTitle, level: q.MinLevel, side: sideOfRaces(q.AllowableRaces) ?? (npc ? sideOf(npc) : null), npc, object, item, skill: questSkill.get(id)?.RequiredSkillPoints });
     return true;
   };
   // The same name in the same place is one owner, with its best chance. Owners a visit is wasted on are left out.
@@ -170,7 +180,7 @@ export function readAcquisition(recipes) {
     const i = p.item, quests = p.quests.filter(useQuest);
     const placed = { vendors: p.vendors.filter((v) => npcPlace(v.npc)), drops: p.drops.filter((d) => npcPlace(d.npc)), chests: p.chests.filter((c) => objectPlace(c.object)) };
     // Some bosses, chests and vendors are placed by a script, so the tables do not tell where. They count when there is nothing better.
-    const known = quests.length + p.containers.length + placed.vendors.length + placed.drops.length + placed.chests.length > 0;
+    const known = quests.length + p.containers.length + p.crafted.length + placed.vendors.length + placed.drops.length + placed.chests.length > 0;
     const { vendors, drops, chests: boxes } = known ? placed : p;
     const droppers = distinct(drops, 'npc', npcPlace, (id) => creature.get(id).name), chests = distinct(boxes, 'object', objectPlace, (id) => objects.get(id).name);
     const levels = droppers.map((d) => creature.get(d.npc).minlevel).sort((x, y) => x - y), world = droppers.length > WORLD_DROP;
@@ -182,9 +192,10 @@ export function readAcquisition(recipes) {
       drops: world ? [] : droppers.map((d) => [d.npc, percent(d.chance)]),
       world: world ? [levels[Math.floor(levels.length * 0.1)], levels[Math.floor(levels.length * 0.9)]] : null,
       chests: chests.length > WORLD_DROP ? [] : chests.map((c) => [c.object, percent(c.chance)]),
+      crafted: p.crafted,
       containers: p.containers.map((c) => [c.item, percent(c.chance)]),
     };
-    p.found = vendors.length + quests.length + droppers.length + chests.length + p.containers.length > 0;
+    p.found = vendors.length + quests.length + droppers.length + chests.length + p.containers.length + p.crafted.length > 0;
     if (!p.found) continue;
     out.patterns.set(item, pattern);
     if (pattern.faction) out.factions.add(pattern.faction);
@@ -203,13 +214,19 @@ export function readAcquisition(recipes) {
     }
     for (const item of itemsOf.get(id) ?? []) list.push(['item', item]);
     for (const quest of questRecipes.get(id) ?? []) if (useQuest(quest)) list.push(['quest', quest]);
+    const teachers = gossip.get(id) ?? [], standing = teachers.filter(({ npc, object }) => (npc ? npcPlace(npc) : objectPlace(object)));
+    for (const { npc, object, quest, ...needs } of standing.length ? standing : teachers) {
+      list.push(['gossip', { npc, object, ...needs, quest: quest && useQuest(quest) ? quest : null }]);
+    }
     if (discovered.has(id)) list.push(['discovery', discovered.get(id)]);
+    if (!list.length && !lost.has(id) && !lessonsFor.has(id)) list.push(['unused']);
     out.sources.set(id, list);
   }
   // Drop the ones that were only looked at, such as the many owners of a world drop.
+  const talks = [...out.sources.values()].flat().filter(([kind]) => kind === 'gossip').map(([, g]) => g);
   const inUse = {
-    npcs: new Set([...out.trainers.flat(), ...[...out.quests.values()].map((q) => q.npc), ...[...out.patterns.values()].flatMap((p) => [...p.vendors, ...p.drops.map(([npc]) => npc)])]),
-    objects: new Set([...[...out.quests.values()].map((q) => q.object), ...[...out.patterns.values()].flatMap((p) => p.chests.map(([object]) => object))]),
+    npcs: new Set([...talks.map((g) => g.npc), ...out.trainers.flat(), ...[...out.quests.values()].map((q) => q.npc), ...[...out.patterns.values()].flatMap((p) => [...p.vendors, ...p.drops.map(([npc]) => npc)])]),
+    objects: new Set([...talks.map((g) => g.object), ...[...out.quests.values()].map((q) => q.object), ...[...out.patterns.values()].flatMap((p) => p.chests.map(([object]) => object))]),
   };
   for (const kind of ['npcs', 'objects']) for (const [id, at] of out[kind]) {
     if (!inUse[kind].has(id)) out[kind].delete(id);
