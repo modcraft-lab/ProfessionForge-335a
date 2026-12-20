@@ -46,6 +46,7 @@ local function refreshHeader()
     window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
     window.toggle.hint = L["Show or hide the queue"]
     window.toggle:SetActive(Core.char.queueShown and not settings)
+    UI.FitRow({ window.toggle, window.options, window.standard }, G.column - 22 - G.space)
 
     local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
@@ -113,7 +114,7 @@ local function create()
     local close = UI.Button(window, 22, function() window:Hide() end)
     close.label:SetText("X")
     window.close = close
-    local wide = (G.column - 22 - 3 * G.space) / 3
+    local wide = 100 -- set by UI.FitRow
     window.standard = UI.Button(window, wide, function()
         TradeSkill.ShowStandard()
         window:Hide()

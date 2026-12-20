@@ -122,6 +122,7 @@ function Client.Rect(w)
 end
 function Widget:GetLeft() return (Client.Rect(self)) end
 function Widget:GetTop() return (select(4, Client.Rect(self))) end
+function Widget:GetStringWidth() return (textSize(self)) end
 function Widget:GetHeight()
     if self.height or not self.points then return self.height or 436 end
     local bottom, top = span(self, "BOTTOM", "TOP", {})

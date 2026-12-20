@@ -134,6 +134,19 @@ function UI.Button(parent, width, onClick, name)
     return b
 end
 
+-- Buttons in a row of the given width, set after their labels: equal while every label fits,
+-- otherwise each as wide as its label and the rest of the room shared out. Fonts differ with the interface.
+function UI.FitRow(buttons, width)
+    local free, widest, sum = width - (#buttons - 1) * G.space, 0, 0
+    for _, b in ipairs(buttons) do
+        b.need = b.label:GetStringWidth() + 12
+        widest, sum = math.max(widest, b.need), sum + b.need
+    end
+    for _, b in ipairs(buttons) do
+        b:SetWidth(widest * #buttons <= free and free / #buttons or b.need * free / sum)
+    end
+end
+
 -- Equal buttons across a column. buttons = { { key, onClick }, ... }; returns them by key.
 -- y: from the bottom, or from the top when negative.
 function UI.ButtonRow(parent, y, buttons)

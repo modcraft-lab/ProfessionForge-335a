@@ -864,6 +864,15 @@ test("the queue panel follows the situation", function()
     Queue.Clear()
     PF.Core.SetOption("shopAtMerchant", false)
     local window, char = ProfessionForgeWindow, ProfessionForgeCharDB
+    -- The three buttons at the top share the room by their labels.
+    local header = {}
+    for _, key in ipairs({ "Queue", "Settings", "Standard window" }) do header[key] = Client.Visible(PF.L[key]).parent end
+    local total = 0
+    for _, b in pairs(header) do
+        total = total + b.width
+        assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
+    end
+    assert(math.abs(total - (348 - 22 - 3 * 4)) < 0.01, total)
     local wide, narrow = 1084, 728
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
