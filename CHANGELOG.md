@@ -17,6 +17,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Favourites: a star on every recipe and one list for all professions.
 - Shopping list for the queue. It opens at merchants, the bank and the auction house: buys what is missing, takes exact amounts from the bank, searches the auction.
 - A table of reagents in even columns: needed, bags, bank, others. The tooltip tells which character has them and when that was seen.
+- Shift-click on a recipe, a reagent, a queue row or an item of the shopping list puts its link into the chat or the auction search; Ctrl-click shows it in the dressing room. A click on the skill bar links the profession.
 - The buttons at the top of the window are as wide as their labels need when the font is large.
 - The window takes a third less room without the queue. The queue panel opens with the first recipe and closes with the last one, at merchants, the bank, the guild bank, the auction house and the mail. A button shows or hides it at any time.
 - A button in the merchant window buys what the queue needs. It shows the total price, its tooltip lists the items.

@@ -859,6 +859,61 @@ test("shopping at a merchant", function()
     PF.Core.SetOption("shopAtMerchant", true)
 end)
 
+test("links into the chat and the auction search", function()
+    startQueue({ [COPPER_BAR] = 1 })
+    Client.trade.line = SMELTING
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local selected = PF.Core.char.profession
+    Client.modifier = "CHATLINK"
+    -- A recipe in the list links its bar and stays where it was.
+    local clicked
+    for _, row in ipairs(list().rows) do
+        if not clicked and type(row.value) == "number" and row.value ~= BRONZE and Recipes.Product(row.value) then
+            clicked = row.value
+            click(row)
+        end
+    end
+    local text = calls()
+    assert(clicked and text:find("item link", 1, true) and text:find("Hitem:" .. Recipes.Product(clicked), 1, true), text)
+    equal(PF.Core.char.profession, selected)
+    -- A reagent links the ore and does not open its recipe.
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    for _, f in ipairs(Client.frames) do
+        if rawget(f, "item") == COPPER_BAR and f.scripts.OnClick and f:IsVisible() then click(f) end
+    end
+    equal(PF.Core.char.profession, SMELTING)
+    assert(calls():find("item link", 1, true), "the reagent")
+    local cached = Client.cached[COPPER_BAR]
+    Client.cached[COPPER_BAR] = "Copper Bar"
+    PF.UI.LinkItem(COPPER_BAR)
+    equal(calls(), "item link link", "the link of the game")
+    Client.cached[COPPER_BAR] = nil -- not in the cache: built from the name, as the game would
+    PF.UI.LinkItem(COPPER_BAR)
+    local built = calls()
+    assert(built:find("item link |cff", 1, true) and built:find("|Hitem:" .. COPPER_BAR .. ":", 1, true), built)
+    Client.cached[COPPER_BAR] = cached
+    Client.modifier = nil
+    -- The bar links the profession; with no chat open it opens one.
+    local bar = ProfessionForgeWindow.skill
+    bar.scripts.OnMouseUp(bar)
+    equal(calls(), "insert trade:" .. SMELTING .. ", open chat trade:" .. SMELTING)
+    Client.chatOpen = true
+    bar.scripts.OnMouseUp(bar)
+    equal(calls(), "insert trade:" .. SMELTING)
+    Client.chatOpen = nil
+    -- An enchantment links its spell.
+    Client.modifier = "CHATLINK"
+    for id in pairs(data) do
+        if Recipes.IsEnchant(id) then
+            assert(PF.UI.LinkRecipe(id))
+            equal(calls(), "insert spell:" .. id)
+            break
+        end
+    end
+    Client.modifier = nil
+    assert(not PF.UI.LinkItem(COPPER_BAR), "a plain click is not a link")
+end)
+
 test("the queue panel follows the situation", function()
     startQueue({ [COPPER_BAR] = 1 })
     Queue.Clear()

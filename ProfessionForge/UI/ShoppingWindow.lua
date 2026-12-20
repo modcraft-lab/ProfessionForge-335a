@@ -70,6 +70,7 @@ local function create()
         row.count:SetText(UI.ShoppingAmounts(item, window.missing[item], window.take[item])
             .. (offer and "  " .. GetCoinTextureString(offer.cost) or ""))
     end, function(item)
+        if UI.LinkItem(item) then return end
         Shopping.Search(GetItemInfo(item) or UI.ItemName(item))
     end)
     window.list:SetPoint("TOPLEFT", G.margin, -G.margin)

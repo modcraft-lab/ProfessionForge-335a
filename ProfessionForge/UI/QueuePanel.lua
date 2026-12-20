@@ -80,6 +80,7 @@ function UI.QueuePanel(parent, onOpen)
             if value.entry == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.18) end
         end
     end, function(value)
+        if UI.LinkRecipe(value.recipe) then return end
         selected = value.entry
         onOpen(value.recipe)
         refresh()

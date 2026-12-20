@@ -59,6 +59,7 @@ function UI.ReagentTable(parent, onOpen)
         row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.item) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:SetScript("OnClick", function(self)
+            if UI.LinkItem(self.item) then return end
             local maker = Recipes.Maker(self.item, PF.Game.TradeSkill.Knows)
             if maker then onOpen(maker) end
         end)

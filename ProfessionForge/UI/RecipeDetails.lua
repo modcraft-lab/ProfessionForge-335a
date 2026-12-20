@@ -141,6 +141,7 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         end
     end)
     view.icon:SetScript("OnLeave", hideTooltip)
+    view.icon:SetScript("OnClick", function() UI.LinkRecipe(recipe) end)
     view.name = UI.Text(view, "GameFontNormalLarge", C.title)
     view.name:SetPoint("TOPLEFT", view.icon, "TOPRIGHT", 10, -2)
     view.name:SetPoint("TOPRIGHT", -G.margin - 30, -10)

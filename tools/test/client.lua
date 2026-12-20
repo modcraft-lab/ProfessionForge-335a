@@ -248,6 +248,18 @@ function GetMerchantItemInfo(i)
 end
 function GetMerchantItemMaxStack() return 20 end
 BuyMerchantItem = record("buy")
+
+-- Client.modifier = "CHATLINK" or "DRESSUP" while a key is held; Client.chatOpen when the chat has an edit box open.
+function IsModifiedClick(kind) return Client.modifier == kind end
+HandleModifiedItemClick, ChatFrame_OpenChat = record("item link"), record("open chat")
+function ChatEdit_InsertLink(link)
+    table.insert(Client.calls, "insert " .. tostring(link))
+    return Client.chatOpen == true
+end
+function GetSpellLink(spell) return "spell:" .. spell end
+function GetTradeSkillListLink() return "trade:" .. Client.trade.line end
+ITEM_QUALITY_COLORS = {}
+for quality = 0, 7 do ITEM_QUALITY_COLORS[quality] = { hex = "|cff" .. quality .. quality .. "0000" } end
 function GetMoney() return Client.money end
 function GetCoinTextureString(copper) return copper .. "c" end
 

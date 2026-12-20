@@ -50,6 +50,9 @@ function TradeSkill.State(profession) return Core.char.trades[profession] end
 
 function TradeSkill.Current() return current end
 
+-- A link to the open profession of this character, for the chat.
+function TradeSkill.Link() return current and GetTradeSkillListLink() or nil end
+
 function TradeSkill.Knows(recipe)
     local trade = Core.char.trades[Recipes.Profession(recipe)]
     return trade and trade.known[recipe] or false

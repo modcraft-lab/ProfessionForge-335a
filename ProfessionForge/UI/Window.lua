@@ -109,6 +109,18 @@ local function create()
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
     window.title:SetPoint("TOP", 0, -13)
     window.skill = UI.Bar(window, G.inner, 14)
+    -- A click puts a link to the profession into the chat, as the button of the standard window does.
+    window.skill:EnableMouse(true)
+    window.skill:SetScript("OnMouseUp", function()
+        local link = TradeSkill.Link()
+        if link and not ChatEdit_InsertLink(link) then ChatFrame_OpenChat(link) end
+    end)
+    window.skill:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(TradeSkill.Link() and L["Click: a link to the profession in the chat"] or L["Open the profession to link it"])
+        GameTooltip:Show()
+    end)
+    window.skill:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Right: three equal buttons and the cross.
     local close = UI.Button(window, 22, function() window:Hide() end)

@@ -134,6 +134,29 @@ function UI.Button(parent, width, onClick, name)
     return b
 end
 
+-- Shift-click: a link into the chat or the auction search, Ctrl-click: the dressing room, as in the game's own windows.
+-- Returns true when the click was such a click and nothing else should happen.
+function UI.LinkItem(item)
+    if not (IsModifiedClick("CHATLINK") or IsModifiedClick("DRESSUP")) then return false end
+    local _, link = GetItemInfo(item)
+    local name = not link and PF.Locales.MatchesClient() and PF.Locales.Name("items", item)
+    if name then -- not in the cache yet: the same link the game would give
+        local quality = PF.Data.items[item] and PF.Data.items[item][2] or 1
+        link = ITEM_QUALITY_COLORS[quality].hex .. "|Hitem:" .. item .. ":0:0:0:0:0:0:0:0|h[" .. name .. "]|h|r"
+    end
+    if link then HandleModifiedItemClick(link) end
+    return true
+end
+
+-- A recipe links what it makes; an enchantment links itself.
+function UI.LinkRecipe(recipe)
+    local product = not PF.Engine.Recipes.IsEnchant(recipe) and PF.Engine.Recipes.Product(recipe)
+    if product then return UI.LinkItem(product) end
+    if not IsModifiedClick("CHATLINK") then return false end
+    ChatEdit_InsertLink(GetSpellLink(recipe))
+    return true
+end
+
 -- Buttons in a row of the given width, set after their labels: equal while every label fits,
 -- otherwise each as wide as its label and the rest of the room shared out. Fonts differ with the interface.
 function UI.FitRow(buttons, width)

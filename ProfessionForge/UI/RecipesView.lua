@@ -273,6 +273,8 @@ function UI.RecipesView(parent)
         if type(value) == "table" then
             if query ~= "" then return end -- a search keeps every group open
             Core.char.collapsed[value.key] = value.open or nil
+        elseif UI.LinkRecipe(value) then
+            return
         else
             wipe(history)
             select(value)
