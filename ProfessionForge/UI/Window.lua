@@ -22,7 +22,8 @@ local function arrange(settings)
     if wide then window.skill:SetPoint("TOP", 0, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
     UI.Toggle(window.title, wide)
     UI.Toggle(window.recipes, not settings)
-    UI.Toggle(window.queue, not settings and Core.char.queueShown)
+    UI.Toggle(window.queue, not settings and Core.char.queueShown and Core.char.tab == "queue")
+    UI.Toggle(window.plan, not settings and Core.char.queueShown and Core.char.tab == "plan")
     return wide
 end
 
@@ -44,7 +45,7 @@ local function refreshHeader()
     window.options:SetActive(settings)
     local count = #Queue.Entries()
     window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
-    window.toggle.hint = L["Show or hide the queue"]
+    window.toggle.hint = L["Show or hide the queue and the levelling plan"]
     window.toggle:SetActive(Core.char.queueShown and not settings)
     UI.FitRow({ window.toggle, window.options, window.standard }, G.column - 22 - G.space)
 
@@ -70,7 +71,8 @@ local function refresh()
         window.settings:Refresh()
     else
         window.recipes:Refresh()
-        window.queue:Refresh()
+        if window.queue:IsShown() then window.queue:Refresh() end
+        if window.plan:IsShown() then window.plan:Refresh() end
     end
 end
 
@@ -152,10 +154,18 @@ local function create()
     window.recipes:SetPoint("TOPLEFT", EDGE, -HEADER)
     window.recipes:SetPoint("BOTTOMLEFT", EDGE, EDGE)
     window.recipes:SetWidth(2 * G.column + G.gap)
-    window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
-    window.queue:SetPoint("TOPRIGHT", -EDGE, -HEADER)
-    window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
-    window.queue:SetWidth(G.column)
+    local function follow(recipe) window.recipes:Follow(recipe) end
+    local function tab(key)
+        Core.char.tab = key
+        refresh()
+    end
+    window.queue = UI.QueuePanel(window, follow, tab)
+    window.plan = UI.PlanPanel(window, follow, tab)
+    for _, panel in ipairs({ window.queue, window.plan }) do
+        panel:SetPoint("TOPRIGHT", -EDGE, -HEADER)
+        panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
+        panel:SetWidth(G.column)
+    end
     window.settings = UI.SettingsView(window, function()
         applyLook()
         refresh()
@@ -173,7 +183,7 @@ function UI.OpenProfession(line, recipe)
     window:Show()
     refreshHeader()
     window.recipes:SetProfession(line, recipe)
-    window.queue:Refresh()
+    refresh()
 end
 
 local function toggle()
@@ -195,7 +205,7 @@ Core.On("QUEUE_CHANGED", function()
     local now = #Queue.Entries() > 0
     if now == filled then return end
     filled = now
-    if not Core.Option("autoQueue") then return end
+    if not Core.Option("autoQueue") or Core.char.tab ~= "queue" then return end
     if Shopping.Place() then before = now else showQueue(now) end
 end)
 Core.On("PLACE_CHANGED", function(place)
@@ -226,7 +236,7 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
 

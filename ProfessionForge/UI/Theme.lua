@@ -172,6 +172,9 @@ end
 
 -- Equal buttons across a column. buttons = { { key, onClick }, ... }; returns them by key.
 -- y: from the bottom, or from the top when negative.
+-- Copper as gold, silver and copper with their coins; nothing below zero.
+function UI.Money(copper) return GetCoinTextureString(math.max(0, math.floor(copper + 0.5))) end
+
 function UI.ButtonRow(parent, y, buttons)
     local out, width = {}, (G.inner - (#buttons - 1) * G.space) / #buttons
     for i, button in ipairs(buttons) do

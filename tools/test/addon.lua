@@ -482,7 +482,7 @@ test("the mail and other characters", function()
     equal(sources(BRONZE), "3 2 10 14", "the mailed bars, then the ore in the bank")
 
     local BOUND
-    for item, data in pairs(PF.Data.items) do if data[8] then BOUND = item end end
+    for item, data in pairs(PF.Data.items) do if data[9] then BOUND = item end end
     local seen = time()
     realm.Friend = { faction = "Horde", items = { [COPPER_BAR] = 5, [BOUND] = 9 }, mail = { [COPPER_BAR] = 1 }, seen = seen, mailSeen = seen }
     realm.Enemy = { faction = "Alliance", items = { [COPPER_BAR] = 500 }, mail = {}, seen = seen }
@@ -1306,6 +1306,97 @@ test("a recipe still to learn tells where to get it", function()
     PF.UI.OpenProfession(JEWELCRAFTING, vendor)
     assert(Client.Visible(PF.L["You already have: %s"]:format(PF.UI.ItemName(item))), "the recipe item is in the bank")
     Client.bank[item] = nil
+end)
+
+test("the levelling plan reaches 450 in every profession", function()
+    local Levelling, Plan, Prices = PF.Engine.Levelling, PF.Game.Plan, PF.Game.Prices
+    -- The chance of a point: sure below yellow, half way between yellow and grey, nothing at grey.
+    local yellow, green, grey = Recipes.Thresholds(SMELT_TIN)
+    equal(Levelling.Chance(SMELT_TIN, yellow - 1), 1, "orange")
+    equal(Levelling.Chance(SMELT_TIN, green), (grey - green) / (grey - yellow), "green")
+    equal(Levelling.Chance(SMELT_TIN, grey), 0, "grey")
+
+    -- Ranks come from the trainers' table: six of them, every one dearer in skill than the one before.
+    for line in pairs(PF.Data.professions) do
+        local ranks = Levelling.Ranks(line)
+        equal(#ranks, 6, "ranks of " .. line)
+        for i = 2, 6 do assert(ranks[i].skill > ranks[i - 1].skill and ranks[i].cap == 75 * i, line .. " rank " .. i) end
+    end
+
+    -- Every profession from the start: steps follow each other without a hole, each recipe still gives skill
+    -- where it is used, a trainer comes at every rank. Recipes cannot help only where the game has none to learn:
+    -- First Aid after 410 needs a book from a drop, Mining grows by gathering.
+    local holes = { [129] = "410-450", [SMELTING] = "375-450" }
+    wipe(ProfessionForgeCharDB.trades)
+    for line in pairs(PF.Data.professions) do
+        Plan.Forget()
+        local plan, at, ranks, gaps = Plan.For(line), 1, 0, {}
+        for _, step in ipairs(plan) do
+            if step.rank then
+                ranks = ranks + 1
+                equal(at, step.rank.cap - 75, "rank at its cap in " .. line)
+            else
+                equal(step.from, at, "steps follow each other in " .. line)
+                assert(step.to > step.from, "a step gives skill")
+                if step.gap then table.insert(gaps, step.from .. "-" .. step.to) else
+                    assert(Levelling.Chance(step.recipe, step.to - 1) > 0, "still gives skill: " .. step.recipe)
+                    assert(step.crafts >= step.to - step.from, "at least one craft a point")
+                end
+                at = step.to
+            end
+        end
+        equal(at, 450, "reaches the top in " .. line)
+        equal(ranks, 5, "five trainer visits in " .. line)
+        equal(table.concat(gaps, " "), holes[line] or "", "holes in " .. line)
+    end
+
+    -- A known recipe needs no money to learn; an excluded one leaves the plan.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local first = Plan.For(JEWELCRAFTING)[1]
+    ProfessionForgeCharDB.trades[JEWELCRAFTING].known[first.recipe] = true
+    Plan.Forget()
+    equal(Plan.For(JEWELCRAFTING)[1].learn, nil, "known")
+    Plan.Exclude(JEWELCRAFTING, first.recipe)
+    assert(Plan.For(JEWELCRAFTING)[1].recipe ~= first.recipe, "excluded")
+    Plan.Restore(JEWELCRAFTING)
+    equal(Plan.For(JEWELCRAFTING)[1].recipe, first.recipe, "restored")
+
+    -- Auction prices from TradeSkillMaster win over the guess, and a broken price addon changes nothing.
+    local item = Recipes.Reagents(first.recipe)()
+    _G.TSMAPI = { GetItemValue = function(_, link, source) if link == "item:" .. item and source == "DBMarket" then return 777 end end }
+    equal(Prices.Auction(item), 777, "auction price")
+    equal(select(2, Prices.Item(item)) ~= "guess", true, "not a guess")
+    _G.TSMAPI = { GetItemValue = function() error("broken") end }
+    equal(Prices.Auction(item), nil, "a broken addon")
+    _G.TSMAPI = nil
+end)
+
+test("the levelling tab next to the queue", function()
+    startQueue({ [COPPER_BAR] = 1 })
+    local window, char = ProfessionForgeWindow, ProfessionForgeCharDB
+    char.excluded = {}
+    PF.UI.OpenProfession(202)
+    if not char.queueShown then press("Queue") end
+    press("Levelling")
+    equal(char.tab, "plan", "the tab is remembered")
+    equal(window:GetWidth(), 1084, "the plan takes the third column")
+    assert(Client.Visible(PF.L["Missing for the plan:"]), "materials")
+    local step = PF.Game.Plan.For(202)[1]
+    assert(step.recipe and step.from == 100, "the plan starts at the current skill")
+    press("Step to the queue: %d", step.crafts)
+    equal(#Queue.Entries(), 1, "a step goes to the queue")
+    equal(Queue.Entries()[1].left, step.crafts)
+    press("Exclude")
+    equal(PF.Game.Plan.ExcludedCount(202), 1)
+    press("Return: %d", 1)
+    equal(PF.Game.Plan.ExcludedCount(202), 0)
+    -- The queue tab is one click away and the panel does not close by itself while the plan is open.
+    Queue.Clear()
+    equal(window:GetWidth(), 1084, "the plan stays")
+    click(window.plan.tabs.queue) -- the header button with the same word shows and hides the whole panel
+    equal(char.tab, "queue")
+    assert(Client.Visible(PF.L["Clear"]))
 end)
 
 function ListTests() return table.concat(order, "\n") end

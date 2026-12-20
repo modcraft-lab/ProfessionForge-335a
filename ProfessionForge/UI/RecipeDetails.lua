@@ -194,6 +194,11 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local level = Recipes.RequiredLevel(id) or 0
         if level > 1 then table.insert(lines, L["Requires level: %d"]:format(level)) end
         if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
+        local profit = PF.Game.Prices.Profit(id)
+        if profit then
+            local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(PF.Game.Prices.Reagents(id) + profit))
+            table.insert(lines, UI.Paint(text, profit > 0 and C.enough or C.muted))
+        end
         if sources.vendor > 0 then
             table.insert(lines, UI.Paint(L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor), C.vendor))
         end

@@ -1,0 +1,114 @@
+local _, PF = ...
+local Recipes = PF.Engine.Recipes
+PF.Engine.Levelling = {}
+local Levelling = PF.Engine.Levelling
+
+local RANK_SIZE = 75 -- each rank of a profession raises the maximum skill by this much
+local EFFORT = 100   -- copper a craft costs in time, so a sure point wins over a cheaper gamble, and a profit is no reason to craft more
+
+-- Ranks of a profession, Apprentice first: { cap = highest skill with it, price in copper, skill and character level to learn it }.
+function Levelling.Ranks(line)
+    local out = {}
+    for i, rank in ipairs(PF.Data.professions[line][3]) do
+        out[i] = { cap = RANK_SIZE * i, price = rank[1], skill = rank[2], level = rank[3] }
+    end
+    return out
+end
+
+-- Chance of a skill point from one craft, as the game counts it: sure while the recipe is orange,
+-- then falling evenly from yellow to nothing at grey.
+function Levelling.Chance(id, skill)
+    local yellow, _, grey = Recipes.Thresholds(id)
+    if skill < yellow then return 1 end
+    if skill >= grey then return 0 end
+    return (grey - skill) / (grey - yellow)
+end
+
+-- The cheapest way to each skill point, with every recipe the character has or can learn for money.
+-- how = {
+--   Learn(id) -> price to learn it (0 when known), skill from which it can be learned, true when it costs a special currency;
+--                nil when there is no sure way;
+--   Cost(id) -> money one craft takes, after what its products sell for;
+--   excluded = { [recipe] = true }, cap = the highest skill of the current rank }
+-- Returns a list of
+--   { recipe, from, to, crafts, cost, learn = price to learn first or nil, special = true for a special currency, others = { the next best recipes } }
+--   { rank = ranks[i] } where the trainer has to teach the next rank, and { gap = true, from, to } where nothing gives skill.
+-- A point costs what the crafts for it cost on average, a profit counts as nothing; the price to learn a recipe is spread
+-- over the points it can still give.
+function Levelling.Plan(line, from, to, how)
+    local candidates = {}
+    for _, id in ipairs(Recipes.List(line)) do
+        if not how.excluded[id] and not Recipes.Cooldown(id) then
+            local price, at, special = how.Learn(id)
+            if price then
+                local yellow, _, grey = Recipes.Thresholds(id)
+                table.insert(candidates, { id = id, price = price, at = at, special = special, cost = how.Cost(id), yellow = yellow, grey = grey })
+            end
+        end
+    end
+    local ranks, plan, learned, cap = Levelling.Ranks(line), {}, {}, how.cap
+    local step
+    for skill = from, to - 1 do
+        if skill >= cap and ranks[cap / RANK_SIZE + 1] then
+            cap = cap + RANK_SIZE
+            table.insert(plan, { rank = ranks[cap / RANK_SIZE] })
+            step = nil
+        end
+        local scored = {}
+        for _, c in ipairs(candidates) do
+            if c.at <= skill and skill < c.grey then
+                local chance = skill < c.yellow and 1 or (c.grey - skill) / (c.grey - c.yellow)
+                local learn = learned[c.id] and 0 or c.price / (c.grey - skill)
+                table.insert(scored, { c = c, chance = chance, score = (math.max(c.cost, 0) + EFFORT) / chance + learn })
+            end
+        end
+        table.sort(scored, function(a, b)
+            if a.score ~= b.score then return a.score < b.score end
+            if a.chance ~= b.chance then return a.chance > b.chance end
+            return a.c.id < b.c.id
+        end)
+        local best = scored[1]
+        if not best then
+            if not (step and step.gap) then
+                step = { gap = true, from = skill, to = skill }
+                table.insert(plan, step)
+            end
+            step.to = skill + 1
+        else
+            local c = best.c
+            if not (step and step.recipe == c.id) then
+                step = { recipe = c.id, from = skill, crafts = 0, cost = 0, others = {} }
+                if not learned[c.id] and c.price > 0 then step.learn = c.price end
+                if not learned[c.id] and c.special then step.special = true end
+                for i = 2, math.min(3, #scored) do table.insert(step.others, scored[i].c.id) end
+                learned[c.id] = true
+                table.insert(plan, step)
+            end
+            step.to = skill + 1
+            step.crafts = step.crafts + 1 / best.chance
+            step.cost = step.cost + c.cost / best.chance
+        end
+    end
+    for _, s in ipairs(plan) do
+        if s.recipe then s.crafts = math.ceil(s.crafts - 0.001) end
+    end
+    return plan
+end
+
+-- Money for the whole plan: crafts, recipes to learn and ranks.
+function Levelling.Total(plan)
+    local total = 0
+    for _, s in ipairs(plan) do total = total + (s.cost or 0) + (s.learn or 0) + (s.rank and s.rank.price or 0) end
+    return total
+end
+
+-- { [item] = amount } for the crafts of the plan.
+function Levelling.Materials(plan)
+    local out = {}
+    for _, s in ipairs(plan) do
+        if s.recipe then
+            for item, count in Recipes.Reagents(s.recipe) do out[item] = (out[item] or 0) + count * s.crafts end
+        end
+    end
+    return out
+end

@@ -13,7 +13,7 @@ const { recipes, rejected, professions, names, words, displayIcon } = readRecipe
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
 const acquisition = readAcquisition(recipes);
-const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'bonding']).sort((a, b) => a.entry - b.entry);
+const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
 // Items that only need a name: recipe items, what they are found in and what they cost.
 const mentioned = new Set([...ids, ...acquisition.patterns.keys(), ...acquisition.containers, ...[...acquisition.costs.values()].flatMap((c) => c.items.map(([id]) => id))]);
@@ -52,9 +52,9 @@ const write = (file, text) => {
 
 write('Data/Professions.lua', `${head}PF.Data = {}
 
--- [skill line] = { spell that opens the window, icon }
+-- [skill line] = { spell that opens the window, icon, ranks from Apprentice on: { price in copper, skill, character level } }
 PF.Data.professions = {
-${Object.entries(professions).map(([id, p]) => `[${id}]={${p.spell},${str(p.icon)}},`).join('\n')}
+${Object.entries(professions).map(([id, p]) => `[${id}]={${p.spell},${str(p.icon)},{${acquisition.ranks[id].map((r) => `{${r.join(',')}}`).join(',')}}},`).join('\n')}
 }
 `);
 
@@ -67,9 +67,9 @@ ${recipes.map((r) => `[${r.id}]={${[r.profession, r.group, r.yellow, r.grey, r.i
 `);
 
 write('Data/Items.lua', `${head}
--- [item] = { icon, quality, class, subclass, inventory type, item level, required level, true when bound on pickup }
+-- [item] = { icon, quality, class, subclass, inventory type, item level, required level, price a merchant pays, true when bound on pickup }
 PF.Data.items = {
-${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r.class, r.subclass, r.InventoryType, r.ItemLevel, r.RequiredLevel, ...(r.bonding === 1 ? ['true'] : [])].join(',')}},`).join('\n')}
+${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r.class, r.subclass, r.InventoryType, r.ItemLevel, r.RequiredLevel, r.SellPrice, ...(r.bonding === 1 ? ['true'] : [])].join(',')}},`).join('\n')}
 }
 
 -- Reagents that merchants always have: [item] = { price in copper, items for that price, side that can buy it when only one }

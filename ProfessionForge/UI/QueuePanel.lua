@@ -46,14 +46,13 @@ local function missingText(missing, take)
 end
 
 -- onOpen(recipe) is called when a row is clicked.
-function UI.QueuePanel(parent, onOpen)
+function UI.QueuePanel(parent, onOpen, onTab)
     local panel = UI.Panel(parent)
     local selected -- entry that the buttons under the list change
     local nextRow
     local refresh
 
-    local title = UI.Text(panel, "GameFontNormal", C.title)
-    title:SetPoint("TOPLEFT", G.margin + 4, -G.margin - 4)
+    local tabs = UI.RightTabs(panel, onTab)
     local clear = UI.Button(panel, G.third, Queue.Clear)
     clear:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
@@ -125,7 +124,7 @@ function UI.QueuePanel(parent, onOpen)
         if not found then selected = entries[1] end
 
         _G.BINDING_NAME_PROFESSIONFORGE_NEXT = L["Queue: next or stop"]
-        title:SetText(#entries > 0 and L["Queue: %d"]:format(#entries) or L["Queue"])
+        tabs:Refresh("queue")
         clear.label:SetText(L["Clear"])
         clear:SetUsable(#entries > 0)
         list:SetValues(rows, true)

@@ -5,9 +5,11 @@ import { readGossip } from './gossip.mjs';
 import { lootFinder } from './loot.mjs';
 import { openPlaces } from './places.mjs';
 import { readTable } from './sql.mjs';
+import { PROFESSIONS } from './recipes.mjs';
 
 const LOCALES = { enUS: 0, ruRU: 8 };
 const LEARN = 36;                     // spell effect: teaches another spell
+const SKILL = 118;                    // spell effect: a rank of a profession
 const ON_USE = 0, ON_LEARN = 6;       // how an item casts its spell
 const ALLIANCE = 1101, HORDE = 690;   // race masks
 const CHEST = 3, FISHING = 25;        // game object types with loot
@@ -149,6 +151,19 @@ export function readAcquisition(recipes) {
 
   // What the addon needs: one list of sources for each recipe and the tables they refer to.
   const out = { sources: new Map(), trainers: [], patterns: new Map(), npcs: new Map(), objects: new Map(), quests: new Map(), costs: new Map(), factions: new Set(), containers: new Set() };
+  // Ranks of each profession, Apprentice first: [price, skill, character level] of the trainer spell that teaches it.
+  out.ranks = {};
+  const rankOf = new Map();
+  for (let i = 0; i < spells.rows; i++) for (let k = 0; k < 3; k++) {
+    if (spells.uint(i, 71 + k) === SKILL && PROFESSIONS[spells.uint(i, 110 + k)]) rankOf.set(spells.uint(i, 0), [spells.uint(i, 110 + k), spells.int(i, 80 + k)]);
+  }
+  for (const t of readTable('trainer_spell')) {
+    const row = spellRow.get(t.SpellId);
+    for (let k = 0; row !== undefined && k < 3; k++) {
+      const rank = spells.uint(row, 71 + k) === LEARN && rankOf.get(spells.uint(row, 116 + k));
+      if (rank) (out.ranks[rank[0]] ??= [])[rank[1]] ??= [t.MoneyCost, t.ReqSkillRank, t.ReqLevel];
+    }
+  }
   const npcPlace = (id) => {
     if (!out.npcs.has(id)) { const p = locate(spawnsOf.get(id) ?? []); out.npcs.set(id, p && { ...p, side: sideOf(id) }); }
     return out.npcs.get(id);

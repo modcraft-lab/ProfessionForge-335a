@@ -82,6 +82,15 @@ local scenes = {
         PF.UI.OpenProfession(171, 54221)
         PF.Game.Queue.Add(54221, 5)
     end,
+    plan = function() -- jewelcrafting at 255: the plan to 450 with auction prices for some products
+        _G.TSMAPI = { GetItemValue = function(_, link)
+            local item = tonumber(link:match("%d+"))
+            return item % 3 == 0 and (PF.Data.items[item] and PF.Data.items[item][8] or 0) * 9 or nil
+        end }
+        PF.Game.Plan.Forget()
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(JEWELCRAFTING, known[4])
+    end,
     compact = function() -- at the bank the queue makes room
         Client.Fire("BANKFRAME_OPENED")
     end,

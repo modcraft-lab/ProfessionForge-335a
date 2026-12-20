@@ -3,7 +3,7 @@ local Core, Recipes = PF.Core, PF.Engine.Recipes
 PF.Game.Storage = {}
 local Storage = PF.Game.Storage
 
-local BOUND = 8 -- field of PF.Data.items: cannot be given to another character
+local BOUND = 9 -- field of PF.Data.items: cannot be given to another character
 
 -- The client knows only the bags and the bank of the character that is played. Everything else is what the addon
 -- saw last: the bags and the bank of other characters when they were played, the mail when a mailbox was open.

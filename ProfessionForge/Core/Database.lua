@@ -89,8 +89,8 @@ end
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
 --                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profile, profession, position, shoppingPosition, queueShown, order = "group" | "skill" | "source", favourites = { [spell] = true },
---              collapsed = { [group] = true },
+--   char    = { schema, profile, profession, position, shoppingPosition, queueShown, tab = "queue" | "plan", order = "group" | "skill" | "source", favourites = { [spell] = true },
+--              collapsed = { [group] = true }, excluded = { [skill line] = { [spell] = true } } left out of the levelling plan,
 --              queue = { { recipe, left }, ... },
 --              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
 function Core.LoadDatabase()
@@ -107,6 +107,8 @@ function Core.LoadDatabase()
     char.collapsed = char.collapsed or {}
     char.queue = char.queue or {}
     char.favourites = char.favourites or {}
+    char.excluded = char.excluded or {}
+    char.tab = char.tab or "queue"
     Core.account, Core.char = account, char
     choose(char.profile or FIRST)
 end
