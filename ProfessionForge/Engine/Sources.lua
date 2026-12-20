@@ -83,7 +83,7 @@ function Sources.Of(recipe, side)
         elseif kind == "unused" then
             add("unused", {})
         elseif kind == "gossip" then
-            needs = { skill = id.skill, achievement = id.achievement, questDone = id.quest }
+            needs = { skill = id.skill, spell = id.spell, achievement = id.achievement, questDone = id.quest }
             if serves(id.side, side) then owner(id.npc and "talk" or "read", id.npc and "npc" or "object", id.npc or id.object) else closed = true end
         else
             item(id)

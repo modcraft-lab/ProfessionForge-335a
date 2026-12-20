@@ -357,7 +357,7 @@ test("every source refers to something that exists", function()
         local first = PF.Data.sources[id][1]
         if not first then unknown = unknown + 1 elseif first[1] == "unused" then unused = unused + 1 end
     end
-    equal(unknown .. " " .. unused, "20 45", "recipes without a source, see docs/DATA.md")
+    equal(unknown .. " " .. unused, "18 45", "recipes without a source, see docs/DATA.md")
 end)
 
 test("who can learn a recipe", function()

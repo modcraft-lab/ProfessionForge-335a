@@ -1,5 +1,6 @@
 // Recipes taught by talking to an NPC or reading an object. The server offers such a line only to those who do not know the recipe yet,
 // so a condition "does not know this spell" on a line of a gossip menu tells what is taught, and its neighbours tell what is asked for.
+import fs from 'node:fs';
 import { Dbc } from './dbc.mjs';
 import { readTable } from './sql.mjs';
 
@@ -8,7 +9,7 @@ const SKILL = 7, QUEST_DONE = 8, ACHIEVEMENT = 17, KNOWS = 25;
 const QUEST_GIVER = 2, GOOBER = 10;                          // object types with a gossip menu, in Data3 and Data19
 const SIDES = { 0: 'Horde', 1: 'Alliance' };                 // Achievement.dbc, field 1; anything else is for both
 
-// -> Map recipe -> [{ npc or object, skill, quest, achievement, side }]
+// -> Map recipe -> [{ npc or object, skill, spell to know first, quest, achievement, side }]
 export function readGossip(client, taughtBy) {
   const achievements = new Dbc(client.read('DBFilesClient\\Achievement.dbc')), achievementRow = achievements.index();
   const lines = new Map();
@@ -42,10 +43,19 @@ export function readGossip(client, taughtBy) {
       for (const { needs } of best) if (!out.get(recipe).some((o) => JSON.stringify(o) === JSON.stringify({ ...owner, ...needs }))) out.get(recipe).push({ ...owner, ...needs });
     }
   };
-  for (const c of readTable('creature_template', ['entry', 'gossip_menu_id'])) teach(c.gossip_menu_id, { npc: c.entry });
+  const scriptOf = new Map();
+  for (const c of readTable('creature_template', ['entry', 'gossip_menu_id', 'ScriptName'])) {
+    teach(c.gossip_menu_id, { npc: c.entry });
+    scriptOf.set(c.entry, c.ScriptName);
+  }
   for (const o of readTable('gameobject_template', ['entry', 'type', 'Data3', 'Data19'])) {
     if (o.type === QUEST_GIVER) teach(o.Data3, { object: o.entry });
     if (o.type === GOOBER) teach(o.Data19, { object: o.entry });
+  }
+  const { about, ...scripts } = JSON.parse(fs.readFileSync(new URL('../data/scripted.json', import.meta.url), 'utf8'));
+  for (const [script, { teaches }] of Object.entries(scripts)) for (const { recipe, ...needs } of teaches) {
+    if (scriptOf.get(needs.npc) !== script || !taughtBy(recipe).length || out.has(recipe)) throw new Error(`scripted.json: ${recipe} does not fit the tables`);
+    out.set(recipe, [needs]);
   }
   return out;
 }

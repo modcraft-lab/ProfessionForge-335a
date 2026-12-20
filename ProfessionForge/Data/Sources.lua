@@ -4,7 +4,7 @@ local _, PF = ...
 -- [spell] = { source, ... }, a source is one of:
 --   { "auto" } comes with the profession; { "trainer", index in trainers, price, skill, level, spell to know first };
 --   { "item", recipe item }; { "quest", quest }; { "discovery", recipe to know first or 0 };
---   { "gossip", { npc or object, skill, quest done, achievement, side } }; { "unused" } no spell and no item teaches it
+--   { "gossip", { npc or object, skill, spell to know first, quest done, achievement, side } }; { "unused" } no spell and no item teaches it
 PF.Data.sources = {
 [2149]={{"auto"}},
 [2152]={{"auto"}},
@@ -1106,8 +1106,8 @@ PF.Data.sources = {
 [23129]={{"item",18661}},
 [23190]={{"item",18731}},
 [23399]={{"item",18949}},
-[23486]={},
-[23489]={},
+[23486]={{"gossip",{npc=14742,skill=260,spell=20222}}},
+[23489]={{"gossip",{npc=14743,skill=260,spell=20219}}},
 [23507]={{"item",19027}},
 [23628]={{"item",19202}},
 [23629]={{"item",19204}},
@@ -6129,6 +6129,8 @@ PF.Data.npcs = {
 [14567]={440,51.4,28.7},
 [14637]={357,44.8,43.4},
 [14738]={47,79.4,79.1,"Horde"},
+[14742]={618,61.2,37.6},
+[14743]={440,52.3,26.9},
 [14828]={12,false,false,false,true},
 [14887]={331,94.2,35.7},
 [14888]={47,63.3,27.8},

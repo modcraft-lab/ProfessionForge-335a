@@ -90,7 +90,7 @@ write('Data/Sources.lua', `${head}
 -- [spell] = { source, ... }, a source is one of:
 --   { "auto" } comes with the profession; { "trainer", index in trainers, price, skill, level, spell to know first };
 --   { "item", recipe item }; { "quest", quest }; { "discovery", recipe to know first or 0 };
---   { "gossip", { npc or object, skill, quest done, achievement, side } }; { "unused" } no spell and no item teaches it
+--   { "gossip", { npc or object, skill, spell to know first, quest done, achievement, side } }; { "unused" } no spell and no item teaches it
 PF.Data.sources = {
 ${rows(sources)}
 }

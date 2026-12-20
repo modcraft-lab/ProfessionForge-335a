@@ -1,0 +1,10 @@
+{
+  "about": "Recipes an NPC teaches through a server script, so no table links them. Only facts read in the AzerothCore source go here. The build fails when an entry no longer fits the tables or is no longer needed.",
+  "npc_engineering_tele_trinket": {
+    "source": "https://www.azerothcore.org/doxygen/d9/dbf/classnpc__engineering__tele__trinket.html",
+    "teaches": [
+      { "recipe": 23486, "npc": 14742, "skill": 260, "spell": 20222 },
+      { "recipe": 23489, "npc": 14743, "skill": 260, "spell": 20219 }
+    ]
+  }
+}
