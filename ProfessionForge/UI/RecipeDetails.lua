@@ -101,6 +101,7 @@ local function CraftBar(view, onAmount)
         elseif not opens and sources.bags == 0 then
             why = sources.bank > 0 and L["Reagents are in the bank"]
                 or sources.others > 0 and L["Reagents are in the mail or with other characters"]
+                or sources.vendor > 0 and L["Buy the rest from merchants"]
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
         end
         local text, color = UI.CraftStatus(true)
@@ -111,7 +112,7 @@ local function CraftBar(view, onAmount)
         if another then amount:SetText("1") end
         follow()
         create:SetUsable(byHand or not why)
-        max.label:SetText(L["Max: %d"]:format(sources.total))
+        max.label:SetText(L["Max: %d"]:format(math.min(sources.total, 999)))
         toQueue.label:SetText(L["To queue"])
         for _, part in ipairs({ less, more, max, toQueue }) do part:SetUsable(knows) end
         slider:SetUsable(knows and top > 1)
@@ -192,6 +193,9 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local level = Recipes.RequiredLevel(id) or 0
         if level > 1 then table.insert(lines, L["Requires level: %d"]:format(level)) end
         if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
+        if sources.vendor > 0 then
+            table.insert(lines, UI.Paint(L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor), C.vendor))
+        end
         if sources.craft > 0 then
             table.insert(lines, UI.Paint(L["More if reagents are crafted first"] .. ": " .. UI.SourceAmount("craft", sources.craft), C.craft))
         end

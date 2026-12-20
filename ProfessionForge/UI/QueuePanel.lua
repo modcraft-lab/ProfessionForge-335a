@@ -21,10 +21,12 @@ function UI.ShoppingItems(missing, take)
 end
 
 -- "4  in bank: 2  others: 3": red is missing, blue waits in the bank, violet in the mail or with another character.
+-- A missing item that merchants always have is yellow.
 function UI.ShoppingAmounts(item, missing, take)
     local parts = {}
     local others = math.min(missing or 0, PF.Game.Storage.Elsewhere(item))
-    if missing then table.insert(parts, UI.Paint(missing, C.short)) end
+    local sold = missing and PF.Game.Bags.Sold(item)
+    if missing then table.insert(parts, UI.Paint(sold and L["merchant: %d"]:format(missing) or missing, sold and C.vendor or C.short)) end
     if take then table.insert(parts, UI.Paint(L["bank: %d"]:format(take), C.bank)) end
     if others > 0 then table.insert(parts, UI.Paint(L["others: %d"]:format(others), C.others)) end
     return table.concat(parts, "  ")

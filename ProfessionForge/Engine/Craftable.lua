@@ -2,7 +2,10 @@ local _, PF = ...
 PF.Engine.Craftable = {}
 local Craftable, Recipes = PF.Engine.Craftable, PF.Engine.Recipes
 
--- have(item) -> amount on hand. Only amounts matter: casts and counters of other addons cannot change the result.
+-- More than this is no limit at all: every reagent is sold by merchants.
+local ENDLESS = 10000
+
+-- have(item) -> amount on hand, math.huge for what can always be bought. Only amounts matter: casts and counters of other addons cannot change the result.
 function Craftable.Direct(id, have)
     local times
     for item, need in Recipes.Reagents(id) do
@@ -63,7 +66,10 @@ end
 function Craftable.Deep(id, have, knows)
     local function possible(times) return Craftable.Spend(id, times, Craftable.Stock(have), knows) end
     local low, high = 0, 1
-    while possible(high) do low, high = high, high * 2 end
+    while possible(high) do
+        if high > ENDLESS then return math.huge end
+        low, high = high, high * 2
+    end
     while high - low > 1 do
         local middle = math.floor((low + high) / 2)
         if possible(middle) then low = middle else high = middle end

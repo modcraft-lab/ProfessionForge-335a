@@ -10,13 +10,15 @@ UI.sources = {
     { key = "bags", icon = MEDIA .. "Bags", color = C.enough, name = "Bags" },
     { key = "bank", icon = MEDIA .. "Bank", color = C.bank, name = "Bank" },
     { key = "others", icon = MEDIA .. "Others", color = C.others, name = "Others" },
+    { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "To buy" },
     { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "Crafting" },
 }
 local LONG = { bags = "From the bags", bank = "More with the bank", others = "More from the mail and other characters",
-    craft = "More if reagents are crafted first" }
+    vendor = "More if the rest is bought from merchants", craft = "More if reagents are crafted first" }
 
 -- "12" for what is ready now, "+4" for what another place adds.
 function UI.SourceAmount(key, amount)
+    if amount == math.huge then return "999+" end
     if amount > 999 then amount = math.floor(amount / 1000) .. "k" end
     return (key == "bags" and "" or "+") .. amount
 end
@@ -57,19 +59,14 @@ function UI.SourceCells(row)
     return cells
 end
 
--- Icons with their names, from the right edge to the left.
-function UI.SourceLegend(parent, right, y)
-    local parts, previous = {}, nil
-    for i = #UI.sources, 1, -1 do
-        local source = UI.sources[i]
-        local text = UI.Text(parent, nil, C.muted, "RIGHT")
-        if previous then
-            text:SetPoint("RIGHT", previous, "LEFT", -8, 0)
-        else
-            text:SetPoint("BOTTOMRIGHT", -right, y)
-        end
-        previous = icon(parent, source)
-        previous:SetPoint("RIGHT", text, "LEFT", -3, 0)
+-- Icons with their names in equal parts of the column.
+function UI.SourceLegend(parent, x, y, width)
+    local parts = {}
+    for i, source in ipairs(UI.sources) do
+        local mark = icon(parent, source)
+        mark:SetPoint("BOTTOMLEFT", x + (i - 1) * width / #UI.sources, y)
+        local text = UI.Text(parent, nil, C.muted)
+        text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
         parts[text] = source.name
     end
     return function()
@@ -97,6 +94,13 @@ end
 function UI.ShowReagentTooltip(owner, item)
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     local r, g, b = unpack(C.others)
+    local goods = PF.Game.Bags.Sold(item)
+    if goods then
+        local price = GetCoinTextureString(goods[1], 11)
+        if goods[2] > 1 then price = price .. " / " .. goods[2] end
+        local red, green, blue = unpack(C.vendor)
+        GameTooltip:AddDoubleLine(L["Sold by merchants"], price, red, green, blue, 1, 1, 1)
+    end
     for _, holder in ipairs(PF.Game.Storage.Holders(item)) do
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name
         GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, r, g, b, r, g, b)

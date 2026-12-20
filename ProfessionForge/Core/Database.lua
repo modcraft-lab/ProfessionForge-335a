@@ -8,7 +8,7 @@ local FIRST = "Default"
 local LOOK = { language = "auto", scale = 1, opacity = 1 }
 local OPTIONS = {
     replaceWindow = true,  -- our window opens instead of the standard one
-    bankCounts = true, mailCounts = true, altsCount = true, -- places counted besides the bags
+    bankCounts = true, mailCounts = true, altsCount = true, merchantCounts = true, -- places counted besides the bags
     craftReagents = true,  -- the queue crafts missing reagents first
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     autoBuy = false,       -- spends money without a click

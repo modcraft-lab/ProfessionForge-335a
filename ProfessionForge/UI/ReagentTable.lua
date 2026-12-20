@@ -83,14 +83,15 @@ function UI.ReagentTable(parent, onOpen)
         for item, need in Recipes.Reagents(recipe) do
             used = used + 1
             local row, have, sum = rows[used], Bags.Amounts(item), 0
-            local color = C.short -- of the needed amount: the nearest place that completes it
+            local color -- of the needed amount: the nearest place that completes it
             for i, place in ipairs(PLACES) do
                 local amount = have[place.key]
                 sum = sum + amount
-                if color == C.short and sum >= need * times then color = place.color end
+                if not color and sum >= need * times then color = place.color end
                 row.cells[i]:SetText(amount > 0 and amount or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
             end
+            color = color or Bags.Sold(item) and C.vendor or C.short
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
             row.name:SetText(UI.ItemName(item))

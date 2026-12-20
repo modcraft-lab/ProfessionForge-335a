@@ -214,7 +214,7 @@ test("groups", function()
     list().rows[1].scripts.OnClick(list().rows[1])
     equal(#rows(), all - size, "collapsed")
     equal(type(list().values[2]), "table", "the next group follows")
-    assert(Client.Visible(PF.L["Recipes: %d"]:format(all)), "the counter includes collapsed groups")
+    assert(Client.Visible(all), "the counter includes collapsed groups")
     search(Locales.Name("recipes", header.recipes[1]))
     equal(rows()[1], header.recipes[1], "a search looks into collapsed groups")
     search("")
@@ -419,6 +419,47 @@ test("how many can be made, and what each place adds", function()
     equal(sources(BRONZE), "3 2 0 4", "after foreign casts")
 end)
 
+test("reagents that merchants sell", function()
+    local Bags, Craftable = PF.Game.Bags, PF.Engine.Craftable
+    for item, goods in pairs(PF.Data.goods) do
+        assert(PF.Data.items[item] and goods[1] > 0 and goods[2] > 0, "bad goods " .. item)
+        assert(not goods[3] or goods[3] == "Alliance" or goods[3] == "Horde", "bad side of " .. item)
+    end
+    -- Every recipe: the sum of the places is the total, and buying never makes it fewer.
+    local bags, bank = Client.bags, Client.bank
+    Client.bags, Client.bank = {}, {}
+    local endless
+    for id in pairs(data) do
+        local s = Bags.Sources(id)
+        assert(s.vendor >= 0 and s.craft >= 0, "less after buying: " .. id)
+        equal(s.bags + s.bank + s.others + s.vendor + s.craft, s.total, "the sum of " .. id)
+        if s.vendor == math.huge then endless = endless or id end
+    end
+    assert(endless, "some recipes need only goods")
+    PF.UI.OpenProfession(Recipes.Profession(endless), endless)
+
+    -- Herbs in the bags, vials at the merchant.
+    local speed = 54221
+    local rest, vial = 0, nil
+    for item, need in Recipes.Reagents(speed) do
+        if Bags.Sold(item) then vial = item else Client.bags[item], rest = need * 5, rest + 1 end
+    end
+    assert(vial and rest == 2)
+    local s = Bags.Sources(speed)
+    equal(s.bags .. " " .. s.vendor .. " " .. s.total, "0 5 5")
+    Client.bags[vial] = 2
+    s = Bags.Sources(speed)
+    equal(s.bags .. " " .. s.vendor, "2 3")
+    PF.Core.SetOption("merchantCounts", false)
+    equal(Bags.Sources(speed).total, 2, "switched off")
+    PF.Core.SetOption("merchantCounts", true)
+    equal(Craftable.Direct(speed, function() return 0 end), 0)
+    PF.UI.ShowReagentTooltip(UIParent, vial)
+    assert(table.concat(Client.tooltip, "; "):find(PF.L["Sold by merchants"], 1, true))
+    assert(PF.UI.ShoppingAmounts(vial, 3):find(PF.L["merchant: %d"]:format(3), 1, true))
+    Client.bags, Client.bank = bags, bank
+end)
+
 test("the mail and other characters", function()
     local Storage, realm = PF.Game.Storage, ProfessionForgeDB.characters.Realm
     Client.Wait(2)
@@ -460,7 +501,7 @@ test("the mail and other characters", function()
     for _, r in ipairs(list().rows) do if r.value == BRONZE then row = r end end
     local shown = {}
     for i, cell in ipairs(row.sources) do shown[i] = cell.text.shown and cell.text.text or "-" end
-    equal(table.concat(shown, " "), "3 +2 +16 +8")
+    equal(table.concat(shown, " "), "3 +2 +16 - +8")
     assert(row.sources[3].icon.points.RIGHT[3] > row.sources[2].icon.points.RIGHT[3], "nearest place first")
     press("All")
     local function slot(line, i) return tostring(line.cells[i].text) end

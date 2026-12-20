@@ -65,6 +65,23 @@ local scenes = {
     end,
     favourites = function() PF.UI.OpenProfession(PF.UI.FAVOURITES) end,
     settings = function() press("Settings") end,
+    vials = function() -- alchemy with herbs and no vials
+        Client.bags, Client.bank = {}, {}
+        ProfessionForgeDB.characters.Realm.Friend = nil
+        PF.Core.Emit("OPTION_CHANGED")
+        Client.learned["spell" .. PF.Data.professions[171][1]] = "x"
+        PF.Game.Queue.Clear()
+        local list = PF.Engine.Recipes.List(171)
+        for i, id in ipairs(list) do
+            for item, need in PF.Engine.Recipes.Reagents(id) do
+                if not PF.Game.Bags.Sold(item) then Client.bags[item] = need * (i % 7 + 2) end
+            end
+        end
+        Client.trade = { rank = 450, max = 450, recipes = list, line = 171 }
+        Client.Fire("TRADE_SKILL_SHOW")
+        PF.UI.OpenProfession(171, 54221)
+        PF.Game.Queue.Add(54221, 5)
+    end,
     alchemy = function()
         press("All")
         PF.UI.OpenProfession(171)

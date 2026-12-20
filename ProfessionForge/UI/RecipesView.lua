@@ -218,7 +218,7 @@ function UI.RecipesView(parent)
             group.name, group.key = (grouping or GROUPING.group)[2](group.id), orderBy .. group.id
         end
         list:SetValues(grouping and rowsByGroup(groups, query ~= "") or shown, keep)
-        count:SetText(L["Recipes: %d"]:format(#shown))
+        count:SetText(#shown)
         order.label:SetText(L[ORDER_NAMES[favourites and "group" or orderBy]])
         order.hint = L["Show by group, by skill level or by source"]
         order:SetUsable(not favourites)
@@ -298,6 +298,9 @@ function UI.RecipesView(parent)
     search.placeholder = UI.Text(search, nil, C.muted)
     search.placeholder:SetPoint("LEFT", 0, 0)
     search.panel:SetPoint("TOPLEFT", G.margin, -G.margin)
+    count = UI.Text(search.panel, nil, C.muted, "RIGHT") -- recipes in the list
+    count:SetPoint("RIGHT", -8, 0)
+    search:SetPoint("BOTTOMRIGHT", -34, 2)
     order = UI.Button(left, G.third, function()
         for i, key in ipairs(ORDERS) do
             if key == Core.char.order then
@@ -328,9 +331,7 @@ function UI.RecipesView(parent)
 
     back = UI.Button(details, 80, function() follow(table.remove(history)) end)
     back:SetPoint("TOPRIGHT", -G.margin, -G.margin - 28)
-    count = UI.Text(left, nil, C.muted)
-    count:SetPoint("BOTTOMLEFT", G.margin + 4, G.lower + 4)
-    legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4)
+    legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, function()

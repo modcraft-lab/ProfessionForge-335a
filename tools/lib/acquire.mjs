@@ -46,7 +46,7 @@ export function readAcquisition(recipes) {
 
   // Items that teach a recipe.
   const patterns = new Map();
-  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding', 'startquest'];
+  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'BuyCount', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding', 'startquest'];
   const spellFields = [1, 2, 3, 4, 5].flatMap((k) => [`spellid_${k}`, `spelltrigger_${k}`]);
   const allItems = readTable('item_template', [...itemFields, ...spellFields]);
   for (const r of allItems) {
@@ -174,6 +174,15 @@ export function readAcquisition(recipes) {
     }
     return [...best.values()];
   };
+  // Reagents that some merchant always has and sells for money: { price, count = items for that price, side }.
+  out.goods = new Map();
+  const reagents = new Set(recipes.flatMap((r) => r.reagents.map(([id]) => id)));
+  for (const i of allItems) if (reagents.has(i.entry) && i.BuyPrice > 0) {
+    const sides = new Set();
+    const sells = (rows, seen) => (rows ?? []).some((r) => (r.item < 0 ? !seen.has(-r.item) && sells(stock.get(-r.item), seen.add(-r.item)) : r.item === i.entry && !r.maxcount && !r.ExtendedCost));
+    for (const [npc, rows] of stock) if (spawnsOf.has(npc) && sells(rows, new Set([npc]))) sides.add(sideOf(npc));
+    if (sides.size) out.goods.set(i.entry, { price: i.BuyPrice, count: Math.max(1, i.BuyCount), side: sides.size === 1 ? [...sides][0] : null });
+  }
   const percent = (chance) => Number((chance * 100).toPrecision(2));
   const setIds = new Map();
   for (const [item, p] of patterns) {

@@ -71,6 +71,11 @@ write('Data/Items.lua', `${head}
 PF.Data.items = {
 ${items.map((r) => `[${r.entry}]={${[str(displayIcon(r.displayid)), r.Quality, r.class, r.subclass, r.InventoryType, r.ItemLevel, r.RequiredLevel, ...(r.bonding === 1 ? ['true'] : [])].join(',')}},`).join('\n')}
 }
+
+-- Reagents that merchants always have: [item] = { price in copper, items for that price, side that can buy it when only one }
+PF.Data.goods = {
+${[...acquisition.goods].map(([id, g]) => `[${id}]={${[g.price, g.count, ...(g.side ? [str(g.side)] : [])].join(',')}},`).join('\n')}
+}
 `);
 
 // Lua tables that leave out empty values.
