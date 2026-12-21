@@ -11,7 +11,7 @@
 
 Standalone profession crafting, multi-profession queue, missing recipe tracker, shopping list, and 1–450 leveling planner for **WoW: Wrath of the Lich King 3.3.5a (build 12340)**. Built for **Warmane (Lordaeron / Icecrown)** on `enUS` and `ruRU` clients (compatible with **ElvUI**), running without `Skillet`, `Ackis Recipe List`, `Ace`, or any external libraries.
 
-Bundles complete 3.3.5a data for all **11 professions**: **3,556 recipes**, **5,927 items**, **1,187 NPCs**, **59 objects**, **127 quests**, **16 specializations**, **121 zones and instances**, **57 factions**, and **5 seasonal holidays** in both `enUS` and `ruRU`. All data tables are reproducibly generated from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** database commit.
+Bundles complete 3.3.5a data for all **11 professions**: **3,556 recipes**, **5,927 items**, **1,176 NPCs**, **59 objects**, **127 quests**, **16 specializations**, **121 zones and instances**, **57 factions**, and **5 seasonal holidays** in both `enUS` and `ruRU`. All data tables are reproducibly generated from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** database commit.
 
 ---
 
@@ -33,7 +33,7 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 
 - **Standard window replacement**: opens in place of Blizzard's `TradeSkillFrame` for your own professions (Alchemy, Blacksmithing including `Socket Bracer` and `Socket Gloves`, Enchanting, Engineering, Inscription, Jewelcrafting, Leatherworking, Tailoring, Smelting, Cooking, First Aid). Linked professions from other players and Runeforging use the standard window; a **Standard window** button switches back anytime.
 - **Instant open without rescan loops**: recipe names, icons, reagents, and groups live in `Data/`, so the list renders immediately on `TRADE_SKILL_SHOW` without waiting on server item cache queries.
-- **Search, filters & sorting**: multi-word search with an inline `X` clear button across recipe and reagent names (with Cyrillic case folding), filters (`Known / Unknown / All`, `Can make / Can learn`, `Gives skill`, `Favourites`, and **4 quality toggles** `Common / Uncommon / Rare / Epic`), **`+++` / `++` / `+`** difficulty marks, sorting (`By group / By skill / By source`), and configurable left-hand badge (required character level, recipe skill, or hidden).
+- **Clean workspaces & Filter popover**: top-level **`Craft` | `Levelling` | `Specializations`** workspaces keep the recipe window clean with just 2 rows above the list (`[Search + X] [Filters ▾]` and `[Known | Unknown | All]`), folding sorting (`By group / By skill / By source`), checkboxes (`Can make / Can learn`, `Gives skill`, `Favourites`), and **4 quality toggles** (`Common / Uncommon / Rare / Epic`) into a `Filters (N)` popover; **`+++` / `++` / `+`** difficulty marks and configurable left-hand badge (character level, skill, or hidden).
 - **No truncated names**: draggable splitter widens the recipe list up to `+320 px` (right-click resets); long recipe and reagent names wrap cleanly onto multiple lines without colliding with the `Back` button.
 - **5-tier craftable forecast**: Bags (green), Bank (blue), Mail & same-realm/faction Alts (violet), permanent Merchants (yellow), and crafting intermediate reagents via known non-cooldown recipes (orange).
 
@@ -53,13 +53,13 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 
 ### 4. 1–450 Leveling Planner & Pricing
 
-- **Dynamic 1–450 plan** for all 11 professions with cross-step intermediate reuse (net gold and net material counts without double-counting plus _"Keep N for later steps"_ tooltips), automatic insertion of missing craftable tools (`TotemCategory.dbc`: all 9 Runed Rods, Engineering tools), trainer rank reminders with faction NPCs and coordinates (plus +5/+10/+15 racial skill caps), exclusions, one-click _Step to the queue_, and an **All materials** button opening the full 1–450 materials list in the Shopping window.
+- **Full-window 1–450 Levelling workspace** for all 11 professions: left pane renders a **visual progression timeline** (circles and branch connectors for rank trainers with zone, missing craftable tools via `TotemCategory.dbc`, and steps with cross-step intermediate reuse plus _"Keep N for later steps"_ tooltips); right pane renders a **live Materials Checklist** (`Ready: N / M`, unified colored source icons, 2 px progress bars, completed items with green `✓` at the bottom), plus exclusions, one-click _Step to the queue_, and an **All materials** toggle for the compact Shopping window.
 - **Robust offline & auction pricing**: permanent non-holiday merchants → `TSM 2.8.3` (`DBMarket` / `DBMinBuyout` / `DBHistorical`) → `Auctionator` → known non-cooldown crafts → fallback tier estimate (items with `SellPrice = 0` such as enchanting dusts/essences/shards/crystals, `Dragon's Eye`, `Black Diamond`, and `Northern Spices` are tiered by item level, quality, and class instead of costing 0 copper).
 - Special-currency recipes (Dalaran tokens, Dream Shards) carry a high virtual penalty so trainer/gold recipes win whenever available; auction profit deducts the **5% AH cut** and never highlights recipes with guessed reagent costs as profitable.
 
 ### 5. Profession Specializations (5 Professions, 16 Specializations)
 
-- Third right-column tab (**Specializations**) for Alchemy, Blacksmithing (including Sword/Hammer/Axe sub-specializations), Leatherworking, Tailoring, and Engineering with official bilingual `Spell.dbc` descriptions and extra craft proc bonuses (`skill_extra_item_template`).
+- Full-window **Specializations** workspace for Alchemy, Blacksmithing (with visual tree connectors for Sword/Hammer/Axe sub-specializations), Leatherworking, Tailoring, and Engineering with official bilingual `Spell.dbc` descriptions and extra craft proc bonuses (`skill_extra_item_template`).
 - **34 quests verified against all 12 AzerothCore availability rules**: live status (`Done` / `In quest log` / `Available` / `Locked`), unmet requirement breakdown, NPC quest givers with coordinates, and turn-in items with live `have / need` counts (bags + bank), Shift-click linking, and click-to-open crafting recipe.
 - **Unlearning and switching rules** (150g or level-tiered 25g/50g/100g, trainers and _Book "Soothsaying for Dummies"_ in Tanaris `65, 19`) plus a **Show spec recipes** toggle that filters the left list to exclusive recipes of the selected branch.
 
