@@ -7880,6 +7880,7 @@ PF.Locales.names.enUS = {
 [39469]="Moonglow Ink",
 [39501]="Heavy Parchment",
 [39502]="Resilient Parchment",
+[39505]="Virtuoso Inking Set",
 [39520]="Kungaloosh",
 [39666]="Elixir of Mighty Agility",
 [39671]="Resurgent Healing Potion",

@@ -1384,6 +1384,9 @@ test("the levelling plan reaches 450 in every profession", function()
             if step.rank then
                 ranks = ranks + 1
                 equal(at, step.rank.cap - 75, "rank at its cap in " .. line)
+                assert(#Levelling.RankTrainers(step.rank, "Horde") > 0 and #Levelling.RankTrainers(step.rank, "Alliance") > 0, "rank trainers in " .. line)
+            elseif step.tool and not step.from then
+                equal(step.crafts, 1, "prerequisite tool step crafts once in " .. line)
             else
                 equal(step.from, at, "steps follow each other in " .. line)
                 assert(step.to > step.from, "a step gives skill")
@@ -1990,6 +1993,82 @@ test("M7 specializations: AzerothCore quests, switching costs, status and recipe
     press("Show all recipes")
     assert(#rows() > gnomishCount + 100, "recipe list restored to all Engineering recipes")
     Client.learned["spell20219"] = nil
+    ProfessionForgeCharDB.tab = "queue"
+end)
+
+test("M6+ levelling plan: net intermediates, keep hints, crafted tools, rank trainers and full plan shopping", function()
+    local Levelling, Plan = PF.Engine.Levelling, PF.Game.Plan
+    -- 1. All 11 professions x 6 ranks have friendly trainer NPCs for both factions.
+    for line in pairs(PF.Data.professions) do
+        for _, rank in ipairs(Levelling.Ranks(line)) do
+            assert(#Levelling.RankTrainers(rank, "Alliance") > 0, "Alliance rank trainers " .. line .. "/" .. rank.cap)
+            assert(#Levelling.RankTrainers(rank, "Horde") > 0, "Horde rank trainers " .. line .. "/" .. rank.cap)
+        end
+    end
+
+    -- 2. Net materials deduct intermediates made on earlier steps instead of double-counting them.
+    -- Step 1 makes 50 Rough Blasting Powder (4357, from 50 Rough Stone 2835); Step 2 crafts 25 Rough Dynamite (3919, 2 powder each = 50).
+    local synthPlan = {
+        { recipe = 3918, from = 1, to = 26, crafts = 50, cost = 0, others = {} },
+        { recipe = 3919, from = 26, to = 51, crafts = 25, cost = 0, others = {} },
+    }
+    local mats = Levelling.Materials(synthPlan)
+    equal(mats[2835], 50, "needs 50 Rough Stone")
+    equal(mats[4357], nil, "Rough Blasting Powder made in step 1 is not double-counted")
+    equal(mats[2589], 25, "needs 25 Linen Cloth")
+
+    -- 3. Enchanting from 1 with empty bags inserts missing Runed Rods; owning Runed Titanium Rod (44452) satisfies all rods.
+    wipe(Client.bags)
+    wipe(Client.bank)
+    ProfessionForgeCharDB.trades[333] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local enchPlan = Plan.For(333)
+    local enchTools, copperRodSave = 0, nil
+    for _, s in ipairs(enchPlan) do
+        if s.tool then enchTools = enchTools + 1 end
+        if s.recipe == 7421 then copperRodSave = s.save end
+    end
+    assert(enchTools >= 4, "missing Runed Rods inserted in Enchanting 1-450")
+    equal(copperRodSave, 1, "Runed Copper Rod marked to keep for Runed Silver Rod")
+
+    Client.bags[44452] = 1 -- Runed Titanium Rod satisfies every Runed Rod category via TotemCategory.dbc
+    Plan.Forget()
+    local withRodTools = 0
+    for _, s in ipairs(Plan.For(333)) do if s.tool then withRodTools = withRodTools + 1 end end
+    equal(withRodTools, 0, "owning Runed Titanium Rod skips all Runed Rod tool steps")
+    Client.bags[44452] = nil
+
+    -- 4. Engineering with empty bags includes Arclight Spanner (7430); owning Gnomish Army Knife (40772) satisfies it.
+    ProfessionForgeCharDB.trades[202] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local hasSpanner, hasSave = false, false
+    for _, s in ipairs(Plan.For(202)) do
+        if s.recipe == 7430 and s.tool then hasSpanner = true end
+        if s.save and s.save > 0 then hasSave = true end
+    end
+    assert(hasSpanner, "Arclight Spanner inserted in Engineering when missing")
+    assert(hasSave, "Engineering marks intermediate steps to keep for later steps")
+
+    Client.bags[40772] = 1 -- Gnomish Army Knife satisfies Arclight Spanner, Gyromatic Micro-Adjustor and Blacksmith Hammer
+    Plan.Forget()
+    local engToolsWithKnife = 0
+    for _, s in ipairs(Plan.For(202)) do if s.tool then engToolsWithKnife = engToolsWithKnife + 1 end end
+    equal(engToolsWithKnife, 0, "Gnomish Army Knife skips Engineering tool steps")
+    Client.bags[40772] = nil
+
+    -- 5. Full Plan Materials button opens ShoppingWindow in plan mode with net materials + bank split + vendor tools.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 1, max = 75, known = {} }
+    ProfessionForgeCharDB.queueShown = true
+    ProfessionForgeCharDB.tab = "plan"
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    Plan.Forget()
+    local planMiss = Plan.Shopping(JEWELCRAFTING)
+    equal(planMiss[20815], 1, "missing Jeweler's Kit included in JC plan shopping")
+    press("All materials")
+    assert(ProfessionForgeShopping and ProfessionForgeShopping:IsShown(), "All materials opens ShoppingWindow in plan mode")
+    local titleShown = Client.Visible(PF.L["Plan: %s"]:format((Locales.Name("professions", JEWELCRAFTING))))
+    assert(titleShown, "ShoppingWindow title names the profession plan")
+    ProfessionForgeShopping:Hide()
     ProfessionForgeCharDB.tab = "queue"
 end)
 

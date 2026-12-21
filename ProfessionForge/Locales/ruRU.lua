@@ -261,4 +261,13 @@ PF.Locales.strings.ruRU = {
     ["After the quest: %s"] = "После задания: %s",
     ["place unknown"] = "место неизвестно",
     ["others: %d"] = "у других: %d",
+    ["All materials"] = "Все материалы",
+    ["Plan: %s"] = "План: %s",
+    ["Everything for the plan is in the bags."] = "Всё для плана уже в сумках.",
+    ["tool"] = "инструмент",
+    ["Required tool for the following steps"] = "Нужный инструмент для следующих шагов",
+    ["1 craft"] = "1 создание",
+    ["Keep %d for later steps"] = "Сохраните %d шт. для следующих шагов",
+    ["Uses from earlier steps: %s"] = "Использует с прошлых шагов: %s",
+    ["Trainers:"] = "Учителя:",
 }

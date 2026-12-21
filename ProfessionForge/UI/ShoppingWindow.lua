@@ -1,22 +1,34 @@
 local _, PF = ...
-local UI, L, Core = PF.UI, PF.L, PF.Core
+local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local Queue, Shopping = PF.Game.Queue, PF.Game.Shopping
+local Queue, Plan, Shopping = PF.Game.Queue, PF.Game.Plan, PF.Game.Shopping
 
 -- The list opens by itself in these places.
 local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
 
 local window
 local openedHere -- the place that opened the window, so it closes together with that place
+local mode, planLine = "queue", nil
+
+local function currentList()
+    if mode == "plan" and planLine then return Plan.Shopping(planLine) end
+    local _, missing, take = Queue.Plan()
+    return missing, take
+end
 
 local function refresh()
-    local _, missing, take = Queue.Plan()
+    local missing, take = currentList()
     local place = Shopping.Place()
     local offers, cost = Shopping.Offers(missing)
     window.missing, window.take, window.offers = missing, take, offers
-    window.title:SetText(L["Shopping list"])
+    if mode == "plan" and planLine then
+        window.title:SetText(UI.FitName(window.title, G.column - 44, L["Plan: %s"], (Locales.Name("professions", planLine))))
+    else
+        window.title:SetText(L["Shopping list"])
+    end
     window.list:SetValues(UI.ShoppingItems(missing, take), true)
-    window.empty:SetText(#window.list.values == 0 and L["Everything for the queue is in the bags."] or "")
+    local emptyText = mode == "plan" and L["Everything for the plan is in the bags."] or L["Everything for the queue is in the bags."]
+    window.empty:SetText(#window.list.values == 0 and emptyText or "")
 
     local hint, action, usable = L["Open a merchant, the bank or the auction house, and the list will help there."], nil, false
     if place == "merchant" then
@@ -93,15 +105,24 @@ local function create()
     window.go:SetPoint("BOTTOM", 0, 12)
 end
 
-local function open(place)
+local function open(place, newMode, line)
     if not window then create() end
     openedHere = place
+    mode, planLine = newMode or "queue", line
     window:Show()
     refresh()
 end
 
 function UI.ToggleShopping()
-    if window and window:IsShown() then window:Hide() else open() end
+    if window and window:IsShown() and mode == "queue" then window:Hide() else open(nil, "queue", nil) end
+end
+
+function UI.OpenPlanShopping(line)
+    if window and window:IsShown() and mode == "plan" and planLine == line then
+        window:Hide()
+    else
+        open(nil, "plan", line)
+    end
 end
 
 -- A button above the merchant window, shown while the merchant sells something the queue needs.
@@ -142,7 +163,7 @@ local function update()
     if window and window:IsShown() then refresh() end
     updateBuyButton()
 end
-for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "STORAGE_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
+for _, message in ipairs({ "QUEUE_CHANGED", "PLAN_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", "STORAGE_CHANGED", "OPTION_CHANGED" }) do Core.On(message, update) end
 
 Core.On("PLACE_CHANGED", function(place)
     local _, missing, take = Queue.Plan()
@@ -156,7 +177,7 @@ Core.On("PLACE_CHANGED", function(place)
     end
     updateBuyButton()
     if useful and Core.Option(OPENS[place]) and not (window and window:IsShown()) then
-        open(place)
+        open(place, "queue", nil)
     elseif not place and openedHere then
         openedHere = nil
         window:Hide()

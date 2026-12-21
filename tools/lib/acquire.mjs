@@ -109,9 +109,9 @@ export function readAcquisition(recipes) {
     taught.set(id, at);
   }
 
-  // Items that teach a recipe.
+  // Items that teach a recipe (and tool categories for crafted/vendor tools).
   const patterns = new Map();
-  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'BuyCount', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding', 'startquest'];
+  const itemFields = ['entry', 'name', 'class', 'Quality', 'BuyPrice', 'BuyCount', 'AllowableRace', 'RequiredLevel', 'RequiredSkillRank', 'requiredspell', 'RequiredReputationFaction', 'RequiredReputationRank', 'bonding', 'startquest', 'TotemCategory'];
   const spellFields = [1, 2, 3, 4, 5].flatMap((k) => [`spellid_${k}`, `spelltrigger_${k}`]);
   const allItems = readTable('item_template', [...itemFields, ...spellFields]);
   for (const r of allItems) {
@@ -228,8 +228,9 @@ export function readAcquisition(recipes) {
 
   // What the addon needs: one list of sources for each recipe and the tables they refer to.
   const out = { sources: new Map(), trainers: [], patterns: new Map(), npcs: new Map(), objects: new Map(), quests: new Map(), costs: new Map(), factions: new Set(), events: new Set(), containers: new Set() };
-  // Ranks of each profession, Apprentice first: [price, skill, character level] of the trainer spell that teaches it.
+  // Ranks of each profession, Apprentice first: [price, skill, character level, trainerSetId] of the trainer spells that teach it.
   out.ranks = {};
+  const rankNpcs = new Map();
   const rankOf = new Map();
   for (let i = 0; i < spells.rows; i++) for (let k = 0; k < 3; k++) {
     if (spells.uint(i, 71 + k) === SKILL && PROFESSIONS[spells.uint(i, 110 + k)]) rankOf.set(spells.uint(i, 0), [spells.uint(i, 110 + k), spells.int(i, 80 + k)]);
@@ -238,7 +239,12 @@ export function readAcquisition(recipes) {
     const row = spellRow.get(t.SpellId);
     for (let k = 0; row !== undefined && k < 3; k++) {
       const rank = spells.uint(row, 71 + k) === LEARN && rankOf.get(spells.uint(row, 116 + k));
-      if (rank) (out.ranks[rank[0]] ??= [])[rank[1]] ??= [t.MoneyCost, t.ReqSkillRank, t.ReqLevel];
+      if (rank) {
+        (out.ranks[rank[0]] ??= [])[rank[1]] ??= [t.MoneyCost, t.ReqSkillRank, t.ReqLevel];
+        const key = `${rank[0]}:${rank[1]}`;
+        if (!rankNpcs.has(key)) rankNpcs.set(key, new Set());
+        for (const npc of trainerNpcs.get(t.TrainerId) ?? []) rankNpcs.get(key).add(npc);
+      }
     }
   }
   const npcPlace = (id) => {
@@ -277,9 +283,36 @@ export function readAcquisition(recipes) {
     }
     return [...best.values()];
   };
-  // Reagents that some permanent, non-holiday merchant always has and sells for money: { price, count, side }.
+  // Profession tools (TotemCategory.dbc): for each tool category used by recipes, which recipe crafts it (if any)
+  // and every item in the game that satisfies it (higher-tier Runed Rods and Gnomish Army Knife satisfy lower tools).
+  out.tools = new Map();
+  const totemDbc = new Dbc(client.read('DBFilesClient\\TotemCategory.dbc')), totemRow = totemDbc.index();
+  const usedToolCats = new Set(recipes.flatMap((r) => r.tools));
+  const craftByItem = new Map();
+  for (const r of [...recipes].sort((a, b) => a.yellow - b.yellow || a.id - b.id)) {
+    if (r.item && !r.enchant && !craftByItem.has(r.item)) craftByItem.set(r.item, r.id);
+  }
+  const toolVendorItems = new Set(recipes.flatMap((r) => r.toolItems));
+  for (const cat of [...usedToolCats].sort((a, b) => a - b)) {
+    const reqRow = totemRow.get(cat);
+    if (reqRow === undefined) continue;
+    const reqType = totemDbc.uint(reqRow, 18), reqMask = totemDbc.uint(reqRow, 19) >>> 0;
+    const sat = allItems.filter((i) => {
+      if (!i.TotemCategory || i.name.startsWith('zz')) return false;
+      const ir = totemRow.get(i.TotemCategory);
+      return ir !== undefined && totemDbc.uint(ir, 18) === reqType && (((totemDbc.uint(ir, 19) & reqMask) >>> 0) === reqMask);
+    });
+    const directCraft = sat.filter((i) => i.TotemCategory === cat && craftByItem.has(i.entry))
+      .map((i) => craftByItem.get(i.entry)).sort((a, b) => a - b)[0] ?? null;
+    const itemIds = sat.map((i) => i.entry).sort((a, b) => a - b);
+    if (!directCraft) for (const i of sat) if (i.TotemCategory === cat && i.BuyPrice > 0) toolVendorItems.add(i.entry);
+    out.tools.set(cat, { recipe: directCraft, items: itemIds });
+  }
+  out.toolItems = toolVendorItems;
+
+  // Reagents and vendor tools that some permanent, non-holiday merchant always has and sells for money: { price, count, side }.
   out.goods = new Map();
-  const reagents = new Set(recipes.flatMap((r) => r.reagents.map(([id]) => id)));
+  const reagents = new Set([...recipes.flatMap((r) => r.reagents.map(([id]) => id)), ...toolVendorItems]);
   for (const i of allItems) if (reagents.has(i.entry) && i.BuyPrice > 0) {
     const sides = new Set();
     const sells = (rows, seen) => (rows ?? []).some((r) => (r.item < 0 ? !seen.has(-r.item) && sells(stock.get(-r.item), seen.add(-r.item)) : r.item === i.entry && !r.maxcount && !r.ExtendedCost));
@@ -341,6 +374,16 @@ export function readAcquisition(recipes) {
     if (discovered.has(id)) list.push(['discovery', discovered.get(id)]);
     if (!list.length && !lost.has(id) && !lessonsFor.has(id)) list.push(['unused']);
     out.sources.set(id, list);
+  }
+  for (const [line, list] of Object.entries(out.ranks)) {
+    for (let i = 0; i < list.length; i++) {
+      const npcs = [...(rankNpcs.get(`${line}:${i}`) ?? [])].filter((npc) => npcPlace(npc)).sort((x, y) => x - y);
+      if (npcs.length) {
+        const key = npcs.join();
+        if (!setIds.has(key)) setIds.set(key, out.trainers.push(npcs));
+        list[i].push(setIds.get(key));
+      }
+    }
   }
   // Drop the ones that were only looked at, such as the many owners of a world drop.
   const talks = [...out.sources.values()].flat().filter(([kind]) => kind === 'gossip').map(([, g]) => g);

@@ -2,9 +2,10 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
 local Recipes, Levelling = PF.Engine.Recipes, PF.Engine.Levelling
-local Plan, Prices, Queue = PF.Game.Plan, PF.Game.Prices, PF.Game.Queue
+local Plan, Prices, Queue, Character = PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.Character
 
 local MATERIAL_LINES = 4
+local MAX_TRAINERS = 6
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 
 local money = UI.Money
@@ -12,13 +13,37 @@ local money = UI.Money
 -- A rank of a profession by its maximum skill.
 local function rankName(rank) return L[RANKS[rank.cap / 75]] end
 
--- What the plan needs that the bags and the bank do not have, the largest shortage first.
-local function materialsText(plan, fs)
-    local need, lines, short = Levelling.Materials(plan), {}, {}
-    for item, count in pairs(need) do
-        local have = PF.Game.Bags.PhysicalAmounts(item)
-        local missing = count - have.bags - have.bank
-        if missing > 0 then table.insert(short, { item = item, missing = missing }) end
+local function placeOf(at)
+    if not at or not at[1] then return L["place unknown"] end
+    local name = Locales.Name("places", at[1])
+    if at[2] then return string.format("%s %.0f, %.0f", name, at[2], at[3]) end
+    return at[5] and L["%s and elsewhere"]:format(name) or name
+end
+
+-- One trainer per zone for the character's side, current zone first.
+local function trainersForRank(rank)
+    local npcs = Levelling.RankTrainers(rank, Character.Side())
+    local here, byZone, list = GetRealZoneText(), {}, {}
+    for _, npc in ipairs(npcs) do
+        local at = PF.Data.npcs[npc]
+        local zone = at and at[1] or 0
+        if not byZone[zone] then
+            local name, where = Locales.Name("npcs", npc), placeOf(at)
+            local near = zone ~= 0 and Locales.MatchesClient() and Locales.Name("places", zone) == here
+            byZone[zone] = { name = name, where = where, order = (near and "0" or "1") .. where .. name }
+            table.insert(list, byZone[zone])
+        end
+    end
+    table.sort(list, function(a, b) return a.order < b.order end)
+    return list
+end
+
+-- What the plan needs that the bags and the bank do not have (net raw materials + missing vendor tools), largest first.
+local function materialsText(line, fs)
+    if not line or line == UI.FAVOURITES then return "" end
+    local missing, lines, short = Plan.Shopping(line), {}, {}
+    for item, count in pairs(missing) do
+        table.insert(short, { item = item, missing = count })
     end
     table.sort(short, function(a, b)
         if a.missing ~= b.missing then return a.missing > b.missing end
@@ -45,15 +70,41 @@ local function showTooltip(row)
             or L["Needs skill %d"]:format(step.rank.skill)
         GameTooltip:AddLine(req, 1, 1, 1)
         GameTooltip:AddLine(L["Price: %s"]:format(money(step.rank.price)), 1, 1, 1)
+        local trainers = trainersForRank(step.rank)
+        if #trainers > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Trainers:"], unpack(C.title))
+            for i = 1, math.min(#trainers, MAX_TRAINERS) do
+                GameTooltip:AddDoubleLine(trainers[i].name, trainers[i].where, 1, 1, 1, 0.7, 0.7, 0.7)
+            end
+            if #trainers > MAX_TRAINERS then
+                GameTooltip:AddLine(L["and %d more"]:format(#trainers - MAX_TRAINERS), 0.7, 0.7, 0.7)
+            end
+        end
     elseif step.gap then
         GameTooltip:SetText(L["No recipe gives skill here"], unpack(C.short))
         GameTooltip:AddLine(L["Recipes from drops, quests and reputation are not in the plan."], 1, 1, 1, true)
     else
         GameTooltip:SetText((Locales.Name("recipes", step.recipe)), unpack(C.title))
-        GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.from, step.to, step.crafts), 1, 1, 1)
+        if step.tool then
+            GameTooltip:AddLine(L["Required tool for the following steps"], unpack(C.title))
+        end
+        if step.from then
+            GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.from, step.to, step.crafts), 1, 1, 1)
+        else
+            GameTooltip:AddLine(L["1 craft"], 1, 1, 1)
+        end
         GameTooltip:AddLine(L["Costs: %s"]:format(money(step.cost)), 1, 1, 1)
         if step.learn then GameTooltip:AddLine(L["Learn first: %s"]:format(money(step.learn)), unpack(C.vendor)) end
         if step.special then GameTooltip:AddLine(L["Learn first, for a special currency"], unpack(C.vendor)) end
+        if step.save and step.save > 0 then
+            GameTooltip:AddLine(L["Keep %d for later steps"]:format(step.save), unpack(C.title))
+        end
+        if step.used and #step.used > 0 then
+            local parts = {}
+            for _, u in ipairs(step.used) do table.insert(parts, UI.ItemName(u.item) .. " x" .. u.count) end
+            GameTooltip:AddLine(L["Uses from earlier steps: %s"]:format(table.concat(parts, ", ")), unpack(C.enough))
+        end
         local profit, guessed = Prices.Profit(step.recipe)
         if profit and profit > 0 and not guessed then GameTooltip:AddLine(L["Sells at the auction with profit: %s"]:format(money(profit)), unpack(C.enough)) end
         if #step.others > 0 then
@@ -127,8 +178,9 @@ function UI.PlanPanel(parent, onOpen, onTab)
             local profit, guessed = Prices.Profit(step.recipe)
             local learn = step.learn or step.special
             row.name:SetText((Locales.Name("recipes", step.recipe)))
-            row.name:SetTextColor(unpack(profit and profit > 0 and not guessed and C.enough or learn and C.vendor or C.text))
-            row.count:SetText(step.from .. "-" .. step.to .. "  x" .. step.crafts)
+            row.name:SetTextColor(unpack(step.tool and not learn and C.title
+                or profit and profit > 0 and not guessed and C.enough or learn and C.vendor or C.text))
+            row.count:SetText(step.from and (step.from .. "-" .. step.to .. "  x" .. step.crafts) or L["tool"])
         end
         if step == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.18) end
     end, function(step)
@@ -144,6 +196,11 @@ function UI.PlanPanel(parent, onOpen, onTab)
 
     local materialsTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
     materialsTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 142)
+    local allMaterials = UI.Button(panel, 100, function()
+        if line and line ~= UI.FAVOURITES then UI.OpenPlanShopping(line) end
+    end)
+    allMaterials:SetHeight(18)
+    allMaterials:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", -G.margin, 146)
     local materials = UI.Lines(panel, G.inner - 8)
     materials:SetPoint("TOPLEFT", materialsTitle, "BOTTOMLEFT", 0, -4)
 
@@ -170,7 +227,6 @@ function UI.PlanPanel(parent, onOpen, onTab)
             b:SetPoint("BOTTOMLEFT", bx, G.upper)
             bx = bx + b:GetWidth() + G.space
         end
-        materialsTitle:SetText(L["Missing for the plan:"])
 
         plan = line ~= UI.FAVOURITES and Plan.For(line) or {}
         local found, first
@@ -196,11 +252,14 @@ function UI.PlanPanel(parent, onOpen, onTab)
                 .. UI.Paint(L["Yellow: learn first"], C.vendor) .. (auction and UI.Paint(L[", green: profit at the auction"], C.enough) or ""))
             empty:SetText("")
         end
-        local needText = materialsText(plan, materials)
+        local needText = materialsText(line, materials)
         materialsTitle:SetText(needText ~= "" and L["Missing for the plan:"] or "")
         materials:SetText(needText)
+        allMaterials.label:SetText(L["All materials"])
+        allMaterials:SetWidth(allMaterials.label:GetStringWidth() + 14)
+        UI.Toggle(allMaterials, #plan > 0 and line ~= UI.FAVOURITES)
         local usable = selected ~= nil and selected.recipe ~= nil
-        buttons.Exclude:SetUsable(usable)
+        buttons.Exclude:SetUsable(usable and not selected.tool)
         buttons.Return:SetUsable(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) > 0)
         buttons["Show recipe"]:SetUsable(usable)
         add.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])

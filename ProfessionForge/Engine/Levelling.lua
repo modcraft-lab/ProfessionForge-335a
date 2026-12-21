@@ -5,14 +5,39 @@ local Levelling = PF.Engine.Levelling
 
 local RANK_SIZE = 75         -- each rank of a profession raises the maximum skill by this much
 local EFFORT = 100           -- copper a craft costs in time, so a sure point wins over a cheaper gamble
+local SWITCH_EFFORT = 500    -- small hysteresis (5s) to avoid hopping recipes for 1-2 points on negligible savings
 local GUESS_PENALTY = 100000 -- virtual 10g penalty per craft when auction data exists but a reagent is absent from the AH
 local SPECIAL_PENALTY = 5000000 -- virtual copper penalty (500g) so trainer/gold recipes beat token/shard ones whenever available
+local SELL_FIELD = 8         -- field of PF.Data.items: merchant sell price in copper
 
--- Ranks of a profession, Apprentice first: { cap = highest skill with it, price in copper, skill and character level to learn it }.
+local function avgMade(id)
+    local min, max = Recipes.Made(id)
+    return (min + max) / 2
+end
+
+local function sellPrice(item, sellFn)
+    if sellFn then return sellFn(item) or 0 end
+    local info = PF.Data.items[item]
+    return info and info[SELL_FIELD] or 0
+end
+
+-- Ranks of a profession, Apprentice first: { cap, price in copper, skill, character level, trainers index }.
 function Levelling.Ranks(line)
     local out = {}
     for i, rank in ipairs(PF.Data.professions[line][3]) do
-        out[i] = { cap = RANK_SIZE * i, price = rank[1], skill = rank[2], level = rank[3] }
+        out[i] = { cap = RANK_SIZE * i, price = rank[1], skill = rank[2], level = rank[3], trainers = rank[4] }
+    end
+    return out
+end
+
+-- Friendly trainer NPCs for one profession rank, filtered to the character's side.
+function Levelling.RankTrainers(rank, side)
+    local out = {}
+    for _, npc in ipairs(rank and rank.trainers and PF.Data.trainers[rank.trainers] or {}) do
+        local at = PF.Data.npcs[npc]
+        if not at or not at[4] or not side or at[4] == side then
+            table.insert(out, npc)
+        end
     end
     return out
 end
@@ -26,17 +51,85 @@ function Levelling.Chance(id, skill)
     return (grey - skill) / (grey - yellow)
 end
 
+-- Marks every tool category satisfied by a crafted item (e.g. a higher Runed Rod or Gnomish Army Knife).
+local function markToolItem(item, haveTool)
+    if not item or not PF.Data.tools then return end
+    for cat, info in pairs(PF.Data.tools) do
+        for _, sat in ipairs(info[2]) do
+            if sat == item then haveTool[cat] = true; break end
+        end
+    end
+end
+
+-- Reverse map: item ID -> tool category for crafted profession tools (e.g. Runed Copper Rod -> cat 6).
+local craftedToolCat
+local function toolCatOfItem(item)
+    if not craftedToolCat then
+        craftedToolCat = {}
+        for cat, info in pairs(PF.Data.tools or {}) do
+            local rec = info[1]
+            local prod = rec and Recipes.Product(rec)
+            if prod then craftedToolCat[prod] = cat end
+        end
+    end
+    return craftedToolCat[item]
+end
+
+-- Exact forward accounting over the rounded plan: tracks intermediates made on earlier steps, records how many
+-- units to keep on the producing step (step.save) and which intermediates a later step reuses (step.used),
+-- and computes exact net step costs without double-counting reused intermediates.
+local function finalizePlan(plan, how, itemPrice)
+    local pool = {} -- [item] = { { step = s, left = count }, ... }
+    for _, s in ipairs(plan) do
+        if s.recipe then
+            if not s.tool then s.crafts = math.ceil(s.crafts - 0.001) end
+            local reagentCost, used = 0, {}
+            for item, count in Recipes.Reagents(s.recipe) do
+                local need, fromPlan = count * s.crafts, 0
+                local queue = pool[item]
+                if queue then
+                    local left = need
+                    for _, entry in ipairs(queue) do
+                        if left <= 0 then break end
+                        local take = math.min(entry.left, left)
+                        if take > 0 then
+                            entry.left = entry.left - take
+                            left = left - take
+                            fromPlan = fromPlan + take
+                            entry.step.save = (entry.step.save or 0) + take
+                        end
+                    end
+                end
+                if fromPlan > 0 then table.insert(used, { item = item, count = fromPlan }) end
+                if itemPrice then
+                    local buy = need - fromPlan
+                    if buy > 0 then reagentCost = reagentCost + buy * itemPrice(item) end
+                    if fromPlan > 0 then reagentCost = reagentCost + fromPlan * sellPrice(item, how.Sell) end
+                end
+            end
+            if #used > 0 then s.used = used end
+            local prod = not Recipes.IsEnchant(s.recipe) and Recipes.Product(s.recipe)
+            if itemPrice then
+                local back = prod and sellPrice(prod, how.Sell) * avgMade(s.recipe) * s.crafts or 0
+                s.cost = reagentCost - back
+            else
+                s.cost = s.crafts * (s.unitCost or 0)
+            end
+            s.unitCost = nil
+            if prod then
+                local made = math.floor(avgMade(s.recipe) * s.crafts)
+                if made > 0 then
+                    pool[prod] = pool[prod] or {}
+                    table.insert(pool[prod], { step = s, left = made })
+                end
+            end
+        end
+    end
+end
+
 -- The cheapest way to each skill point, with every recipe the character has or can learn for money.
--- how = {
---   Learn(id) -> price to learn it (0 when known), skill from which it can be learned, true when it costs a special currency;
---                nil when there is no sure way;
---   Cost(id) -> money one craft takes, after what its products sell for;
---   excluded = { [recipe] = true }, cap = the highest skill of the current rank }
--- Returns a list of
---   { recipe, from, to, crafts, cost, learn = price to learn first or nil, special = true for a special currency, others = { the next best recipes } }
---   { rank = ranks[i] } where the trainer has to teach the next rank, and { gap = true, from, to } where nothing gives skill.
--- A point costs what the crafts for it cost on average, a profit counts as nothing; the price to learn a recipe is spread
--- over the points it can still give.
+-- Tracks intermediates crafted on earlier steps so later steps reuse them, and inserts missing craftable tools
+-- (such as Runed Rods in Enchanting or Arclight Spanner / Gyromatic Micro-Adjustor in Engineering) before use.
 function Levelling.Plan(line, from, to, how)
     local candidates = {}
     for _, id in ipairs(Recipes.List(line)) do
@@ -49,12 +142,116 @@ function Levelling.Plan(line, from, to, how)
             end
         end
     end
-    local ranks, plan, learned = Levelling.Ranks(line), {}, {}
+
+    local ranks, plan, learned, carry, haveTool = Levelling.Ranks(line), {}, {}, {}, {}
+    local priceCache, guessCache = {}, {}
+    local itemPrice = how.ItemPrice and function(item)
+        local p = priceCache[item]
+        if p == nil then
+            local price, g = how.ItemPrice(item)
+            p = price or 0
+            priceCache[item], guessCache[item] = p, g == true
+        end
+        return p, guessCache[item]
+    end or nil
+    if how.HasTool then
+        for cat in pairs(PF.Data.tools or {}) do
+            if how.HasTool(cat) then haveTool[cat] = true end
+        end
+    end
+
+    local function consumeAndProduce(id, crafts)
+        for item, count in Recipes.Reagents(id) do
+            local need = count * crafts
+            local have = carry[item] or 0
+            if have > 0 then
+                local left = have - need
+                carry[item] = left > 0 and left or nil
+            end
+        end
+        local prod = not Recipes.IsEnchant(id) and Recipes.Product(id)
+        if prod then
+            carry[prod] = (carry[prod] or 0) + avgMade(id) * crafts
+            markToolItem(prod, haveTool)
+        end
+    end
+
+    local function effectiveCost(c, craftsNeeded, holdItem)
+        if not itemPrice or not next(carry) then return c.cost * craftsNeeded, c.guessed end
+        local usesCarry = false
+        for item in Recipes.Reagents(c.id) do
+            if item ~= holdItem and carry[item] then usesCarry = true; break end
+        end
+        if not usesCarry then return c.cost * craftsNeeded, c.guessed end
+        local total, guessed = 0, false
+        for item, count in Recipes.Reagents(c.id) do
+            local need = count * craftsNeeded
+            local avail = item == holdItem and 0 or (carry[item] or 0)
+            local reused = math.min(avail, need)
+            local buy = need - reused
+            if reused > 0 then total = total + reused * sellPrice(item, how.Sell) end
+            if buy > 0 then
+                local price, g = itemPrice(item)
+                total = total + buy * price
+                if g then guessed = true end
+            end
+        end
+        local prod = not Recipes.IsEnchant(c.id) and Recipes.Product(c.id)
+        if prod then total = total - sellPrice(prod, how.Sell) * avgMade(c.id) * craftsNeeded end
+        return total, guessed
+    end
+
+    -- Recursively inserts any missing craftable tool required by a recipe (either via TotemCategory or as a reagent
+    -- of another tool, e.g. the Runed Rod chain in Enchanting). Returns true if a tool step itself advanced skill by 1.
+    local step
+    local function ensureToolCat(cat, skill, seen)
+        if haveTool[cat] or seen[cat] then return false end
+        local info = PF.Data.tools and PF.Data.tools[cat]
+        local rec = info and info[1]
+        if not rec or Recipes.Profession(rec) ~= line then return false end
+        seen[cat] = true
+        -- Ensure tools or prerequisite crafted tools needed by this tool recipe first.
+        local reqCats = Recipes.Tools(rec)
+        for _, sub in ipairs(reqCats) do ensureToolCat(sub, skill, seen) end
+        for item in Recipes.Reagents(rec) do
+            local subCat = toolCatOfItem(item)
+            if subCat and (carry[item] or 0) < 1 and not (how.HasItem and how.HasItem(item)) then
+                ensureToolCat(subCat, skill, seen)
+            end
+        end
+        local price, at, special
+        if how.LearnTool then price, at, special = how.LearnTool(rec) else price, at, special = how.Learn(rec) end
+        if at and at > skill then return false end
+        local yellow = Recipes.Thresholds(rec)
+        local givesPoint = skill < yellow and not seen.advanced
+        local toolStep = { recipe = rec, crafts = 1, tool = cat, cost = 0, unitCost = (how.Cost(rec)), others = {} }
+        if givesPoint then
+            toolStep.from, toolStep.to = skill, skill + 1
+            seen.advanced = true
+        end
+        if not learned[rec] and price and price > 0 then toolStep.learn = price end
+        if not learned[rec] and special then toolStep.special = true end
+        learned[rec] = true
+        table.insert(plan, toolStep)
+        consumeAndProduce(rec, 1)
+        haveTool[cat] = true
+        step = nil
+        return givesPoint
+    end
+
+    local function ensureRecipeTools(id, skill)
+        if not how.HasTool then return false end
+        local reqCats = Recipes.Tools(id)
+        if #reqCats == 0 then return false end
+        local seen = {}
+        for _, cat in ipairs(reqCats) do ensureToolCat(cat, skill, seen) end
+        return seen.advanced == true
+    end
+
     -- Racial bonuses (+5 Draenei JC, +10 Blood Elf Enchanting, +15 Gnome Engineering) shift every rank cap evenly.
     local bonus = how.cap > 0 and how.cap % RANK_SIZE or 0
     local rankIndex = math.floor((how.cap - bonus) / RANK_SIZE)
     local cap = rankIndex * RANK_SIZE + bonus
-    local step
     for skill = from, to - 1 do
         if skill >= cap and ranks[rankIndex + 1] then
             rankIndex = rankIndex + 1
@@ -62,14 +259,21 @@ function Levelling.Plan(line, from, to, how)
             table.insert(plan, { rank = ranks[rankIndex] })
             step = nil
         end
+        -- Do not interrupt an active producer step just to spend its own freshly crafted output mid-step (prevents Bolt<->Belt ping-pong).
+        local activeProd = step and step.recipe and Levelling.Chance(step.recipe, skill) > 0
+            and not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe) or nil
         local scored = {}
         for _, c in ipairs(candidates) do
             if c.at <= skill and skill < c.grey then
                 local chance = skill < c.yellow and 1 or (c.grey - skill) / (c.grey - c.yellow)
+                local craftsNeeded = 1 / chance
+                local hold = activeProd and c.id ~= step.recipe and activeProd or nil
+                local netCost, guessed = effectiveCost(c, craftsNeeded, hold)
                 local learnCost = c.price + (c.special and SPECIAL_PENALTY or 0)
                 local learn = learned[c.id] and 0 or learnCost / (c.grey - skill)
-                local extra = c.guessed and GUESS_PENALTY or 0
-                table.insert(scored, { c = c, chance = chance, score = (math.max(c.cost, 0) + extra + EFFORT) / chance + learn })
+                local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
+                local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
+                table.insert(scored, { c = c, chance = chance, score = math.max(netCost, 0) + extra + EFFORT * craftsNeeded + switchCost + learn })
             end
         end
         table.sort(scored, function(a, b)
@@ -84,7 +288,7 @@ function Levelling.Plan(line, from, to, how)
                 table.insert(plan, step)
             end
             step.to = skill + 1
-        else
+        elseif not ensureRecipeTools(best.c.id, skill) then
             local c = best.c
             if not (step and step.recipe == c.id) then
                 step = { recipe = c.id, from = skill, crafts = 0, cost = 0, unitCost = c.cost, others = {} }
@@ -95,32 +299,62 @@ function Levelling.Plan(line, from, to, how)
                 table.insert(plan, step)
             end
             step.to = skill + 1
-            step.crafts = step.crafts + 1 / best.chance
+            local craftsNeeded = 1 / best.chance
+            step.crafts = step.crafts + craftsNeeded
+            consumeAndProduce(c.id, craftsNeeded)
         end
     end
-    for _, s in ipairs(plan) do
-        if s.recipe then
-            s.crafts = math.ceil(s.crafts - 0.001)
-            s.cost = s.crafts * s.unitCost
-            s.unitCost = nil
-        end
-    end
+    finalizePlan(plan, how, itemPrice)
     return plan
 end
 
--- Money for the whole plan: crafts, recipes to learn and ranks.
+-- Money for the whole plan: crafts (net of reused intermediates), recipes to learn and ranks.
 function Levelling.Total(plan)
     local total = 0
     for _, s in ipairs(plan) do total = total + (s.cost or 0) + (s.learn or 0) + (s.rank and s.rank.price or 0) end
     return total
 end
 
--- { [item] = amount } for the crafts of the plan.
+-- { [item] = amount } of net external materials needed for the plan (deducting intermediates crafted on earlier steps).
 function Levelling.Materials(plan)
-    local out = {}
+    local out, made = {}, {}
     for _, s in ipairs(plan) do
         if s.recipe then
-            for item, count in Recipes.Reagents(s.recipe) do out[item] = (out[item] or 0) + count * s.crafts end
+            for item, count in Recipes.Reagents(s.recipe) do
+                local need = count * s.crafts
+                local reused = math.min(made[item] or 0, need)
+                made[item] = (made[item] or 0) - reused
+                local buy = need - reused
+                if buy > 0 then out[item] = (out[item] or 0) + buy end
+            end
+            local prod = not Recipes.IsEnchant(s.recipe) and Recipes.Product(s.recipe)
+            if prod then
+                local created = math.floor(avgMade(s.recipe) * s.crafts)
+                if created > 0 then made[prod] = (made[prod] or 0) + created end
+            end
+        end
+    end
+    return out
+end
+
+-- { [item] = 1 } for vendor/non-crafted tools required by steps of the plan that the character does not have yet.
+function Levelling.MissingTools(plan, hasTool, hasItem)
+    local out, seenCat = {}, {}
+    for _, s in ipairs(plan) do
+        if s.recipe then
+            local cats, items = Recipes.Tools(s.recipe)
+            for _, cat in ipairs(cats) do
+                if not seenCat[cat] then
+                    seenCat[cat] = true
+                    local info = PF.Data.tools and PF.Data.tools[cat]
+                    if info and not info[1] and not (hasTool and hasTool(cat)) and info[2][1] then
+                        out[info[2][1]] = 1
+                    end
+                end
+            end
+            for _, item in ipairs(items) do
+                if not (hasItem and hasItem(item)) then out[item] = 1 end
+            end
         end
     end
     return out

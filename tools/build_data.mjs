@@ -14,6 +14,7 @@ const { recipes, rejected, professions, names, words, displayIcon } = readRecipe
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
 const acquisition = readAcquisition(recipes);
+for (const id of acquisition.toolItems) ids.add(id);
 const specs = readSpecs(recipes, acquisition);
 const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
@@ -54,9 +55,14 @@ const write = (file, text) => {
 
 write('Data/Professions.lua', `${head}PF.Data = {}
 
--- [skill line] = { spell that opens the window, icon, ranks from Apprentice on: { price in copper, skill, character level } }
+-- [skill line] = { spell that opens the window, icon, ranks from Apprentice on: { price in copper, skill, character level, trainers index } }
 PF.Data.professions = {
 ${Object.entries(professions).map(([id, p]) => `[${id}]={${p.spell},${str(p.icon)},{${acquisition.ranks[id].map((r) => `{${r.join(',')}}`).join(',')}}},`).join('\n')}
+}
+
+-- Tool categories used by recipes (TotemCategory.dbc): [category] = { recipe that crafts it or false, { item IDs that satisfy it } }
+PF.Data.tools = {
+${[...acquisition.tools].map(([cat, t]) => `[${cat}]={${t.recipe || 'false'},{${t.items.join(',')}}},`).join('\n')}
 }
 `);
 
