@@ -117,7 +117,7 @@ function UI.PlanPanel(parent, onOpen, onTab)
             UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
             local profit = Prices.Profit(step.recipe)
             local learn = step.learn or step.special
-            row.name:SetText((learn and L["Learn: "] or "") .. Locales.Name("recipes", step.recipe))
+            row.name:SetText((Locales.Name("recipes", step.recipe)))
             row.name:SetTextColor(unpack(profit and profit > 0 and C.enough or learn and C.vendor or C.text))
             row.count:SetText(step.from .. "-" .. step.to .. "  x" .. step.crafts)
         end
@@ -170,9 +170,10 @@ function UI.PlanPanel(parent, onOpen, onTab)
         else
             local from = state and state.rank or 1
             local total = Levelling.Total(plan)
-            summary:SetText((total >= 0 and L["Skill %d to 450: about %s"] or L["Skill %d to 450: profit about %s"]):format(from, money(math.abs(total))) .. "\n"
-                .. (Prices.HasAuctionData() and UI.Paint(L["Prices: auction and merchants. "], C.muted) .. UI.Paint(L["Green: profit at the auction"], C.enough)
-                    or UI.Paint(L["Rough prices: no auction addon"], C.muted)))
+            local auction = Prices.HasAuctionData()
+            summary:SetText((total >= 0 and L["Skill %d to 450: about %s"] or L["Skill %d to 450: profit about %s"]):format(from, money(math.abs(total)))
+                .. UI.Paint(auction and L[", auction prices"] or L[", rough prices"], C.muted) .. "\n"
+                .. UI.Paint(L["Yellow: learn first"], C.vendor) .. (auction and UI.Paint(L[", green: profit at the auction"], C.enough) or ""))
             empty:SetText(#plan == 0 and L["The profession is at its top."] or "")
         end
         materials:SetText(materialsText(plan, materials))

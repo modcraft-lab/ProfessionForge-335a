@@ -139,9 +139,9 @@ function UI.QueuePanel(parent, onOpen, onTab)
         missingTitle:SetText((next(missing) or next(take)) and L["Missing in the bags:"] or "")
         missingList:SetText(missingText(missing, take))
 
-        local text, color = UI.CraftStatus(false, status)
+        local text, color = UI.CraftStatus(false)
         if not text and nextRow then
-            text = UI.FitName(status, status:GetWidth(), L["Next: %s, %d"], (Locales.Name("recipes", nextRow.recipe)), nextRow.count)
+            text = L["Next: %s, %d"]:format((Locales.Name("recipes", nextRow.recipe)), nextRow.count)
         elseif not text and #entries > 0 then
             text, color = L["Not enough reagents"], C.short
         end

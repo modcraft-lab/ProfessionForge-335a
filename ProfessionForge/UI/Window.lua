@@ -6,7 +6,26 @@ local TradeSkill, Queue, Shopping = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.S
 local EDGE, HEADER, HEIGHT, ICON = 12, 56, 620, 26
 local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns
 local NARROW = WIDTH - G.column - G.gap          -- without the queue
-local window
+local MAX_EXTRA = 320                            -- how much wider the left column can be dragged
+local window, sizing
+
+local function extra() return Core.char.extra or 0 end
+local function base(wide) return wide and WIDTH or NARROW end
+
+-- Everything that depends on the width of the left column. more: pixels it is wider than the others.
+local function layout(wide, more)
+    local step = (G.column + more - ICON) / (#window.order - 1)
+    for i, line in ipairs(window.order) do window.professions[line]:SetPoint("TOPLEFT", EDGE + (i - 1) * step, -17) end
+    local middle = EDGE + G.column + more + G.gap + G.column / 2
+    window.title:ClearAllPoints()
+    window.title:SetPoint("TOP", window, "TOPLEFT", middle, -13)
+    window.skill:ClearAllPoints()
+    if wide then window.skill:SetPoint("TOP", window, "TOPLEFT", middle, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
+    window.recipes:SetWidth(2 * G.column + G.gap + more)
+    window.recipes:SetExtra(more)
+    window.splitter:SetPoint("TOPLEFT", EDGE + G.column + more, -HEADER)
+    window.splitter:SetPoint("BOTTOMLEFT", EDGE + G.column + more, EDGE)
+end
 
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
@@ -14,12 +33,12 @@ local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 -- With two, the buttons stand above the skill bar, and the bar also shows the name of the profession.
 local function arrange(settings)
     local wide = settings or Core.char.queueShown
-    window:SetWidth(wide and WIDTH or NARROW)
+    if not sizing then window:SetWidth(base(wide) + extra()) end
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
-    window.skill:ClearAllPoints()
     window.skill:SetWidth(wide and G.inner or G.column)
-    if wide then window.skill:SetPoint("TOP", 0, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
+    layout(wide, extra())
+    UI.Toggle(window.splitter, not settings)
     UI.Toggle(window.title, wide)
     UI.Toggle(window.recipes, not settings)
     UI.Toggle(window.queue, not settings and Core.char.queueShown and Core.char.tab == "queue")
@@ -58,7 +77,7 @@ local function refreshHeader()
     end
 end
 
-local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / WIDTH) end -- never wider than the screen
+local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / (WIDTH + extra())) end -- never wider than the screen
 local function applyLook()
     UI.Rescale(window, "position", scale())
     window:SetAlpha(Core.profile.opacity)
@@ -89,15 +108,13 @@ local function create()
     for line in pairs(PF.Data.professions) do table.insert(lines, line) end
     table.sort(lines)
     table.insert(lines, 1, UI.FAVOURITES)
-    window.professions = {}
-    local step = (G.column - ICON) / (#lines - 1)
-    for i, line in ipairs(lines) do
+    window.professions, window.order = {}, lines
+    for _, line in ipairs(lines) do
         local button = UI.IconButton(window, ICON, function()
             window.settings:Hide()
             UI.OpenProfession(line)
             if line ~= UI.FAVOURITES then TradeSkill.Open(line) end
         end)
-        button:SetPoint("TOPLEFT", EDGE + (i - 1) * step, -17)
         if line == UI.FAVOURITES then
             button.icon:SetTexture(UI.STAR)
             button.icon:SetVertexColor(unpack(C.star))
@@ -109,7 +126,6 @@ local function create()
 
     -- Middle: name and skill.
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
-    window.title:SetPoint("TOP", 0, -13)
     window.skill = UI.Bar(window, G.inner, 14)
     -- A click puts a link to the profession into the chat, as the button of the standard window does.
     window.skill:EnableMouse(true)
@@ -173,6 +189,54 @@ local function create()
     window.settings:SetPoint("TOPLEFT", EDGE, -HEADER)
     window.settings:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
     window.settings:Hide()
+
+    -- The gap after the left column: drag it to make the list wider, right-click for the first width.
+    local splitter = CreateFrame("Frame", nil, window)
+    splitter:SetWidth(G.gap)
+    splitter:EnableMouse(true)
+    local mark = splitter:CreateTexture(nil, "OVERLAY")
+    mark:SetTexture("Interface\\Buttons\\WHITE8X8")
+    mark:SetVertexColor(unpack(C.title))
+    mark:SetWidth(2)
+    mark:SetPoint("TOP")
+    mark:SetPoint("BOTTOM")
+    mark:SetAlpha(0)
+    splitter:SetScript("OnEnter", function(self)
+        mark:SetAlpha(0.6)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["Drag: a wider list of recipes"])
+        GameTooltip:AddLine(L["Right click: the first width"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    splitter:SetScript("OnLeave", function()
+        mark:SetAlpha(0)
+        GameTooltip:Hide()
+    end)
+    splitter:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
+        local three = Core.char.queueShown or window.settings:IsShown()
+        sizing = base(three)
+        window:SetResizable(true)
+        window:SetMinResize(sizing, HEIGHT)
+        window:SetMaxResize(sizing + MAX_EXTRA, HEIGHT)
+        window:StartSizing("RIGHT")
+    end)
+    splitter:SetScript("OnMouseUp", function(_, button)
+        if sizing then
+            window:StopMovingOrSizing()
+            UI.Pin(window, "position")
+            Core.char.extra = math.max(0, math.min(MAX_EXTRA, math.floor(window:GetWidth() - sizing + 0.5)))
+            sizing = nil
+        elseif button == "RightButton" then
+            Core.char.extra = 0
+        end
+        applyLook() -- keeps the top left corner where it was
+        refresh()
+    end)
+    window:SetScript("OnSizeChanged", function()
+        if sizing then layout(true, math.max(0, math.min(MAX_EXTRA, window:GetWidth() - sizing))) end
+    end)
+    window.splitter = splitter
     applyLook()
 end
 

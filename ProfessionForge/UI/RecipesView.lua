@@ -335,6 +335,23 @@ function UI.RecipesView(parent)
     back:SetPoint("TOPRIGHT", -G.margin, -G.margin - 28)
     legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
+
+    -- extra: pixels the left column is wider than the others. The buttons stay in equal thirds, the list takes the rest.
+    function view:SetExtra(extra)
+        left:SetWidth(G.column + extra)
+        local third = (G.inner + extra - 2 * G.space) / 3
+        search.panel:SetWidth(2 * third + G.space)
+        order:SetWidth(third)
+        for y, row in pairs({ [-G.margin - 26] = { scopes.Known, scopes.Unknown, scopes.All },
+            [-G.margin - 52] = { narrow.Makeable, narrow.Skill, narrow.Favourite } }) do
+            for i, button in ipairs(row) do
+                button:SetWidth(third)
+                button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), y)
+            end
+        end
+        legend(G.inner + extra)
+        empty:SetWidth(G.inner + extra - 40)
+    end
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, function()
         wipe(conditions)

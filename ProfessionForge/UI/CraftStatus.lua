@@ -13,15 +13,15 @@ local function reasonText(reason)
 end
 
 -- Text and color of what is being crafted now or why nothing is; nil when there is nothing to say.
--- byHand: for the "Create" button, otherwise for the queue. fs: the text it goes to; the name of a recipe takes
--- the first line and is cut when it is long, the count and the time stand whole on the second.
-function UI.CraftStatus(byHand, fs)
+-- byHand: for the "Create" button, otherwise for the queue. The name of the recipe comes first and may take two lines,
+-- the count and the time stand on the last one.
+function UI.CraftStatus(byHand)
     local batch = Queue.Batch()
     if Queue.IsCrafting() and batch.byHand == byHand then
         local left = L["%d left"]:format(batch.left)
         local seconds = batch.finish and math.ceil(batch.finish - GetTime()) or 0
         if seconds > 0 then left = left .. ", " .. SecondsToTime(seconds) end
-        return UI.FitName(fs, fs:GetWidth(), L["Crafting: %s"], (Locales.Name("recipes", batch.recipe))) .. "\n" .. left, C.enough
+        return L["Crafting: %s"]:format((Locales.Name("recipes", batch.recipe))) .. "\n" .. left, C.enough
     end
     local reason = Queue.Reason(byHand)
     if reason then return reasonText(reason), reason == "target" and C.title or C.short end

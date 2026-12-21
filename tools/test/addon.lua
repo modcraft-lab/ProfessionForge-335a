@@ -1434,5 +1434,55 @@ test("long names are cut, numbers stay whole", function()
     end
 end)
 
+test("the left column can be made wider, long names take more lines", function()
+    startQueue({})
+    local window, char = ProfessionForgeWindow, ProfessionForgeCharDB
+    char.tab, char.queueShown = "queue", false
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    local splitter = window.splitter
+    local function drag(by, button)
+        splitter.scripts.OnMouseDown(splitter, button or "LeftButton")
+        window:SetWidth(window:GetWidth() + by)
+        window.scripts.OnSizeChanged(window)
+        splitter.scripts.OnMouseUp(splitter, button or "LeftButton")
+    end
+    local narrow, left, top = window:GetWidth(), window:GetLeft(), window:GetTop()
+    local before = select(3, Client.Rect(list())) - Client.Rect(list())
+    drag(100)
+    equal(char.extra, 100, "saved")
+    equal(window:GetWidth(), narrow + 100)
+    equal(window:GetLeft(), left, "the corner stays")
+    equal(window:GetTop(), top)
+    local l, _, r = Client.Rect(list())
+    equal(r - l, before + 100, "the list takes the room")
+    -- The middle column keeps its width and moves; the buttons above the list stay in equal thirds.
+    local thirds = {}
+    for _, key in ipairs({ "Known", "Unknown", "All" }) do thirds[key] = Client.Visible(PF.L[key]).parent end
+    equal(thirds.Known.width, thirds.All.width)
+    assert(math.abs(Client.Rect(thirds.Unknown) - Client.Rect(thirds.Known) - thirds.Known.width - 4) < 0.01, "the grid")
+    press("Queue")
+    equal(window:GetWidth(), 1084 + 100, "the queue adds its column to the wider window")
+    press("Queue")
+    drag(1000)
+    equal(char.extra, 320, "not wider than this")
+    drag(0, "RightButton")
+    equal(char.extra, 0, "right click: the first width")
+    equal(window:GetWidth(), narrow)
+
+    -- The longest name of all takes more lines beside the icon, and the rest moves down instead of being covered.
+    local longest
+    for id in pairs(data) do
+        if not longest or #Locales.Name("recipes", id) > #Locales.Name("recipes", longest) then longest = id end
+    end
+    PF.UI.OpenProfession(Recipes.Profession(longest), longest)
+    local name = assert(Client.Visible(Locales.Name("recipes", longest)), "the whole name")
+    local _, bottom = Client.Rect(name)
+    for _, f in ipairs(Client.frames) do
+        if type(f.text) == "string" and f.text:find(PF.L["Skill levels"], 1, true) and f:IsVisible() then
+            assert(select(4, Client.Rect(f)) <= bottom, "the lines below the name start under it")
+        end
+    end
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

@@ -60,17 +60,22 @@ function UI.SourceCells(row)
 end
 
 -- Icons with their names in equal parts of the column.
+-- Returns a function that sets the words, and with a width also spreads the marks over it again.
 function UI.SourceLegend(parent, x, y, width)
-    local parts = {}
+    local parts, marks = {}, {}
+    local function place(across)
+        for i, mark in ipairs(marks) do mark:SetPoint("BOTTOMLEFT", x + (i - 1) * across / #UI.sources, y) end
+    end
     for i, source in ipairs(UI.sources) do
-        local mark = icon(parent, source)
-        mark:SetPoint("BOTTOMLEFT", x + (i - 1) * width / #UI.sources, y)
+        marks[i] = icon(parent, source)
         local text = UI.Text(parent, nil, C.muted)
-        text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
+        text:SetPoint("LEFT", marks[i], "RIGHT", 3, 0)
         parts[text] = source.name
     end
-    return function()
+    place(width)
+    return function(across)
         for text, name in pairs(parts) do text:SetText(L[name]) end
+        if across then place(across) end
     end
 end
 

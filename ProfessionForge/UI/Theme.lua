@@ -57,11 +57,10 @@ function UI.Lines(parent, width, font, color, justify)
 end
 
 -- The status text above the bottom buttons. raise: distance for a control between them.
+-- No height: a long text takes more lines upwards instead of being cut.
 function UI.Status(parent, raise)
     local fs = UI.Lines(parent, G.inner - 8)
     fs:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + (raise or 0))
-    fs:SetHeight(28)
-    fs:SetJustifyV("BOTTOM")
     return fs
 end
 
@@ -306,6 +305,9 @@ local function pin(window, key)
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
     PF.Core.char[key] = { "TOPLEFT", "TOPLEFT", x, y }
 end
+
+-- After the window was moved or sized by the client: held by its top left corner again.
+function UI.Pin(window, key) pin(window, key) end
 
 -- Offsets count in the scaled units of the window; the corner stays where it is.
 function UI.Rescale(window, key, scale)

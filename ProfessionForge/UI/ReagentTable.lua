@@ -3,7 +3,7 @@ local UI, L, Recipes, Bags = PF.UI, PF.L, PF.Engine.Recipes, PF.Game.Bags
 local C, G = UI.colors, UI.grid
 
 local MAX_REAGENTS = 8
-local CELL, ROW = 42, 28
+local CELL, ROW = 42, 30
 local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3] }
 
 -- Even columns: the reagent, how many are needed, and how many are in the bags, in the bank and elsewhere.
@@ -51,10 +51,9 @@ function UI.ReagentTable(parent, onOpen)
         row.icon:SetWidth(22)
         row.icon:SetHeight(22)
         row.icon:SetPoint("LEFT", 2, 0)
-        row.name = UI.Lines(row, nameWidth - 34) -- a long name takes two lines
+        row.name = UI.Lines(row, nameWidth - 34) -- a long name takes two lines; a set height would cut it instead
         row.name:SetSpacing(0)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetHeight(ROW - 2)
         row.cells = cells(row)
         row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.item) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)

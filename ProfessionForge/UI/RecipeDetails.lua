@@ -104,7 +104,7 @@ local function CraftBar(view, onAmount)
                 or sources.vendor > 0 and L["Buy the rest from merchants"]
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
         end
-        local text, color = UI.CraftStatus(true, status)
+        local text, color = UI.CraftStatus(true)
         status:SetText(text or why or "")
         status:SetTextColor(unpack(color or C.short))
         createName = byHand and L["Stop"] or opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"]
@@ -142,9 +142,10 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     end)
     view.icon:SetScript("OnLeave", hideTooltip)
     view.icon:SetScript("OnClick", function() UI.LinkRecipe(recipe) end)
-    view.name = UI.Text(view, "GameFontNormalLarge", C.title)
+    -- A long name takes more lines beside the icon; what follows moves down, see SetRecipe.
+    view.name = UI.Lines(view, G.inner - 44 - 10 - 30, "GameFontNormalLarge", C.title)
+    view.name:SetSpacing(0)
     view.name:SetPoint("TOPLEFT", view.icon, "TOPRIGHT", 10, -2)
-    view.name:SetPoint("TOPRIGHT", -G.margin - 30, -10)
     view.star = UI.IconButton(view, 24, function() onStar(recipe) end)
     view.star:SetPoint("TOPRIGHT", -G.margin, -G.margin)
     view.star.icon:SetTexture(UI.STAR)
@@ -184,6 +185,8 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local learned = PF.Game.TradeSkill.Learned()[Recipes.Profession(id)]
         local toLearn = not learned or known == false
         self.status:SetText(not learned and L["Profession not learned"] or toLearn and L["Not learned"] or "")
+        local below = 10 + self.name:GetHeight() + (self.status:GetText() ~= "" and 6 + self.status:GetHeight() or 0)
+        self.info:SetPoint("TOPLEFT", G.margin + 4, -math.max(64, below + 10))
 
         local lines = { string.format("%s:  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", L["Skill levels"], Recipes.Thresholds(id)) }
         local min, max = Recipes.Made(id)

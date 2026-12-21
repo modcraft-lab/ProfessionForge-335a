@@ -24,7 +24,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - The forecast counts reagents that merchants always have: how many more can be made if the rest is bought. The reagent tooltip shows the price, the shopping list marks what a merchant sells.
 - Recipes of equal skill are sorted by name, as in the standard window. Before a recipe stands the character level its product needs, or the skill, or nothing: a choice in the settings.
 - Levelling plan to 450 next to the queue: what to craft from which skill to which, about how many times, what it costs, when to visit the trainer and what he asks. Prices come from TradeSkillMaster or Auctionator when one is installed. Recipes worth selling at the auction are green. A recipe can be left out of the plan, a step goes to the queue with one click, and the plan lists what the bags and the bank lack.
-- Long names of recipes and items are cut with "..." so that the numbers after them stay whole. While crafting, the count and the time stand on their own line.
+- Long names are no longer cut: the name of a recipe takes more lines beside its icon, reagent names take two lines, the crafting status grows upwards with the count and the time on the last line. In the lists of what is missing a long name is shortened so that the number stays whole.
+- The list of recipes can be made wider by dragging the gap after it; a right click gives back the first width.
 - Shift-click puts into the auction search also items the game has not seen yet, such as a reagent of a profession the character does not have.
 - "Prices from the auction addon" in the settings: the levelling plan can use merchant prices only.
 - Settings profiles: choose, create from the current one, reset, delete. Earlier settings become the shared profile.

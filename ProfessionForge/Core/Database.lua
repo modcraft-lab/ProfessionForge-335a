@@ -90,7 +90,7 @@ end
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
 --                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profile, profession, position, shoppingPosition, queueShown, tab = "queue" | "plan", order = "group" | "skill" | "source", favourites = { [spell] = true },
+--   char    = { schema, profile, profession, position, shoppingPosition, extra = pixels the left column is made wider, queueShown, tab = "queue" | "plan", order = "group" | "skill" | "source", favourites = { [spell] = true },
 --              collapsed = { [group] = true }, excluded = { [skill line] = { [spell] = true } } left out of the levelling plan,
 --              queue = { { recipe, left }, ... },
 --              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }

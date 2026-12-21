@@ -91,6 +91,17 @@ local scenes = {
         ProfessionForgeCharDB.tab = "plan"
         PF.UI.OpenProfession(JEWELCRAFTING, known[4])
     end,
+    wide = function() -- the left column dragged wider, the recipe with the longest name of the list selected
+        ProfessionForgeCharDB.extra = 160
+        local longest = known[1]
+        for _, id in ipairs(known) do
+            if #PF.Locales.Name("recipes", id) > #PF.Locales.Name("recipes", longest) then longest = id end
+        end
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(JEWELCRAFTING, longest)
+        ProfessionForgeWindow:ClearAllPoints() -- the whole window on the screen of the picture
+        ProfessionForgeWindow:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -60)
+    end,
     compact = function() -- at the bank the queue makes room
         Client.Fire("BANKFRAME_OPENED")
     end,
