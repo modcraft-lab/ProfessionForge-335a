@@ -131,6 +131,10 @@ local function createRow(row)
 end
 
 local KIND_WIDTH, MARGIN = 88, 6
+local MARKS = { orange = "+++", yellow = "++", green = "+" }
+local QUALITIES = {
+    { 1, "Common", C.q1 }, { 2, "Uncommon", C.q2 }, { 3, "Rare", C.q3 }, { 4, "Epic", C.q4 },
+}
 
 -- The number before a recipe. A list sorted by skill always shows the skill.
 local function numberOf(id)
@@ -140,6 +144,7 @@ local function numberOf(id)
     return level and level > 1 and level or nil
 end
 local numbered -- whether any recipe of the list has a number: without them the room belongs to the names
+local extraWidth, activeList = 0, nil
 
 local function fillRow(row, value)
     local group = type(value) == "table" and value
@@ -156,20 +161,27 @@ local function fillRow(row, value)
         return
     end
     local rank = rankOf(value)
+    local known = TradeSkill.Knows(value)
+    local color = rank and Recipes.Color(value, rank)
+    local canLearn = rank and not known and Character.CanLearn(value)
+    local used = row.sources:Set(known and Bags.Sources(value) or nil, MARGIN)
+    local leftEdge = (numbered and NUMBER_WIDTH + 8 or 4) + 20 + 8
+    local rightEdge = MARGIN + (known and used or KIND_WIDTH) + 4
+    local name = Locales.Name("recipes", value)
+    local mark = color and (known or canLearn) and MARKS[color]
+    local rowWidth = G.inner + extraWidth - (activeList and activeList.scrollable and 12 or 0)
     UI.SetIcon(row.icon, Recipes.Icon(value))
     row.icon:SetPoint("LEFT", numbered and NUMBER_WIDTH + 8 or 4, 0)
     row.number:SetText(numberOf(value) or "")
-    row.name:SetText((Locales.Name("recipes", value)))
-    row.name:SetTextColor(unpack(rank and C[Recipes.Color(value, rank)] or C.text))
-    local known = TradeSkill.Knows(value)
-    local used = row.sources:Set(known and Bags.Sources(value) or nil, MARGIN)
+    row.name:SetText(mark and UI.FitName(row.name, math.max(40, rowWidth - leftEdge - rightEdge), "%s %s", name, mark) or name)
+    row.name:SetTextColor(unpack(color and C[color] or C.text))
     local kind = UI.kinds[kindOf(value)]
     row.origin:SetText(known and "" or L[kind.short or kind.name])
     row.origin:SetTextColor(unpack(kind.color))
     row.origin:SetPoint("RIGHT", -MARGIN, 0)
-    row.name:SetPoint("RIGHT", -MARGIN - (known and used or KIND_WIDTH) - 4, 0)
+    row.name:SetPoint("RIGHT", -rightEdge, 0)
     -- Dim: cannot be learned yet.
-    row:SetAlpha(rank and not known and not Character.CanLearn(value) and 0.55 or 1)
+    row:SetAlpha(rank and not known and not canLearn and 0.55 or 1)
 end
 
 function UI.RecipesView(parent)
@@ -178,8 +190,9 @@ function UI.RecipesView(parent)
     local history = {}    -- recipes to return to after following a reagent
     local scope           -- key of SCOPES; nil: known recipes once the profession was opened, all before that
     local conditions = {} -- [key of CONDITIONS] = true
+    local qualities = {}  -- [1..4] = true; empty shows every quality including enchants
     local query = ""
-    local list, details, search, back, empty, reset, count, legend, order, scopes, narrow
+    local list, details, search, back, empty, reset, count, legend, order, scopes, narrow, qualityButtons
     local shown, groups = {}, {} -- recipes that passed the filters, also those inside collapsed groups
 
     local left = UI.Panel(view)
@@ -204,6 +217,10 @@ function UI.RecipesView(parent)
             if not SCOPES[active](id) then return false end
             for key in pairs(conditions) do
                 if not CONDITIONS[key](id, active) then return false end
+            end
+            if next(qualities) then
+                local q = Recipes.Quality(id)
+                if not q or not qualities[math.min(q, 4)] then return false end
             end
             return true
         end)
@@ -234,6 +251,12 @@ function UI.RecipesView(parent)
         narrow.Favourite.label:SetText(L["Favourites"])
         for key, button in pairs(narrow) do button:SetActive(conditions[key] or favourites and key == "Favourite") end
         narrow.Favourite:SetUsable(not favourites)
+        for _, q in ipairs(QUALITIES) do
+            local button = qualityButtons[q[1]]
+            button.label:SetText(L[q[2]])
+            button.hint = L["Filter by item quality"]
+            button:SetActive(qualities[q[1]] == true)
+        end
 
         legend()
         back.label:SetText(L["Back"])
@@ -243,7 +266,7 @@ function UI.RecipesView(parent)
         empty:SetText(emptyText(active))
         UI.Toggle(empty, #shown == 0)
         reset.label:SetText(L["Reset search"])
-        UI.Toggle(reset, #shown == 0 and (query ~= "" or next(conditions) ~= nil))
+        UI.Toggle(reset, #shown == 0 and (query ~= "" or next(conditions) ~= nil or next(qualities) ~= nil))
     end
 
     local function select(id)
@@ -284,7 +307,8 @@ function UI.RecipesView(parent)
         end
         refresh(true)
     end)
-    list:SetPoint("TOPLEFT", G.margin, -90)
+    activeList = list
+    list:SetPoint("TOPLEFT", G.margin, -116)
     list:SetPoint("BOTTOMRIGHT", -G.margin, 30)
 
     details = UI.RecipeDetails(view, function(id) view:Follow(id) end, function(id)
@@ -333,6 +357,17 @@ function UI.RecipesView(parent)
     end
     scopes = UI.ButtonRow(left, -G.margin - 26, { choose("Known"), choose("Unknown"), choose("All") })
     narrow = UI.ButtonRow(left, -G.margin - 52, { toggle("Makeable"), toggle("Skill"), toggle("Favourite") })
+    local qualitySpecs = {}
+    for _, q in ipairs(QUALITIES) do
+        local level = q[1]
+        table.insert(qualitySpecs, { level, function()
+            qualities[level] = not qualities[level] or nil
+            refresh()
+            selectFirst()
+        end })
+    end
+    qualityButtons = UI.ButtonRow(left, -G.margin - 78, qualitySpecs)
+    for _, q in ipairs(QUALITIES) do qualityButtons[q[1]].textColor = q[3] end
 
     back = UI.Button(details, 68, function() follow(table.remove(history)) end)
     back:SetHeight(24)
@@ -340,10 +375,12 @@ function UI.RecipesView(parent)
     legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
 
-    -- extra: pixels the left column is wider than the others. The buttons stay in equal thirds, the list takes the rest.
+    -- extra: pixels the left column is wider than the others. The buttons stay on the grid, the list takes the rest.
     function view:SetExtra(extra)
+        extraWidth = extra
         left:SetWidth(G.column + extra)
         local third = (G.inner + extra - 2 * G.space) / 3
+        local quarter = (G.inner + extra - 3 * G.space) / 4
         search.panel:SetWidth(2 * third + G.space)
         order:SetWidth(third)
         for y, row in pairs({ [-G.margin - 26] = { scopes.Known, scopes.Unknown, scopes.All },
@@ -353,12 +390,19 @@ function UI.RecipesView(parent)
                 button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), y)
             end
         end
+        for i, q in ipairs(QUALITIES) do
+            local button = qualityButtons[q[1]]
+            button:SetWidth(quarter)
+            button:SetPoint("TOPLEFT", G.margin + (i - 1) * (quarter + G.space), -G.margin - 78)
+        end
         legend(G.inner + extra)
         empty:SetWidth(G.inner + extra - 40)
+        list:Draw()
     end
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, function()
         wipe(conditions)
+        wipe(qualities)
         search:SetText("")
         refresh()
         selectFirst()

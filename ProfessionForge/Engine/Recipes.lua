@@ -25,6 +25,12 @@ function Recipes.RequiredLevel(id)
     return item and item[7] or nil
 end
 
+-- Item quality of the crafted product (1..5), or nil for an enchant or a result that is not fixed.
+function Recipes.Quality(id)
+    local item = not data[id][ENCHANT] and PF.Data.items[data[id][PRODUCT]]
+    return item and item[2] or nil
+end
+
 -- A crafted item shows its own icon; an enchant has only the spell icon.
 function Recipes.Icon(id)
     local r = data[id]

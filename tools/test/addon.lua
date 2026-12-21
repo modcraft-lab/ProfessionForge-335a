@@ -1780,5 +1780,115 @@ test("Warmane passive auditor records discrepancies and empirical skill-up rates
     Client.trainer = nil
 end)
 
+test("skill-up marks +++/++/+ follow difficulty and survive truncation", function()
+    -- Engineering recipes at skill 215: Mithril Heavy-bore Rifle (12614, 225/235/245 -> orange +++),
+    -- Unstable Trigger (12591, 200/220/240 -> yellow ++), Mithril Tube (12589, 195/215/235 -> green +),
+    -- Copper Tube (3934, grey -> no mark).
+    local RIFLE, TRIGGER, TUBE, OLD_TUBE = 12614, 12591, 12589, 3934
+    ProfessionForgeCharDB.trades[202] = { rank = 215, max = 300, known = { [RIFLE] = true, [TRIGGER] = true, [TUBE] = true, [OLD_TUBE] = true } }
+    PF.UI.OpenProfession(202, RIFLE)
+    press("Known")
+    press("By group")
+    local function textOf(id)
+        for _, r in ipairs(list().rows) do
+            if r.value == id and r:IsShown() then return r.name.text end
+        end
+    end
+    assert((textOf(RIFLE) or ""):find(" %+%+%+$"), "orange gets +++: " .. tostring(textOf(RIFLE)))
+    assert((textOf(TRIGGER) or ""):find(" %+%+$"), "yellow gets ++: " .. tostring(textOf(TRIGGER)))
+    assert((textOf(TUBE) or ""):find("[^%+] %+$"), "green gets +: " .. tostring(textOf(TUBE)))
+    assert(not (textOf(OLD_TUBE) or ""):find("%+$"), "grey gets no +: " .. tostring(textOf(OLD_TUBE)))
+    -- A dimmed future recipe (cannot learn yet) in Unknown gets no + clutter.
+    press("Unknown")
+    local high = 56473 -- Jeeves (450 engineering)
+    search(Locales.Name("recipes", high))
+    assert(not (textOf(high) or ""):find("%+$"), "unlearnable future recipe stays clean")
+    search("")
+    press("Known")
+    press("By skill")
+    press("By source")
+end)
+
+test("quality filter combines item qualities, includes legendary in epic, and resets", function()
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    press("All")
+    local allCount = #rows()
+    assert(allCount > 500)
+
+    press("Rare")
+    local rareRows = rows()
+    assert(#rareRows > 100 and #rareRows < allCount, "rare narrows the list")
+    for _, id in ipairs(rareRows) do equal(Recipes.Quality(id), 3, "only rare items") end
+
+    press("Epic")
+    local rareAndEpic = rows()
+    assert(#rareAndEpic > #rareRows, "epic combines with rare")
+    for _, id in ipairs(rareAndEpic) do
+        local q = Recipes.Quality(id)
+        assert(q == 3 or q == 4, "rare or epic")
+    end
+
+    press("Rare") -- turn off Rare -> Epic only
+    for _, id in ipairs(rows()) do equal(Recipes.Quality(id), 4, "epic only") end
+
+    -- Smelting has Elementium Bar (quality 5 Legendary), included under Epic so it is never unreachable.
+    PF.UI.OpenProfession(SMELTING)
+    press("All")
+    assert(#rows() >= 1, "elementium bar visible under Epic")
+    for _, id in ipairs(rows()) do assert(Recipes.Quality(id) >= 4, "epic+") end
+
+    -- Enchanting: enchants have nil quality, so Epic leaves only epic crafted items; Reset clears qualities.
+    PF.UI.OpenProfession(333)
+    press("All")
+    local epicEnch = #rows()
+    press("Epic") -- turn off Epic -> all enchants return
+    assert(#rows() > epicEnch + 200, "enchants return when quality filter is off")
+
+    -- Empty state with quality filter shows Reset search and clears the quality toggle.
+    PF.UI.OpenProfession(129) -- First Aid: only Common items
+    press("All")
+    press("Epic")
+    equal(#rows(), 0, "no epic first aid items")
+    press("Reset search")
+    assert(#rows() > 10, "Reset search clears quality filter")
+end)
+
+test("F4 pricing: same-profession intermediates and unlisted-AH penalty", function()
+    local Plan, Prices = PF.Game.Plan, PF.Game.Prices
+    wipe(ProfessionForgeCharDB.trades)
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 1, max = 75, known = {} }
+    -- Copper Bar (2840) = 1g on AH; Delicate Copper Wire (20816) is absent from AH.
+    -- Braided Copper Ring (25493) uses 2x Delicate Copper Wire (each crafted from 2x Copper Bar = 2g).
+    _G.TSMAPI = { GetItemValue = function(_, link, src)
+        if src ~= "DBMarket" then return end
+        local id = tonumber(link:match("%d+"))
+        if id == 2840 then return 10000 end -- Copper Bar 1g
+        if id == 21929 then return 29100 end -- Flame Spessarite 2g 91s (listed)
+        if id == 23077 then return 31800 end -- Blood Garnet 3g 18s (listed)
+    end }
+    Plan.Forget()
+    local wirePrice, wireKind = Prices.Item(20816, 0, nil, JEWELCRAFTING)
+    equal(wirePrice, 20000, "unlisted same-profession Delicate Copper Wire priced from 2x Copper Bar")
+    equal(wireKind, "craft", "not guessed")
+    local ringCost, ringGuessed = Prices.Craft(25493)
+    assert(ringCost > 35000 and not ringGuessed, "Braided Copper Ring costs ~4g, not negative")
+
+    -- Foreign-profession Alchemy transmute must NOT underprice Skyflare Diamond (41266) for Jewelcrafting.
+    local skyPrice, skyKind = Prices.Item(41266, 0, nil, JEWELCRAFTING)
+    equal(skyKind, "guess", "unlisted Skyflare Diamond is guessed without Alchemy")
+    equal(skyPrice, 120000, "Skyflare Diamond uses 4x SellPrice (12g), not Alchemy transmute")
+
+    -- At JC 320, listed Flame Spessarite (2g 91s) beats unlisted Deep Peridot (guessed 1g) thanks to GUESS_PENALTY.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 320, max = 375, known = {} }
+    Plan.Forget()
+    local steps = Plan.For(JEWELCRAFTING)
+    local first = steps[1]
+    assert(first and first.recipe, "has a first step at 320")
+    local _, guessed = Prices.Craft(first.recipe)
+    assert(not guessed, "listed AH gem beats unlisted guessed gem when TSM is active: " .. Locales.Name("recipes", first.recipe))
+    _G.TSMAPI = nil
+    Plan.Forget()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

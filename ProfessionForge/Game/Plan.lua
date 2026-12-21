@@ -26,6 +26,11 @@ local function learn(id)
     return price, at, special
 end
 
+local function costOf(id)
+    local cost, guessed = Prices.Craft(id)
+    return cost, guessed and Prices.HasAuctionData()
+end
+
 -- The plan from the current skill of a profession to 450, kept until the skill, the recipes or the exclusions change.
 local cache = {}
 function Plan.For(line)
@@ -37,7 +42,7 @@ function Plan.For(line)
     local key = table.concat({ line, from, cap, known, Character.Side() or "", Plan.stamp or 0 }, ":")
     if cache.key ~= key then
         cache.key = key
-        cache.plan = Levelling.Plan(line, math.max(1, from), TOP, { Learn = learn, Cost = Prices.Craft, excluded = excluded, cap = math.max(cap, 75) })
+        cache.plan = Levelling.Plan(line, math.max(1, from), TOP, { Learn = learn, Cost = costOf, excluded = excluded, cap = math.max(cap, 75) })
     end
     return cache.plan
 end

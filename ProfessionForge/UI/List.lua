@@ -68,7 +68,8 @@ function UI.List(parent, create, fill, onClick)
         bar:SetMinMaxValues(0, last) -- may move the bar and change self.offset
         bar:SetValue(offset)
         self.offset = offset
-        UI.Toggle(bar, last > 0)
+        self.scrollable = last > 0
+        UI.Toggle(bar, self.scrollable)
         self:Draw()
     end
 

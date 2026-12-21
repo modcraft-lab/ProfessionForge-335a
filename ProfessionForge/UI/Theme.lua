@@ -18,6 +18,8 @@ UI.colors = {
     enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, others = { 0.85, 0.65, 1.00 }, vendor = { 1.00, 0.95, 0.35 }, craft = { 0.98, 0.65, 0.25 }, short = { 0.95, 0.40, 0.32 },
     -- Recipe difficulty, as in the standard window.
     orange = { 1.00, 0.50, 0.25 }, yellow = { 1.00, 1.00, 0.00 }, green = { 0.25, 0.75, 0.25 }, grey = { 0.55, 0.55, 0.55 },
+    -- Crafted item qualities for filter buttons, tuned for readability on dark bronze.
+    q1 = { 0.95, 0.95, 0.95 }, q2 = { 0.25, 0.92, 0.25 }, q3 = { 0.32, 0.68, 1.00 }, q4 = { 0.78, 0.45, 1.00 },
 }
 local C = UI.colors
 
@@ -26,6 +28,7 @@ local G = { column = 348, gap = 8, margin = 8, space = 4 }
 G.inner = G.column - 2 * G.margin     -- width of the contents of a column
 G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
 G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row
+G.quarter = (G.inner - 3 * G.space) / 4 -- four equal buttons in a row
 G.lower, G.upper = 8, 34              -- heights of the two button rows at the bottom
 G.status = 62                         -- height of the status text above them
 G.slider = 62                         -- height of a slider above them; the status then moves up by G.raise
@@ -83,7 +86,7 @@ local function paint(b)
     local state = b.active and "active" or b.hovered and "hover" or "button"
     b.fill:SetVertexColor(unpack(C[state]))
     b.edge:SetVertexColor(unpack(C[state .. "Edge"]))
-    if b.label then b.label:SetTextColor(unpack(C[state .. "Text"])) end
+    if b.label then b.label:SetTextColor(unpack(b.textColor or C[state .. "Text"])) end
 end
 
 local function base(parent, width, height, onClick, name)

@@ -5,6 +5,7 @@ local Levelling = PF.Engine.Levelling
 
 local RANK_SIZE = 75         -- each rank of a profession raises the maximum skill by this much
 local EFFORT = 100           -- copper a craft costs in time, so a sure point wins over a cheaper gamble
+local GUESS_PENALTY = 100000 -- virtual 10g penalty per craft when auction data exists but a reagent is absent from the AH
 local SPECIAL_PENALTY = 5000000 -- virtual copper penalty (500g) so trainer/gold recipes beat token/shard ones whenever available
 
 -- Ranks of a profession, Apprentice first: { cap = highest skill with it, price in copper, skill and character level to learn it }.
@@ -43,7 +44,8 @@ function Levelling.Plan(line, from, to, how)
             local price, at, special = how.Learn(id)
             if price then
                 local yellow, _, grey = Recipes.Thresholds(id)
-                table.insert(candidates, { id = id, price = price, at = at, special = special, cost = how.Cost(id), yellow = yellow, grey = grey })
+                local cost, guessed = how.Cost(id)
+                table.insert(candidates, { id = id, price = price, at = at, special = special, cost = cost, guessed = guessed, yellow = yellow, grey = grey })
             end
         end
     end
@@ -66,7 +68,8 @@ function Levelling.Plan(line, from, to, how)
                 local chance = skill < c.yellow and 1 or (c.grey - skill) / (c.grey - c.yellow)
                 local learnCost = c.price + (c.special and SPECIAL_PENALTY or 0)
                 local learn = learned[c.id] and 0 or learnCost / (c.grey - skill)
-                table.insert(scored, { c = c, chance = chance, score = (math.max(c.cost, 0) + EFFORT) / chance + learn })
+                local extra = c.guessed and GUESS_PENALTY or 0
+                table.insert(scored, { c = c, chance = chance, score = (math.max(c.cost, 0) + extra + EFFORT) / chance + learn })
             end
         end
         table.sort(scored, function(a, b)

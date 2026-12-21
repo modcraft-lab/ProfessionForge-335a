@@ -60,40 +60,48 @@ local function canCraft(id)
     return PF.Game.TradeSkill.Knows(id) and not Recipes.Cooldown(id)
 end
 
--- What an item costs and how that is known: "merchant", "auction", "craft" (cheaper to make from known recipes) or "guess".
+-- What an item costs and how that is known: "merchant", "auction", "craft" (cheaper to make from known recipes,
+-- or from a non-cooldown recipe of the same profession when neither merchants nor the auction house price it) or "guess".
 -- seen and depth stop cycles across crafted reagents.
-function Prices.Item(item, depth, seen)
+function Prices.Item(item, depth, seen, line)
     local goods = PF.Game.Bags.Sold(item)
     local price, kind = goods and goods[1] / goods[2], "merchant"
     local auction = Prices.Auction(item)
     if auction and (not price or auction < price) then price, kind = auction, "auction" end
     seen = seen or {}
-    local maker = not seen[item] and (depth or 0) < 2 and Recipes.Maker(item, canCraft, true)
-    if maker then
-        seen[item] = true
-        local craft, craftGuessed = Prices.Reagents(maker, (depth or 0) + 1, seen)
-        seen[item] = nil
-        craft = craft / made(maker)
-        if not price or craft < price then price, kind = craft, craftGuessed and "guess" or "craft" end
+    if not seen[item] and (depth or 0) < 2 then
+        local maker = Recipes.Maker(item, canCraft, true)
+            or (not price and line and Recipes.Maker(item, function(id)
+                return Recipes.Profession(id) == line and not Recipes.Cooldown(id)
+            end, true))
+        if maker then
+            seen[item] = true
+            local craft, craftGuessed = Prices.Reagents(maker, (depth or 0) + 1, seen, line)
+            seen[item] = nil
+            craft = craft / made(maker)
+            if not price or craft < price then price, kind = craft, craftGuessed and "guess" or "craft" end
+        end
     end
     if price then return price, kind end
     return estimate(item), "guess"
 end
 
 -- Money for the reagents of one craft, and whether any price is a guess.
-function Prices.Reagents(id, depth, seen)
-    local cost, guessed = 0, false
+function Prices.Reagents(id, depth, seen, line)
+    local cost, guessed, prof = 0, false, line or Recipes.Profession(id)
     for item, count in Recipes.Reagents(id) do
-        local price, kind = Prices.Item(item, depth, seen)
+        local price, kind = Prices.Item(item, depth, seen, prof)
         cost, guessed = cost + price * count, guessed or kind == "guess"
     end
     return cost, guessed
 end
 
 -- What one craft costs after its products are sold to a merchant: what levelling really spends.
+-- Second return is true when any reagent had no real price (only a fallback estimate).
 function Prices.Craft(id)
     local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
-    return Prices.Reagents(id) - (product and Prices.MerchantPays(product) * made(id) or 0)
+    local cost, guessed = Prices.Reagents(id)
+    return cost - (product and Prices.MerchantPays(product) * made(id) or 0), guessed
 end
 
 -- Net money one craft earns when its products sell at the auction (after the 5 % auction cut), negative for a loss;
