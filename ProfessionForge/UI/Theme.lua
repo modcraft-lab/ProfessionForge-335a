@@ -172,6 +172,28 @@ end
 
 -- Equal buttons across a column. buttons = { { key, onClick }, ... }; returns them by key.
 -- y: from the bottom, or from the top when negative.
+-- pattern:format(name, ...) on one line of the given width in the font of fs. A long name is cut with "..."
+-- so that the numbers after it stay whole: a cut name is still recognisable, a cut number is wrong.
+local measure
+function UI.FitName(fs, width, pattern, name, ...)
+    measure = measure or UIParent:CreateFontString(nil, "ARTWORK")
+    measure:SetFontObject(fs:GetFontObject())
+    local rest = { ... }
+    local function fits(text)
+        measure:SetText(pattern:format(text, unpack(rest)))
+        return measure:GetStringWidth() <= width
+    end
+    if fits(name) then return pattern:format(name, ...) end
+    local chars = {}
+    for char in name:gmatch("[^\128-\191][\128-\191]*") do table.insert(chars, char) end -- UTF-8 characters
+    local low, high = 0, #chars - 1
+    while low < high do
+        local middle = math.ceil((low + high) / 2)
+        if fits(table.concat(chars, "", 1, middle) .. "...") then low = middle else high = middle - 1 end
+    end
+    return pattern:format(table.concat(chars, "", 1, low) .. "...", ...)
+end
+
 -- Copper as gold, silver and copper with their coins; nothing below zero.
 function UI.Money(copper) return GetCoinTextureString(math.max(0, math.floor(copper + 0.5))) end
 

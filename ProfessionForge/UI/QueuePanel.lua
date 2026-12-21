@@ -33,6 +33,8 @@ function UI.ShoppingAmounts(item, missing, take)
 end
 
 -- What is missing for the whole queue: a few lines, the rest as a number.
+local missingList
+local MISSING_WIDTH = UI.grid.inner - 8
 local function missingText(missing, take)
     local items, lines = UI.ShoppingItems(missing, take), {}
     for i, item in ipairs(items) do
@@ -40,7 +42,8 @@ local function missingText(missing, take)
             table.insert(lines, L["and %d more"]:format(#items - i + 1))
             break
         end
-        table.insert(lines, UI.ItemName(item) .. "  " .. UI.ShoppingAmounts(item, missing[item], take[item]))
+        local amounts = UI.ShoppingAmounts(item, missing[item], take[item])
+        table.insert(lines, UI.FitName(missingList, MISSING_WIDTH, "%s  %s", UI.ItemName(item), amounts))
     end
     return table.concat(lines, "\n")
 end
@@ -99,7 +102,7 @@ function UI.QueuePanel(parent, onOpen, onTab)
     })
     local missingTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
     missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 168)
-    local missingList = UI.Lines(panel, G.inner - 8)
+    missingList = UI.Lines(panel, MISSING_WIDTH)
     missingList:SetPoint("TOPLEFT", missingTitle, "BOTTOMLEFT", 0, -4)
 
     local status = UI.Status(panel)
@@ -136,9 +139,9 @@ function UI.QueuePanel(parent, onOpen, onTab)
         missingTitle:SetText((next(missing) or next(take)) and L["Missing in the bags:"] or "")
         missingList:SetText(missingText(missing, take))
 
-        local text, color = UI.CraftStatus(false)
+        local text, color = UI.CraftStatus(false, status)
         if not text and nextRow then
-            text = L["Next: %s, %d"]:format((Locales.Name("recipes", nextRow.recipe)), nextRow.count)
+            text = UI.FitName(status, status:GetWidth(), L["Next: %s, %d"], (Locales.Name("recipes", nextRow.recipe)), nextRow.count)
         elseif not text and #entries > 0 then
             text, color = L["Not enough reagents"], C.short
         end

@@ -62,3 +62,4 @@ end
 -- Prices of another addon may arrive later than ours.
 function Plan.Forget() Plan.stamp = (Plan.stamp or 0) + 1 end
 Core.On("READY", Plan.Forget)
+Core.On("OPTION_CHANGED", Plan.Forget)

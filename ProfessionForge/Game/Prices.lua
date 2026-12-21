@@ -7,8 +7,10 @@ local GUESS = 4 -- without auction data an item is taken to cost this many times
 local SELL = 8  -- field of PF.Data.items: what a merchant pays
 
 -- The auction price that another addon has seen, or nil. TradeSkillMaster (AuctionDB) first, then Auctionator.
+-- Their prices come from their own scans of the auction house; the option "auctionPrices" turns this off.
 -- Their errors stay with them: a broken price addon must not stop this one.
 function Prices.Auction(item)
+    if not PF.Core.Option("auctionPrices") then return end
     local tsm = _G["TSMAPI"]
     if tsm and tsm.GetItemValue then
         local ok, value = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
@@ -22,7 +24,9 @@ function Prices.Auction(item)
     end
 end
 
-function Prices.HasAuctionData() return _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil end
+function Prices.HasAuctionData()
+    return PF.Core.Option("auctionPrices") and (_G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil)
+end
 
 function Prices.MerchantPays(item)
     local data = PF.Data.items[item]

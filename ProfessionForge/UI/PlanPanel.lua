@@ -13,7 +13,7 @@ local money = UI.Money
 local function rankName(rank) return L[RANKS[rank.cap / 75]] end
 
 -- What the plan needs that the bags and the bank do not have, the largest shortage first.
-local function materialsText(plan)
+local function materialsText(plan, fs)
     local need, lines, short = Levelling.Materials(plan), {}, {}
     for item, count in pairs(need) do
         local have = PF.Game.Bags.Amounts(item)
@@ -29,7 +29,7 @@ local function materialsText(plan)
             table.insert(lines, L["and %d more"]:format(#short - i + 1))
             break
         end
-        table.insert(lines, UI.ItemName(entry.item) .. "  " .. UI.Paint(entry.missing, C.short))
+        table.insert(lines, UI.FitName(fs, G.inner - 8, "%s  %s", UI.ItemName(entry.item), UI.Paint(entry.missing, C.short)))
     end
     return table.concat(lines, "\n")
 end
@@ -175,7 +175,7 @@ function UI.PlanPanel(parent, onOpen, onTab)
                     or UI.Paint(L["Rough prices: no auction addon"], C.muted)))
             empty:SetText(#plan == 0 and L["The profession is at its top."] or "")
         end
-        materials:SetText(materialsText(plan))
+        materials:SetText(materialsText(plan, materials))
         local usable = selected ~= nil and selected.recipe ~= nil
         for _, button in pairs(buttons) do button:SetUsable(usable) end
         add.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])

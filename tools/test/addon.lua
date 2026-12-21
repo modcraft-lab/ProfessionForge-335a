@@ -723,6 +723,11 @@ test("queue runs different recipes of two professions, one click each", function
     craftOne(BRONZE, 31, smelted, { [BRONZE_BAR] = 2 })
     assert(Queue.IsCrafting(), "the batch goes on")
     equal(planText(), BRONZE .. "x1 " .. BRONZE_TUBE .. "x2/2")
+    local status
+    for _, f in ipairs(Client.frames) do
+        if type(f.text) == "string" and f.text:find(PF.L["Crafting: %s"]:format(Locales.Name("recipes", BRONZE)) .. "\n", 1, true) then status = f.text end
+    end
+    assert(status and status:find("\n" .. PF.L["%d left"]:format(1), 1, true), "the count stands on its own line: " .. tostring(status))
     craftOne(BRONZE, 32, smelted, { [BRONZE_BAR] = 2 })
     assert(not Queue.IsCrafting(), "the batch is over")
     equal(planText(), BRONZE_TUBE .. "x2/2")
@@ -1397,6 +1402,20 @@ test("the levelling tab next to the queue", function()
     click(window.plan.tabs.queue) -- the header button with the same word shows and hides the whole panel
     equal(char.tab, "queue")
     assert(Client.Visible(PF.L["Clear"]))
+end)
+
+test("long names are cut, numbers stay whole", function()
+    local fs = UIParent:CreateFontString(nil, "ARTWORK")
+    local text = PF.UI.FitName(fs, 120, "%s  %d", string.rep("Ж", 60), 12345)
+    assert(text:find("%.%.%.  12345$"), text)
+    fs:SetText(text)
+    assert(fs:GetStringWidth() <= 120, text)
+    equal(PF.UI.FitName(fs, 120, "%s  %d", "Ж", 5), "Ж  5", "a short name stays")
+    -- Every recipe name fits the status line before the number of the next craft.
+    for id in pairs(data) do
+        fs:SetText(PF.UI.FitName(fs, 324, PF.L["Next: %s, %d"], (Locales.Name("recipes", id)), 999))
+        assert(fs:GetStringWidth() <= 324 and fs.text:find(", 999$"), fs.text)
+    end
 end)
 
 function ListTests() return table.concat(order, "\n") end
