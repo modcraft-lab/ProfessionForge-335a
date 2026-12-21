@@ -56,8 +56,6 @@ function UI.QueuePanel(parent, onOpen, onTab)
     local refresh
 
     local tabs = UI.RightTabs(panel, onTab)
-    local clear = UI.Button(panel, G.third, Queue.Clear)
-    clear:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
     local list = UI.List(panel, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -111,7 +109,9 @@ function UI.QueuePanel(parent, onOpen, onTab)
     local secondary = UI.ButtonRow(panel, G.upper, {
         { "Shopping list", function() UI.ToggleShopping() end },
         { "Skip", function() Queue.Move(nextRow.entry, "last") end },
+        { "Clear", Queue.Clear },
     })
+    local secondaryOrder = { secondary["Shopping list"], secondary.Skip, secondary.Clear }
     -- Named, so a key can press it, see Bindings.xml.
     local go = UI.Button(panel, G.inner, function()
         if Queue.IsCrafting() then Queue.Stop() else Queue.Next() end
@@ -130,8 +130,6 @@ function UI.QueuePanel(parent, onOpen, onTab)
 
         _G.BINDING_NAME_PROFESSIONFORGE_NEXT = L["Queue: next or stop"]
         tabs:Refresh("queue")
-        clear.label:SetText(L["Clear"])
-        clear:SetUsable(#entries > 0)
         list:SetValues(rows, true)
         empty:SetText(#entries == 0 and L["The queue is empty. Choose a recipe and press \"To queue\"."] or "")
         for key, button in pairs(tools) do
@@ -162,6 +160,15 @@ function UI.QueuePanel(parent, onOpen, onTab)
         secondary.Skip.label:SetText(L["Skip"])
         secondary.Skip.hint = L["Move this craft to the end of the queue"]
         secondary.Skip:SetUsable(not crafting and nextRow ~= nil and #entries > 1)
+        secondary.Clear.label:SetText(L["Clear"])
+        secondary.Clear:SetUsable(#entries > 0)
+        UI.FitRow(secondaryOrder, G.inner)
+        local sx = G.margin
+        for _, b in ipairs(secondaryOrder) do
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", sx, G.upper)
+            sx = sx + b:GetWidth() + G.space
+        end
     end
     panel.Refresh = refresh
     return panel

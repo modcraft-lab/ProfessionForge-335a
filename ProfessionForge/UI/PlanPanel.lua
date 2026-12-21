@@ -65,17 +65,25 @@ local function showTooltip(row)
     GameTooltip:Show()
 end
 
--- Two tabs over the right column. onTab(key) is called with "queue" or "plan".
+-- Three tabs over the right column: queue, levelling plan and specializations.
 function UI.RightTabs(panel, onTab)
-    local tabs = {}
-    for i, key in ipairs({ "queue", "plan" }) do
+    local tabs, buttons = {}, {}
+    for i, key in ipairs({ "queue", "plan", "specs" }) do
         tabs[key] = UI.Button(panel, G.third, function() onTab(key) end)
-        tabs[key]:SetPoint("TOPLEFT", G.margin + (i - 1) * (G.third + G.space), -G.margin)
+        buttons[i] = tabs[key]
     end
     function tabs:Refresh(active)
         local count = #Queue.Entries()
         tabs.queue.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
         tabs.plan.label:SetText(L["Levelling"])
+        tabs.specs.label:SetText(L["Specializations"])
+        UI.FitRow(buttons, G.inner)
+        local x = G.margin
+        for _, button in ipairs(buttons) do
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", x, -G.margin)
+            x = x + button:GetWidth() + G.space
+        end
         for key, tab in pairs(tabs) do if type(tab) == "table" then tab:SetActive(key == active) end end
     end
     return tabs
@@ -88,8 +96,6 @@ function UI.PlanPanel(parent, onOpen, onTab)
     local refresh
 
     panel.tabs = UI.RightTabs(panel, onTab)
-    local restore = UI.Button(panel, G.third, function() Plan.Restore(line) end)
-    restore:SetPoint("TOPRIGHT", -G.margin, -G.margin)
     local summary = UI.Lines(panel, G.inner - 8)
     summary:SetPoint("TOPLEFT", G.margin + 4, -38)
 
@@ -143,19 +149,27 @@ function UI.PlanPanel(parent, onOpen, onTab)
 
     local buttons = UI.ButtonRow(panel, G.upper, {
         { "Exclude", function() Plan.Exclude(line, selected.recipe) end },
+        { "Return", function() Plan.Restore(line) end },
         { "Show recipe", function() onOpen(selected.recipe) end },
     })
+    local buttonOrder = { buttons.Exclude, buttons.Return, buttons["Show recipe"] }
     local add = UI.Button(panel, G.inner, function() Queue.Add(selected.recipe, selected.crafts) end)
     add:SetPoint("BOTTOMLEFT", G.margin, G.lower)
 
     function refresh()
         line = Core.char.profession
         panel.tabs:Refresh("plan")
-        restore.label:SetText(L["Return: %d"]:format(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) or 0))
-        restore:SetUsable(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) > 0)
         buttons.Exclude.label:SetText(L["Exclude"])
         buttons.Exclude.hint = L["Plan without this recipe"]
+        buttons.Return.label:SetText(L["Return: %d"]:format(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) or 0))
         buttons["Show recipe"].label:SetText(L["Show recipe"])
+        UI.FitRow(buttonOrder, G.inner)
+        local bx = G.margin
+        for _, b in ipairs(buttonOrder) do
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", bx, G.upper)
+            bx = bx + b:GetWidth() + G.space
+        end
         materialsTitle:SetText(L["Missing for the plan:"])
 
         plan = line ~= UI.FAVOURITES and Plan.For(line) or {}
@@ -186,7 +200,9 @@ function UI.PlanPanel(parent, onOpen, onTab)
         materialsTitle:SetText(needText ~= "" and L["Missing for the plan:"] or "")
         materials:SetText(needText)
         local usable = selected ~= nil and selected.recipe ~= nil
-        for _, button in pairs(buttons) do button:SetUsable(usable) end
+        buttons.Exclude:SetUsable(usable)
+        buttons.Return:SetUsable(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) > 0)
+        buttons["Show recipe"]:SetUsable(usable)
         add.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])
         add:SetUsable(usable)
     end

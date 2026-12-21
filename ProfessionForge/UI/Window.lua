@@ -44,6 +44,7 @@ local function arrange(settings)
     UI.Toggle(window.recipes, not settings)
     UI.Toggle(window.queue, not settings and Core.char.queueShown and Core.char.tab == "queue")
     UI.Toggle(window.plan, not settings and Core.char.queueShown and Core.char.tab == "plan")
+    UI.Toggle(window.specs, not settings and Core.char.queueShown and Core.char.tab == "specs")
     return wide
 end
 
@@ -93,6 +94,7 @@ local function refresh()
         window.recipes:Refresh()
         if window.queue:IsShown() then window.queue:Refresh() end
         if window.plan:IsShown() then window.plan:Refresh() end
+        if window.specs:IsShown() then window.specs:Refresh(window.recipes:SpecFilter() or false) end
     end
 end
 
@@ -185,7 +187,13 @@ local function create()
     end
     window.queue = UI.QueuePanel(window, follow, tab)
     window.plan = UI.PlanPanel(window, follow, tab)
-    for _, panel in ipairs({ window.queue, window.plan }) do
+    window.specs = UI.SpecsPanel(window, follow, tab, function(specId)
+        window.recipes:SetSpecFilter(specId)
+        refresh()
+    end, function(line)
+        UI.OpenProfession(line)
+    end)
+    for _, panel in ipairs({ window.queue, window.plan, window.specs }) do
         panel:SetPoint("TOPRIGHT", -EDGE, -HEADER)
         panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
         panel:SetWidth(G.column)

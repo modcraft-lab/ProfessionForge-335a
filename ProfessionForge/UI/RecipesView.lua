@@ -192,7 +192,8 @@ function UI.RecipesView(parent)
     local conditions = {} -- [key of CONDITIONS] = true
     local qualities = {}  -- [1..4] = true; empty shows every quality including enchants
     local query = ""
-    local list, details, search, back, empty, reset, count, legend, order, scopes, narrow, qualityButtons
+    local list, details, search, clearSearch, back, empty, reset, count, legend, order, scopes, narrow, qualityButtons
+    local specFilter -- optional specialization spell ID filter set from SpecsPanel
     local shown, groups = {}, {} -- recipes that passed the filters, also those inside collapsed groups
 
     local left = UI.Panel(view)
@@ -222,6 +223,7 @@ function UI.RecipesView(parent)
                 local q = Recipes.Quality(id)
                 if not q or not qualities[math.min(q, 4)] then return false end
             end
+            if specFilter and not PF.Engine.Specs.HasRecipe(specFilter, id) then return false end
             return true
         end)
         numbered = false
@@ -263,10 +265,16 @@ function UI.RecipesView(parent)
         UI.Toggle(back, #history > 0)
         details:SetBack(#history > 0)
         search.placeholder:SetText(L["Search by recipe or reagent"])
+        local hasQuery = query ~= ""
+        UI.Toggle(clearSearch, hasQuery)
+        clearSearch.hint = L["Clear search"]
+        count:ClearAllPoints()
+        count:SetPoint("RIGHT", hasQuery and -24 or -8, 0)
+        search:SetPoint("BOTTOMRIGHT", hasQuery and -52 or -34, 2)
         empty:SetText(emptyText(active))
         UI.Toggle(empty, #shown == 0)
         reset.label:SetText(L["Reset search"])
-        UI.Toggle(reset, #shown == 0 and (query ~= "" or next(conditions) ~= nil or next(qualities) ~= nil))
+        UI.Toggle(reset, #shown == 0 and (query ~= "" or next(conditions) ~= nil or next(qualities) ~= nil or specFilter ~= nil))
     end
 
     local function select(id)
@@ -329,6 +337,28 @@ function UI.RecipesView(parent)
     search.panel:SetPoint("TOPLEFT", G.margin, -G.margin)
     count = UI.Text(search.panel, nil, C.muted, "RIGHT") -- recipes in the list
     count:SetPoint("RIGHT", -8, 0)
+    clearSearch = CreateFrame("Button", nil, search.panel)
+    clearSearch:SetWidth(18)
+    clearSearch:SetHeight(18)
+    clearSearch:SetPoint("RIGHT", -3, 0)
+    clearSearch.label = UI.Text(clearSearch, "GameFontNormalSmall", C.muted, "CENTER")
+    clearSearch.label:SetAllPoints()
+    clearSearch.label:SetText("X")
+    clearSearch:SetScript("OnEnter", function(self)
+        self.label:SetTextColor(unpack(C.hoverText))
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.hint or "")
+        GameTooltip:Show()
+    end)
+    clearSearch:SetScript("OnLeave", function(self)
+        self.label:SetTextColor(unpack(C.muted))
+        GameTooltip:Hide()
+    end)
+    clearSearch:SetScript("OnClick", function()
+        search:SetText("")
+        search:ClearFocus()
+    end)
+    clearSearch:Hide()
     search:SetPoint("BOTTOMRIGHT", -34, 2)
     order = UI.Button(left, G.third, function()
         for i, key in ipairs(ORDERS) do
@@ -403,6 +433,7 @@ function UI.RecipesView(parent)
     reset = UI.Button(list, G.half, function()
         wipe(conditions)
         wipe(qualities)
+        specFilter = nil
         search:SetText("")
         refresh()
         selectFirst()
@@ -411,12 +442,22 @@ function UI.RecipesView(parent)
 
     -- line: a skill line or UI.FAVOURITES. recipe: set while following a reagent, so the way back is kept.
     function view:SetProfession(line, recipe)
+        if line ~= profession then specFilter = nil end
         profession = line
         if not recipe then wipe(history) end
         if recipe then select(recipe) end
         refresh()
         if not recipe then selectFirst() end
     end
+
+    -- Filters the list to the exclusive recipes of one specialization (or clears when nil / repeated).
+    function view:SetSpecFilter(specId)
+        specFilter = specFilter ~= specId and specId or nil
+        if specFilter then scope = "All" end
+        refresh()
+        selectFirst()
+    end
+    function view:SpecFilter() return specFilter end
 
     -- Opens a recipe of any profession and remembers the way back.
     function view:Follow(id)

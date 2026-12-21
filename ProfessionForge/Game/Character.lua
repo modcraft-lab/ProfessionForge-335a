@@ -4,6 +4,16 @@ PF.Game.Character = {}
 local Character = PF.Game.Character
 
 local completedQuests
+local activeQuests = {}
+
+local function scanQuestLog()
+    wipe(activeQuests)
+    local n = GetNumQuestLogEntries()
+    for i = 1, n or 0 do
+        local _, _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+        if not isHeader and questID then activeQuests[questID] = true end
+    end
+end
 
 function Character.Side() return (UnitFactionGroup("player")) end
 function Character.Knows(spell) return IsSpellKnown(spell) end
@@ -18,17 +28,30 @@ function Character.CompletedQuest(quest)
     return completedQuests ~= nil and completedQuests[quest] ~= nil
 end
 
--- What Sources.Missing compares with, for the profession of a recipe.
+function Character.InQuestLog(quest)
+    return activeQuests[quest] == true
+end
+
+-- What Sources.Missing and Specs.Chain compare with, for a profession or recipe.
 local who = {
     Standing = Character.Standing,
     Knows = Character.Knows,
     Achieved = function(achievement) return (select(4, GetAchievementInfo(achievement))) end,
     CompletedQuest = Character.CompletedQuest,
+    InQuestLog = Character.InQuestLog,
+    HasItem = function(item) return GetItemCount(item, true) > 0 end,
 }
-function Character.For(recipe)
-    local trade = TradeSkill.State(Recipes.Profession(recipe))
+function Character.ForProfession(line)
+    local trade = TradeSkill.State(line)
     who.rank, who.level = trade and trade.rank or 0, UnitLevel("player")
+    who.side = Character.Side()
+    who.race = select(2, UnitRace("player"))
+    who.class = select(2, UnitClass("player"))
     return who
+end
+
+function Character.For(recipe)
+    return Character.ForProfession(Recipes.Profession(recipe))
 end
 
 -- Kept until something that matters changes: the list asks for every recipe on each refresh.
@@ -47,12 +70,21 @@ function Character.OwnedItem(recipe)
     end
 end
 
-Core.On("READY", function() QueryQuestsCompleted() end)
+Core.On("READY", function()
+    scanQuestLog()
+    QueryQuestsCompleted()
+end)
 Core.On("TRADE_CHANGED", function() wipe(learnable) end)
 Core.OnEvent("QUEST_QUERY_COMPLETE", function()
     completedQuests = GetQuestsCompleted()
     wipe(learnable)
     Core.Emit("CHARACTER_CHANGED")
+end)
+Core.OnEvent("QUEST_LOG_UPDATE", function()
+    Core.Debounce("questlog", 0.2, function()
+        scanQuestLog()
+        Core.Emit("CHARACTER_CHANGED")
+    end)
 end)
 -- The client changes the level and the reputation a moment after these events.
 local function changed()

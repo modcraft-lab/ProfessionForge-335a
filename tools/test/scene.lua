@@ -140,6 +140,13 @@ local scenes = {
         press("All")
         PF.UI.OpenProfession(171)
     end,
+    specs = function()
+        ProfessionForgeCharDB.trades[164] = { rank = 260, max = 300, known = {} }
+        Client.learned["spell9787"] = "Weaponsmith"
+        ProfessionForgeCharDB.queueShown = true
+        ProfessionForgeCharDB.tab = "specs"
+        PF.UI.OpenProfession(164)
+    end,
     shopping = function() press("Shopping list") end,
 }
 function Scene(name)

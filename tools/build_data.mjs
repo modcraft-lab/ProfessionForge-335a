@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAcquisition } from './lib/acquire.mjs';
+import { readSpecs } from './lib/specs.mjs';
 import { readRecipes } from './lib/recipes.mjs';
 import { groupOf } from './lib/groups.mjs';
 import { readTable } from './lib/sql.mjs';
@@ -13,10 +14,11 @@ const { recipes, rejected, professions, names, words, displayIcon } = readRecipe
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
 const acquisition = readAcquisition(recipes);
+const specs = readSpecs(recipes, acquisition);
 const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
-// Items that only need a name: recipe items, what they are found in and what they cost.
-const mentioned = new Set([...ids, ...acquisition.patterns.keys(), ...acquisition.containers, ...[...acquisition.costs.values()].flatMap((c) => c.items.map(([id]) => id))]);
+// Items that only need a name: recipe items, what they are found in, what they cost, and specialization quest turn-ins.
+const mentioned = new Set([...ids, ...acquisition.patterns.keys(), ...acquisition.containers, ...[...acquisition.costs.values()].flatMap((c) => c.items.map(([id]) => id)), ...specs.items]);
 const namedItems = allItems.filter((r) => mentioned.has(r.entry));
 const ruItems = new Map(readTable('item_template_locale', ['ID', 'locale', 'Name', 'VerifiedBuild']).filter((r) => r.locale === 'ruRU').map((r) => [r.ID, r]));
 
@@ -30,7 +32,7 @@ names.items = {
   enUS: Object.fromEntries(namedItems.map((r) => [r.entry, r.name])),
   ruRU: Object.fromEntries(namedItems.map((r) => [r.entry, russian(r.entry)]).filter(([, n]) => n)),
 };
-Object.assign(names, acquisition.names);
+Object.assign(names, acquisition.names, specs.names);
 
 const str = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 const itemRow = new Map(items.map((r) => [r.entry, r]));
@@ -129,6 +131,22 @@ ${rows(new Map([...quests].map(([id, { name, ...q }]) => [id, q])))}
 -- [cost] = { honor, arena, items = { { item, count }, ... } }
 PF.Data.costs = {
 ${rows(costs)}
+}
+`);
+
+write('Data/Specs.lua', `${head}
+-- Specializations of the 5 professions that have them (Alchemy, Blacksmithing, Leatherworking, Tailoring, Engineering).
+-- [skill line] = { { id, icon, parent, skill, level, recipes, extra = { count, chance, max }, steps = { { quest, ... }, ... },
+--   unlearn = { copper... }, relearn, switchNpcs, switchObject, dropSubFirst }, ... }
+PF.Data.specs = {
+${rows(specs.byLine)}
+}
+
+-- Specialization quest availability conditions verified against AzerothCore.
+-- [quest] = { side, races, classes, minLevel, maxLevel, skill = { line, points }, prev, exclusive, minRep, maxRep,
+--   needsItem, forbidsItem, needsSpell, forbidsSpell, givers, items = { { item, count }, ... } }
+PF.Data.specQuests = {
+${rows(specs.quests)}
 }
 `);
 

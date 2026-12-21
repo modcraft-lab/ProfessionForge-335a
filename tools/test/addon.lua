@@ -1890,5 +1890,108 @@ test("F4 pricing: same-profession intermediates and unlisted-AH penalty", functi
     Plan.Forget()
 end)
 
+test("search clear button appears when typing and clears the search box", function()
+    PF.UI.OpenProfession(SMELTING)
+    press("All")
+    local all = #rows()
+    local clearBtn
+    for _, f in ipairs(Client.frames) do
+        if f.kind == "Button" and f.label and f.label.text == "X" and f.parent ~= ProfessionForgeWindow then
+            clearBtn = f
+            break
+        end
+    end
+    assert(clearBtn and not clearBtn:IsShown(), "search X is hidden while search is empty")
+    search(Locales.Name("recipes", BRONZE))
+    assert(clearBtn:IsShown(), "search X appears while text is typed")
+    assert(#rows() < all and #rows() >= 1, "list narrowed by search")
+    click(clearBtn)
+    assert(not clearBtn:IsShown(), "search X hides after clearing")
+    equal(#rows(), all, "all recipes return after clicking search X")
+end)
+
+test("M7 specializations: AzerothCore quests, switching costs, status and recipe filtering", function()
+    local Specs = PF.Engine.Specs
+    equal(#Specs.Professions(), 5, "5 professions have specializations")
+    -- Every specialization has valid icon, names, bilingual descriptions, verified quests, and valid switch targets.
+    local totalSpecs = 0
+    for _, line in ipairs(Specs.Professions()) do
+        for _, spec in ipairs(Specs.List(line)) do
+            totalSpecs = totalSpecs + 1
+            assert(spec.icon and spec.icon ~= "", "spec icon " .. spec.id)
+            local specName = Locales.Name("specs", spec.id)
+            local specDesc = Locales.Name("specDesc", spec.id)
+            assert(specName and specName ~= "" and specName:sub(1, 1) ~= "#", "spec name " .. spec.id)
+            assert(specDesc and specDesc ~= "" and specDesc:sub(1, 1) ~= "#", "spec desc " .. spec.id)
+            assert(#spec.steps >= 1, "spec has quest chain " .. spec.id)
+            assert(#Specs.SwitchWhere(spec, "Alliance") >= 1 and #Specs.SwitchWhere(spec, "Horde") >= 1, "switch target both sides " .. spec.id)
+        end
+    end
+    equal(totalSpecs, 16, "16 specializations total")
+
+    -- Check Engineering Gnomish (20219): Horde vs Alliance get distinct Show Your Work givers (Q3643 vs Q3641) and no StartItem 10789.
+    local gnomish = Specs.ById(20219).spec
+    local whoA = {
+        side = "Alliance", race = "Gnome", class = "MAGE", level = 80, rank = 215,
+        Knows = function() return false end, CompletedQuest = function() return false end,
+        InQuestLog = function() return false end, Standing = function() return 3 end,
+    }
+    local chainA = Specs.Chain(202, gnomish, whoA)
+    equal(#chainA, 2, "2 steps for Gnomish Engineering")
+    equal(#chainA[1].items, 0, "delivery StartItem 10789 is excluded from required items")
+    equal(chainA[1].status, "available", "step 1 available at skill 215")
+    equal(chainA[2].id, 3641, "Alliance gets Q3641 Tinkmaster Overspark")
+    equal(chainA[2].status, "locked", "step 2 locked before step 1")
+
+    local whoH = {
+        side = "Horde", race = "BloodElf", class = "PALADIN", level = 80, rank = 215,
+        Knows = function() return false end, CompletedQuest = function(q) return q == 3635 end,
+        InQuestLog = function(q) return q == 3643 end, Standing = function() return 3 end,
+    }
+    local chainH = Specs.Chain(202, gnomish, whoH)
+    equal(chainH[1].status, "done", "step 1 done")
+    equal(chainH[2].id, 3643, "Horde gets Q3643 Oglethorpe Obnoticus only")
+    equal(chainH[2].status, "active", "step 2 in quest log")
+
+    -- Check Blacksmithing Weapon Masters require Weaponsmith (9787) and level-tiered unlearn fees (25g/50g/100g).
+    local sword = Specs.ById(17039).spec
+    equal(Specs.UnlearnCost(sword, 50), 250000, "25g at level 50")
+    equal(Specs.UnlearnCost(sword, 60), 500000, "50g at level 60")
+    equal(Specs.UnlearnCost(sword, 80), 1000000, "100g at level 80")
+    local bsWho = {
+        side = "Horde", race = "Orc", class = "WARRIOR", level = 80, rank = 260,
+        Knows = function() return false end, CompletedQuest = function() return false end,
+        InQuestLog = function() return false end, Standing = function() return 3 end,
+    }
+    local swordChain = Specs.Chain(164, sword, bsWho)
+    equal(swordChain[1].status, "locked", "Master Swordsmith locked without Weaponsmith")
+    equal(swordChain[1].missing[1].kind, "spell", "missing Weaponsmith spell")
+    equal(swordChain[1].missing[1].spell, 9787, "specifically spell 9787")
+
+    -- Check Alchemy unlearn fee (150g) and proc bonuses from skill_extra_item_template.
+    local potion = Specs.ById(28675).spec
+    equal(Specs.UnlearnCost(potion, 80), 1500000, "Alchemy unlearn is 150g")
+    assert(potion.extra and potion.extra[1] > 50, "Potion Master extra procs loaded")
+
+    -- UI integration: open Specializations tab, verify empty state on Jewelcrafting and spec recipe filtering on Engineering.
+    ProfessionForgeCharDB.queueShown = true
+    ProfessionForgeCharDB.tab = "specs"
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    assert(Client.Visible(PF.L["This profession has no specializations. Professions with specializations:"]), "empty state on JC")
+
+    ProfessionForgeCharDB.trades[202] = { rank = 215, max = 300, known = {} }
+    Client.learned["spell20219"] = "Gnomish"
+    PF.UI.OpenProfession(202)
+    assert(Client.Visible(PF.L["What it gives"]), "specs panel details shown")
+    local gnomishCount = #gnomish.recipes
+    assert(gnomishCount >= 15, "gnomish has exclusive recipes")
+    press("Show spec recipes (%d)", gnomishCount)
+    equal(#rows(), gnomishCount, "recipe list filtered to Gnomish exclusive recipes")
+    press("Show all recipes")
+    assert(#rows() > gnomishCount + 100, "recipe list restored to all Engineering recipes")
+    Client.learned["spell20219"] = nil
+    ProfessionForgeCharDB.tab = "queue"
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

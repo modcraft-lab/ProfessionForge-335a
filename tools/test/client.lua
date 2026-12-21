@@ -380,12 +380,20 @@ end
 
 -- Client.letters = { { payment, { item, count }, ... }, ... }
 ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 end, os.date
-Client.letters, Client.side, Client.completedQuests = {}, "Horde", {}
+Client.letters, Client.side, Client.completedQuests, Client.questLog = {}, "Horde", {}, {}
+Client.race, Client.class = "BloodElf", "PALADIN"
 function GetRealmName() return "Realm" end
 function UnitName(unit) return unit == "npc" and Client.trainer and Client.trainer.name or "Hero" end
 function UnitFactionGroup() return Client.side end
+function UnitRace() return Client.race, Client.race end
+function UnitClass() return Client.class, Client.class end
 function QueryQuestsCompleted() end
 function GetQuestsCompleted() return Client.completedQuests end
+function GetNumQuestLogEntries() return #Client.questLog, #Client.questLog end
+function GetQuestLogTitle(i)
+    local qid = Client.questLog[i]
+    if qid then return "Quest " .. qid, 60, nil, nil, nil, nil, nil, nil, qid end
+end
 function GetInboxNumItems() return #Client.letters, #Client.letters end
 function GetInboxHeaderInfo(i) return "package", "stationery", "sender", "subject", 0, Client.letters[i][1], 30 end
 function GetInboxItem(i, j) return "name", "texture", Client.letters[i][j + 1][2], 1, 1 end
