@@ -1,7 +1,7 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local Queue, Plan, Shopping = PF.Game.Queue, PF.Game.Plan, PF.Game.Shopping
+local Queue, Plan, Shopping, Bags, Storage = PF.Game.Queue, PF.Game.Plan, PF.Game.Shopping, PF.Game.Bags, PF.Game.Storage
 
 -- The list opens by itself in these places.
 local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
@@ -10,14 +10,31 @@ local window
 local openedHere -- the place that opened the window, so it closes together with that place
 local mode, planLine = "queue", nil
 
-local function currentList()
-    if mode == "plan" and planLine then return Plan.Shopping(planLine) end
+local function currentRows()
+    if mode == "plan" and planLine then
+        local rows, missing, take = {}, {}, {}
+        for _, e in ipairs((Plan.Checklist(planLine))) do
+            if e.missing > 0 then missing[e.item] = e.missing end
+            if e.take > 0 then take[e.item] = e.take end
+            if e.missing > 0 or e.take > 0 then table.insert(rows, e) end
+        end
+        return rows, missing, take
+    end
     local _, missing, take = Queue.Plan()
-    return missing, take
+    local rows = {}
+    for _, item in ipairs(UI.ShoppingItems(missing, take)) do
+        local miss, tk = missing[item] or 0, take[item] or 0
+        table.insert(rows, {
+            item = item, missing = miss, take = tk,
+            others = Storage.Elsewhere(item),
+            sold = Bags.Sold(item) ~= nil,
+        })
+    end
+    return rows, missing, take
 end
 
 local function refresh()
-    local missing, take = currentList()
+    local rows, missing, take = currentRows()
     local place = Shopping.Place()
     local offers, cost = Shopping.Offers(missing)
     window.missing, window.take, window.offers = missing, take, offers
@@ -26,7 +43,8 @@ local function refresh()
     else
         window.title:SetText(L["Shopping list"])
     end
-    window.list:SetValues(UI.ShoppingItems(missing, take), true)
+    window.list:SetValues(rows, true)
+    window.legend()
     local emptyText = mode == "plan" and L["Everything for the plan is in the bags."] or L["Everything for the queue is in the bags."]
     window.empty:SetText(#window.list.values == 0 and emptyText or "")
 
@@ -50,7 +68,7 @@ end
 local function create()
     window = UI.Panel(UIParent, "ProfessionForgeShopping", true)
     window:SetWidth(G.column + 2 * G.margin)
-    window:SetHeight(420)
+    window:SetHeight(436)
     window:SetFrameStrata("DIALOG")
     UI.Movable(window, "shoppingPosition", { "RIGHT", "RIGHT", -60, 40 })
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
@@ -61,35 +79,35 @@ local function create()
 
     local panel = UI.Panel(window)
     panel:SetPoint("TOPLEFT", G.margin, -40)
-    panel:SetPoint("BOTTOMRIGHT", -G.margin, 78)
+    panel:SetPoint("BOTTOMRIGHT", -G.margin, 94)
     window.list = UI.List(panel, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetWidth(20)
         row.icon:SetHeight(20)
         row.icon:SetPoint("LEFT", 4, 0)
-        row.count = UI.Text(row, nil, nil, "RIGHT")
-        row.count:SetPoint("RIGHT", -6, 0)
+        row.cells = UI.MaterialCells(row)
         row.name = UI.Text(row)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-        row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
         row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.value) end)
+        row:SetScript("OnEnter", function(self) if self.value then UI.ShowReagentTooltip(self, self.value.item) end end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    end, function(row, item)
-        local offer = window.offers[item]
-        UI.SetIcon(row.icon, PF.Data.items[item][1])
-        row.name:SetText(UI.ItemName(item))
-        row.count:SetText(UI.ShoppingAmounts(item, window.missing[item], window.take[item])
-            .. (offer and "  " .. UI.Money(offer.cost) or ""))
-    end, function(item)
-        if UI.LinkItem(item) then return end
-        Shopping.Search(GetItemInfo(item) or PF.Locales.ClientName("items", item))
+    end, function(row, entry)
+        local offer = window.offers[entry.item]
+        UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
+        row.name:SetText(UI.ItemName(entry.item))
+        entry.offerCost = offer and offer.cost or nil
+        local used = row.cells:Set(entry, 6)
+        row.name:SetPoint("RIGHT", -used - 4, 0)
+    end, function(entry)
+        if UI.LinkItem(entry.item) then return end
+        Shopping.Search(GetItemInfo(entry.item) or PF.Locales.ClientName("items", entry.item))
     end)
     window.list:SetPoint("TOPLEFT", G.margin, -G.margin)
     window.list:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
     window.empty = UI.Lines(window.list, G.inner - 40, nil, C.muted, "CENTER")
     window.empty:SetPoint("TOP", 0, -40)
 
+    window.legend = UI.PlaceLegend(window, G.margin + 8, 76, G.inner, { "bags", "bank", "others", "vendor" })
     window.hint = UI.Lines(window, G.inner, nil, C.muted, "CENTER")
     window.hint:SetPoint("BOTTOM", 0, 42)
     window.go = UI.Button(window, G.column, function()

@@ -25,8 +25,24 @@ ProfessionForgeCharDB.favourites[known[4]], ProfessionForgeCharDB.favourites[kno
 PF.UI.OpenProfession(JEWELCRAFTING, known[4])
 
 local function press(text) local w = Client.Visible(PF.L[text]).parent; w.scripts.OnClick(w) end
+local function pressFilter(text)
+    local f = Client.Visible(PF.L["Filters"])
+    if not f then
+        for _, w in ipairs(Client.frames) do
+            if type(w.text) == "string" and w.text:find("^" .. PF.L["Filters"]:gsub("([%%%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")) and w:IsVisible() then f = w; break end
+        end
+    end
+    local btn = f.parent
+    btn.scripts.OnClick(btn)
+    press(text)
+    btn.scripts.OnClick(btn)
+end
 local scenes = {
     recipes = function() end,
+    filters = function()
+        local f = Client.Visible(PF.L["Filters"]).parent
+        f.scripts.OnClick(f)
+    end,
     amount = function() -- reagents for 14 crafts, the slider at 6
         for item, need in PF.Engine.Recipes.Reagents(known[4]) do Client.bags[item] = need * 14 end
         PF.UI.OpenProfession(JEWELCRAFTING, known[4])
@@ -35,8 +51,7 @@ local scenes = {
     empty = function() Queue.Clear() end,
     learn = function() -- recipes still to learn, by source; the chosen one is sold for reputation
         press("Unknown")
-        press("By group")
-        press("By skill")
+        pressFilter("By source")
         Client.standings = { [932] = 8, [934] = 5 }
         for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do
             local best = PF.Engine.Sources.Kind(id, "Horde") == "vendor" and PF.Engine.Sources.Of(id, "Horde")[1]
@@ -45,16 +60,14 @@ local scenes = {
     end,
     drop = function()
         press("Unknown")
-        press("By group")
-        press("By skill")
+        pressFilter("By source")
         for _, id in ipairs(PF.Engine.Recipes.List(JEWELCRAFTING)) do
             if PF.Engine.Sources.Kind(id, "Horde") == "drop" and #PF.Engine.Sources.Of(id, "Horde") > 2 and PF.Engine.Sources.Of(id, "Horde")[1].place then return PF.UI.OpenProfession(JEWELCRAFTING, id) end
         end
     end,
     talk = function()
         press("Unknown")
-        press("By group")
-        press("By skill")
+        pressFilter("By source")
         PF.UI.OpenProfession(197, 56017)
     end,
     trainer = function()
@@ -97,7 +110,8 @@ local scenes = {
         for _, id in ipairs(known) do
             if #PF.Locales.Name("recipes", id) > #PF.Locales.Name("recipes", longest) then longest = id end
         end
-        ProfessionForgeCharDB.tab = "plan"
+        ProfessionForgeCharDB.tab = "craft"
+        ProfessionForgeCharDB.queueShown = true
         PF.UI.OpenProfession(JEWELCRAFTING, longest)
         ProfessionForgeWindow:ClearAllPoints() -- the whole window on the screen of the picture
         ProfessionForgeWindow:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -60)

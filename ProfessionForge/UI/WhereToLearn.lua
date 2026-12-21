@@ -96,11 +96,29 @@ local function sorted(recipe)
     return list, closed
 end
 
+local COLLAPSE_AT = 3 -- show top 3 nearest trainers/vendors, collapse the rest under "+ Show N more"
+
 -- List rows: { left, right, color } for a heading, and the same with source for a place to go.
-local function rowsFor(recipe)
+local function rowsFor(recipe, expanded)
     local rows, who = {}, Character.For(recipe)
     local list, closed = sorted(recipe)
-    local previous
+    local previous, shownInGroup, hiddenInGroup = nil, 0, 0
+    local function flushHidden(groupKey)
+        if hiddenInGroup > 0 then
+            table.insert(rows, {
+                left = L["+ Show %d more..."]:format(hiddenInGroup),
+                color = C.title,
+                toggleGroup = groupKey,
+            })
+        elseif expanded[groupKey] and shownInGroup > COLLAPSE_AT then
+            table.insert(rows, {
+                left = L["Hide extra"],
+                color = C.muted,
+                toggleGroup = groupKey,
+            })
+        end
+        shownInGroup, hiddenInGroup = 0, 0
+    end
     for _, source in ipairs(list) do
         local heading = table.concat({
             source.kind, source.item or "", source.price or "", source.cost or "",
@@ -108,6 +126,7 @@ local function rowsFor(recipe)
             source.faction or "", source.standing or "", source.questDone or "", source.achievement or "", source.event or "",
         }, ":")
         if heading ~= previous then
+            if previous then flushHidden(previous) end
             previous = heading
             local ask = price(source)
             table.insert(rows, { left = L[UI.kinds[source.kind].name], right = ask, color = UI.kinds[source.kind].color })
@@ -128,8 +147,15 @@ local function rowsFor(recipe)
                 table.insert(rows, { left = UI.Paint(L["After the quest: %s"]:format((Locales.Name("quests", source.questDone))), done and C.enough or C.short) })
             end
         end
-        table.insert(rows, { left = source.owner, right = source.where, source = source })
+        local collapsible = source.kind == "trainer" or source.kind == "vendor"
+        if collapsible and not expanded[heading] and shownInGroup >= COLLAPSE_AT then
+            hiddenInGroup = hiddenInGroup + 1
+        else
+            shownInGroup = shownInGroup + 1
+            table.insert(rows, { left = source.owner, right = source.where, source = source })
+        end
     end
+    if previous then flushHidden(previous) end
     if #rows == 0 then table.insert(rows, { left = L[UI.kinds[closed and "otherside" or "none"].name], color = C.muted }) end
     return rows
 end
@@ -175,8 +201,13 @@ function UI.WhereToLearn(parent)
     local view = CreateFrame("Frame", nil, parent)
     local title = UI.Text(view, "GameFontNormalSmall", C.title)
     title:SetPoint("TOPLEFT", 4, 0)
-    local list = UI.List(view, createRow, fillRow, function(value)
-        if value.item then
+    local recipe, expanded = nil, {}
+    local list
+    list = UI.List(view, createRow, fillRow, function(value)
+        if value.toggleGroup then
+            expanded[value.toggleGroup] = not expanded[value.toggleGroup] or nil
+            if recipe then list:SetValues(rowsFor(recipe, expanded), true) end
+        elseif value.item then
             UI.LinkItem(value.item)
         elseif value.source and value.source.starter then
             UI.LinkItem(value.source.starter)
@@ -184,12 +215,12 @@ function UI.WhereToLearn(parent)
     end)
     list:SetPoint("TOPLEFT", 0, -16)
     list:SetPoint("BOTTOMRIGHT", 0, 0)
-    local recipe
     function view:SetRecipe(id)
+        if id ~= recipe then wipe(expanded) end
         local owned = Character.OwnedItem(id)
         title:SetText(owned and L["You already have: %s"]:format(UI.ItemName(owned)) or L["Where to learn"])
         title:SetTextColor(unpack(owned and C.enough or C.title))
-        list:SetValues(rowsFor(id), id == recipe)
+        list:SetValues(rowsFor(id, expanded), id == recipe)
         recipe = id
     end
     return view

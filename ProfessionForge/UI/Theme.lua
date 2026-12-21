@@ -5,6 +5,9 @@ local UI = PF.UI
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local ICONS = "Interface\\Icons\\"
 UI.STAR = "Interface\\AddOns\\ProfessionForge\\Media\\Star"
+UI.CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
+UI.CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+UI.SORT_ARROW = "Interface\\Buttons\\UI-SortArrow"
 
 -- Dark bronze and gold, shared with DungeonJourney.
 UI.colors = {
@@ -421,4 +424,75 @@ function UI.EditBox(parent, width, onChange)
         onChange(self:GetText())
     end)
     return box
+end
+
+-- Visual progression chain gutter for a list row: vertical trunk lines, optional horizontal branch, and circular node.
+-- Uses built-in 3.3.5a TempPortraitAlphaMask (anti-aliased circle) + WHITE8X8 lines (zero new media files).
+function UI.TimelineNode(row)
+    local tl = {}
+    -- Strict 3.3.5a draw-layer separation (no sublevels in 3.3.5a):
+    -- row.mark (BACKGROUND) < lines (BORDER) < outer circle (ARTWORK) < hollow center & check (OVERLAY).
+    local lineTop = row:CreateTexture(nil, "BORDER")
+    lineTop:SetTexture(FLAT)
+    lineTop:SetWidth(2)
+    lineTop:SetPoint("TOP", row, "TOPLEFT", 12, 0)
+    lineTop:SetPoint("BOTTOM", row, "LEFT", 12, 0)
+
+    local lineBot = row:CreateTexture(nil, "BORDER")
+    lineBot:SetTexture(FLAT)
+    lineBot:SetWidth(2)
+    lineBot:SetPoint("TOP", row, "LEFT", 12, 0)
+    lineBot:SetPoint("BOTTOM", row, "BOTTOMLEFT", 12, 0)
+
+    local branch = row:CreateTexture(nil, "BORDER")
+    branch:SetTexture(FLAT)
+    branch:SetHeight(2)
+    branch:SetWidth(12)
+    branch:SetPoint("LEFT", row, "LEFT", 12, 0)
+
+    local outer = row:CreateTexture(nil, "ARTWORK")
+    outer:SetTexture(UI.CIRCLE)
+    local inner = row:CreateTexture(nil, "OVERLAY")
+    inner:SetTexture(UI.CIRCLE)
+    inner:SetVertexColor(0.068, 0.058, 0.046, 1)
+    local check = row:CreateTexture(nil, "OVERLAY")
+    check:SetTexture(UI.CHECK)
+    check:SetWidth(12)
+    check:SetHeight(12)
+
+    function tl:Set(opts)
+        if not opts then
+            lineTop:Hide(); lineBot:Hide(); branch:Hide(); outer:Hide(); inner:Hide(); check:Hide()
+            return
+        end
+        local lc = opts.lineColor or C.panelEdge
+        lineTop:SetVertexColor(lc[1], lc[2], lc[3], 0.75)
+        lineBot:SetVertexColor(lc[1], lc[2], lc[3], 0.75)
+        branch:SetVertexColor(lc[1], lc[2], lc[3], 0.75)
+        UI.Toggle(lineTop, opts.top == true)
+        UI.Toggle(lineBot, opts.bottom == true)
+        UI.Toggle(branch, opts.branch == true)
+
+        local x = opts.branch and 26 or 12
+        local size = opts.size or (opts.branch and 10 or 12)
+        local c = opts.color or C.title
+        outer:ClearAllPoints()
+        outer:SetPoint("CENTER", row, "LEFT", x, 0)
+        outer:SetWidth(size)
+        outer:SetHeight(size)
+        outer:SetVertexColor(c[1], c[2], c[3], 1)
+        UI.Toggle(outer, not opts.checked)
+
+        inner:ClearAllPoints()
+        inner:SetPoint("CENTER", row, "LEFT", x, 0)
+        inner:SetWidth(math.max(4, size - 4))
+        inner:SetHeight(math.max(4, size - 4))
+        UI.Toggle(inner, opts.hollow == true and not opts.checked)
+
+        check:ClearAllPoints()
+        check:SetPoint("CENTER", row, "LEFT", x, 0)
+        UI.Toggle(check, opts.checked == true)
+    end
+    tl:Set(nil)
+    return tl
 end

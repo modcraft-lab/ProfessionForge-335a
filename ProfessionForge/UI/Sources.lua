@@ -68,14 +68,22 @@ function UI.SourceCells(row)
     return cells
 end
 
--- Icons with their names in equal parts of the column.
+-- Icons with their names in equal parts of a container. keys: optional subset of UI.sources keys.
 -- Returns a function that sets the words, and with a width also spreads the marks over it again.
-function UI.SourceLegend(parent, x, y, width)
+function UI.PlaceLegend(parent, x, y, width, keys)
+    local chosen = {}
+    if keys then
+        local wanted = {}
+        for _, k in ipairs(keys) do wanted[k] = true end
+        for _, s in ipairs(UI.sources) do if wanted[s.key] then table.insert(chosen, s) end end
+    else
+        chosen = UI.sources
+    end
     local parts, marks = {}, {}
     local function place(across)
-        for i, mark in ipairs(marks) do mark:SetPoint("BOTTOMLEFT", x + (i - 1) * across / #UI.sources, y) end
+        for i, mark in ipairs(marks) do mark:SetPoint("BOTTOMLEFT", x + (i - 1) * across / #chosen, y) end
     end
-    for i, source in ipairs(UI.sources) do
+    for i, source in ipairs(chosen) do
         marks[i] = icon(parent, source)
         local text = UI.Text(parent, nil, C.muted)
         text:SetPoint("LEFT", marks[i], "RIGHT", 3, 0)
@@ -86,6 +94,116 @@ function UI.SourceLegend(parent, x, y, width)
         for text, name in pairs(parts) do text:SetText(L[name]) end
         if across then place(across) end
     end
+end
+
+function UI.SourceLegend(parent, x, y, width)
+    return UI.PlaceLegend(parent, x, y, width)
+end
+
+local SOURCE_BY_KEY = {}
+for _, s in ipairs(UI.sources) do SOURCE_BY_KEY[s.key] = s end
+
+-- Unified icon-based material readiness cells on the right side of a row (Plan checklist, Shopping, Queue, Specs).
+-- Replaces prose like "in bank: 2  others: 4  merchant: 44" with the same colored icons used in the recipe list.
+-- info = { need, have, bags, bank, others, take, missing, sold, ready, offerCost }
+-- Returns total width used on the right so the caller can anchor row.name without ever colliding.
+function UI.MaterialCells(row)
+    local cells = {}
+    local offer = UI.Text(row, nil, C.text, "RIGHT")
+    local ratio = UI.Text(row, nil, C.text, "RIGHT")
+    local check = row:CreateTexture(nil, "ARTWORK")
+    check:SetTexture(UI.CHECK)
+    check:SetWidth(13)
+    check:SetHeight(13)
+
+    local badges = {}
+    for _, key in ipairs({ "vendor", "others", "bank" }) do
+        local src = SOURCE_BY_KEY[key]
+        badges[key] = {
+            icon = icon(row, src),
+            text = UI.Text(row, nil, src.color, "RIGHT"),
+        }
+    end
+
+    local function placeRight(widget, x)
+        widget:ClearAllPoints()
+        widget:SetPoint("RIGHT", row, "RIGHT", -x, 0)
+    end
+
+    function cells:Set(info, rightPad)
+        local x = rightPad or 6
+        if not info then
+            offer:Hide(); ratio:Hide(); check:Hide()
+            for _, b in pairs(badges) do b.icon:Hide(); b.text:Hide() end
+            return x
+        end
+
+        -- 1. Optional live merchant offer price (at an open merchant).
+        if info.offerCost and info.offerCost > 0 then
+            offer:SetText(UI.Money(info.offerCost))
+            offer:Show()
+            placeRight(offer, x)
+            x = x + math.ceil(offer:GetStringWidth()) + 8
+        else
+            offer:Hide()
+        end
+
+        -- 2. Main readiness / shortage indicator: "have / need" when need is known, else "-missing" or vendor badge.
+        local need = info.need
+        local missing = info.missing or 0
+        if need then
+            local have = info.have or 0
+            local ready = info.ready or have >= need
+            ratio:SetText(have .. " / " .. need)
+            ratio:SetTextColor(unpack(ready and C.enough or have > 0 and C.text or C.short))
+            ratio:Show()
+            placeRight(ratio, x)
+            x = x + math.ceil(ratio:GetStringWidth()) + 4
+            if ready then
+                check:Show()
+                placeRight(check, x)
+                x = x + 15
+            else
+                check:Hide()
+            end
+            x = x + 4
+        else
+            check:Hide()
+            if missing > 0 and not info.sold then
+                ratio:SetText("-" .. missing)
+                ratio:SetTextColor(unpack(C.short))
+                ratio:Show()
+                placeRight(ratio, x)
+                x = x + math.ceil(ratio:GetStringWidth()) + 8
+            else
+                ratio:Hide()
+            end
+        end
+
+        -- 3. Unified source icons (only when relevant): yellow Vendor coin, violet Others, blue Bank.
+        local show = {
+            vendor = (missing > 0 and info.sold) and missing or 0,
+            others = (not info.ready and (info.others or 0) > 0) and (missing > 0 and math.min(info.others, missing) or info.others) or 0,
+            bank = (info.take or 0) > 0 and info.take or 0,
+        }
+        for _, key in ipairs({ "vendor", "others", "bank" }) do
+            local b, n = badges[key], show[key]
+            if n and n > 0 then
+                b.icon:Show()
+                b.text:Show()
+                placeRight(b.icon, x)
+                x = x + ICON + 2
+                b.text:SetText(n)
+                placeRight(b.text, x)
+                x = x + math.ceil(b.text:GetStringWidth()) + 8
+            else
+                b.icon:Hide()
+                b.text:Hide()
+            end
+        end
+        return x
+    end
+    return cells
 end
 
 -- Tooltip lines for a recipe: what each place adds, in words.

@@ -3,17 +3,29 @@ local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
 local TradeSkill, Queue, Shopping = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping
 
-local EDGE, HEADER, HEIGHT, ICON = 12, 56, 620, 26
-local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns
-local NARROW = WIDTH - G.column - G.gap          -- without the queue
-local MAX_EXTRA = 320                            -- how much wider the left column can be dragged
-local DRAG_STEP = 0.02                           -- seconds between two looks at the cursor while the gap is dragged
+local EDGE, HEADER, MODE_BAR, HEIGHT, ICON = 12, 56, 30, 636, 26
+local CONTENT_TOP = HEADER + MODE_BAR
+local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns (also full width for Plan, Specs, Settings)
+local NARROW = WIDTH - G.column - G.gap          -- Craft without the queue drawer
+local MAX_EXTRA = 320                            -- how much wider the left column can be dragged in Craft
+local DRAG_STEP = 0.02                           -- seconds between two looks at the cursor while dragging
+local MODES = {
+    { key = "craft", label = "Craft" },
+    { key = "plan", label = "Levelling" },
+    { key = "specs", label = "Specializations" },
+}
 local window, drag
 
-local function extra() return Core.char.extra or 0 end
+local function currentMode()
+    local tab = Core.char and Core.char.tab
+    if tab == "plan" or tab == "specs" then return tab end
+    return "craft"
+end
+
+local function extra() return currentMode() == "craft" and not (window and window.settings and window.settings:IsShown()) and (Core.char.extra or 0) or 0 end
 local function base(wide) return wide and WIDTH or NARROW end
 
--- Everything that depends on the width of the left column. more: pixels it is wider than the others.
+-- Everything that depends on the width of the window and left column.
 local function layout(wide, more)
     local step = (G.column + more - ICON) / (#window.order - 1)
     for i, line in ipairs(window.order) do window.professions[line]:SetPoint("TOPLEFT", EDGE + (i - 1) * step, -17) end
@@ -24,27 +36,39 @@ local function layout(wide, more)
     if wide then window.skill:SetPoint("TOP", window, "TOPLEFT", middle, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
     window.recipes:SetWidth(2 * G.column + G.gap + more)
     window.recipes:SetExtra(more)
-    window.splitter:SetPoint("TOPLEFT", EDGE + G.column + more, -HEADER)
+    window.splitter:SetPoint("TOPLEFT", EDGE + G.column + more, -CONTENT_TOP)
     window.splitter:SetPoint("BOTTOMLEFT", EDGE + G.column + more, EDGE)
+
+    local barW = base(wide) + more - 2 * EDGE
+    local buttons = {}
+    for i, m in ipairs(MODES) do buttons[i] = window.modes[m.key] end
+    UI.FitRow(buttons, math.min(barW, 420))
+    local x = EDGE
+    for _, b in ipairs(buttons) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", x, -HEADER - 2)
+        x = x + b:GetWidth() + G.space
+    end
 end
 
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
--- Three columns, or two without the queue. The settings always take three.
--- With two, the buttons stand above the skill bar, and the bar also shows the name of the profession.
+-- Craft uses 2 columns (or 3 with the queue drawer); Levelling, Specializations and Settings use full 3-column width.
 local function arrange(settings)
-    local wide = settings or Core.char.queueShown
+    local mode = currentMode()
+    local isCraft = not settings and mode == "craft"
+    local wide = settings or mode ~= "craft" or Core.char.queueShown
     window:SetWidth(base(wide) + extra())
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
     window.skill:SetWidth(wide and G.inner or G.column)
     layout(wide, extra())
-    UI.Toggle(window.splitter, not settings)
+    UI.Toggle(window.splitter, isCraft)
     UI.Toggle(window.title, wide)
-    UI.Toggle(window.recipes, not settings)
-    UI.Toggle(window.queue, not settings and Core.char.queueShown and Core.char.tab == "queue")
-    UI.Toggle(window.plan, not settings and Core.char.queueShown and Core.char.tab == "plan")
-    UI.Toggle(window.specs, not settings and Core.char.queueShown and Core.char.tab == "specs")
+    UI.Toggle(window.recipes, isCraft)
+    UI.Toggle(window.queue, isCraft and Core.char.queueShown)
+    UI.Toggle(window.plan, not settings and mode == "plan")
+    UI.Toggle(window.specs, not settings and mode == "specs")
     return wide
 end
 
@@ -52,6 +76,7 @@ local function refreshHeader()
     local profession = Core.char.profession
     local state = not isFavourites() and TradeSkill.State(profession)
     local settings = window.settings:IsShown()
+    local mode = currentMode()
     local wide = arrange(settings)
     local name = isFavourites() and L["Favourites"] or (Locales.Name("professions", profession))
     window.title:SetText(name)
@@ -66,9 +91,16 @@ local function refreshHeader()
     window.options:SetActive(settings)
     local count = #Queue.Entries()
     window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
-    window.toggle.hint = L["Show or hide the queue and the levelling plan"]
-    window.toggle:SetActive(Core.char.queueShown and not settings)
+    window.toggle.hint = L["Show or hide the queue"]
+    window.toggle:SetActive(mode == "craft" and Core.char.queueShown and not settings)
     UI.FitRow({ window.toggle, window.options, window.standard }, G.column - 22 - G.space)
+
+    for _, m in ipairs(MODES) do
+        local b = window.modes[m.key]
+        b.label:SetText(L[m.label])
+        b:SetActive(not settings and mode == m.key)
+    end
+    layout(wide, extra())
 
     local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
@@ -90,12 +122,20 @@ local function refresh()
     refreshHeader()
     if window.settings:IsShown() then
         window.settings:Refresh()
-    else
+    elseif currentMode() == "craft" then
         window.recipes:Refresh()
         if window.queue:IsShown() then window.queue:Refresh() end
-        if window.plan:IsShown() then window.plan:Refresh() end
-        if window.specs:IsShown() then window.specs:Refresh(window.recipes:SpecFilter() or false) end
+    elseif currentMode() == "plan" then
+        window.plan:Refresh()
+    elseif currentMode() == "specs" then
+        window.specs:Refresh(window.recipes:SpecFilter() or false)
     end
+end
+
+local function setMode(key)
+    Core.char.tab = key
+    window.settings:Hide()
+    refresh()
 end
 
 local function create()
@@ -130,8 +170,6 @@ local function create()
     -- Middle: name and skill.
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
     window.skill = UI.Bar(window, G.inner, 14)
-    -- A click puts a link to the profession into the chat, as the button of the standard window does. The client
-    -- links only the profession open in it, so another one shown here (or one not learned) gets no link.
     local function link()
         return Core.char.profession == TradeSkill.Current() and TradeSkill.Link() or nil
     end
@@ -149,7 +187,7 @@ local function create()
     end)
     window.skill:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Right: three equal buttons and the cross.
+    -- Right utility buttons: Queue drawer toggle, Settings, Standard window, Close.
     local close = UI.Button(window, 22, function() window:Hide() end)
     close.label:SetText("X")
     window.close = close
@@ -165,48 +203,73 @@ local function create()
     end)
     window.options:SetPoint("RIGHT", window.standard, "LEFT", -G.space, 0)
     window.toggle = UI.Button(window, wide, function()
-        Core.char.queueShown = window.settings:IsShown() or not Core.char.queueShown
+        if window.settings:IsShown() or currentMode() ~= "craft" then
+            Core.char.tab = "craft"
+            Core.char.queueShown = true
+        else
+            Core.char.queueShown = not Core.char.queueShown
+        end
         window.settings:Hide()
         refresh()
     end)
     window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
         drag = nil
-        -- Also runs when the whole interface is hidden; the window is still "shown" then.
         if not self:IsShown() then TradeSkill.Close() end
     end)
 
+    -- Workspace mode bar: Craft | Levelling | Specializations + thin gold divider rule.
+    window.modes = {}
+    for _, m in ipairs(MODES) do
+        local key = m.key
+        window.modes[key] = UI.Button(window, 110, function() setMode(key) end)
+    end
+    local rule = window:CreateTexture(nil, "ARTWORK")
+    rule:SetTexture("Interface\\Buttons\\WHITE8X8")
+    rule:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.65)
+    rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP + 4)
+    rule:SetPoint("TOPRIGHT", -EDGE, -CONTENT_TOP + 4)
+
+    -- Workspace 1: Craft (left recipe list + middle recipe card + slide-out Queue drawer on the right).
     window.recipes = UI.RecipesView(window)
-    window.recipes:SetPoint("TOPLEFT", EDGE, -HEADER)
+    window.recipes:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP)
     window.recipes:SetPoint("BOTTOMLEFT", EDGE, EDGE)
     window.recipes:SetWidth(2 * G.column + G.gap)
-    local function follow(recipe) window.recipes:Follow(recipe) end
-    local function tab(key)
-        Core.char.tab = key
+    local function openInCraft(recipe)
+        Core.char.tab = "craft"
+        window.settings:Hide()
+        window.recipes:Follow(recipe)
         refresh()
     end
-    window.queue = UI.QueuePanel(window, follow, tab)
-    window.plan = UI.PlanPanel(window, follow, tab)
-    window.specs = UI.SpecsPanel(window, follow, tab, function(specId)
+    window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
+    window.queue:SetPoint("TOPRIGHT", -EDGE, -CONTENT_TOP)
+    window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
+    window.queue:SetWidth(G.column)
+
+    -- Workspaces 2, 3, 4: full-width Levelling, Specializations and Settings.
+    window.plan = UI.PlanPanel(window, openInCraft)
+    window.specs = UI.SpecsPanel(window, openInCraft, function(specId)
         window.recipes:SetSpecFilter(specId)
+        if window.recipes:SpecFilter() then
+            Core.char.tab = "craft"
+            window.settings:Hide()
+        end
         refresh()
     end, function(line)
         UI.OpenProfession(line)
     end)
-    for _, panel in ipairs({ window.queue, window.plan, window.specs }) do
-        panel:SetPoint("TOPRIGHT", -EDGE, -HEADER)
-        panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
-        panel:SetWidth(G.column)
-    end
     window.settings = UI.SettingsView(window, function()
         applyLook()
         refresh()
     end)
-    window.settings:SetPoint("TOPLEFT", EDGE, -HEADER)
-    window.settings:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
-    window.settings:Hide()
+    for _, panel in ipairs({ window.plan, window.specs, window.settings }) do
+        panel:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP)
+        panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
+        panel:Hide()
+    end
 
-    -- The gap after the left column: drag it to make the list wider, right-click for the first width.
+    -- The gap after the left column in Craft: drag it to make the list wider, right-click to reset.
     local splitter = CreateFrame("Frame", nil, window)
     splitter:SetWidth(G.gap)
     splitter:EnableMouse(true)
@@ -228,8 +291,6 @@ local function create()
         mark:SetAlpha(0)
         GameTooltip:Hide()
     end)
-    -- The width follows the cursor from where the drag began. The client's own sizing (StartSizing) is not used:
-    -- with a scaled window it jumped to another width at the second drag.
     local function cursor() return GetCursorPosition() / window:GetEffectiveScale() end
     local function followCursor()
         if not drag then return end
@@ -244,12 +305,12 @@ local function create()
     end)
     splitter:SetScript("OnMouseUp", function(_, button)
         if drag then
-            followCursor() -- the last position counts
+            followCursor()
             drag = nil
         elseif button == "RightButton" then
             Core.char.extra = 0
         end
-        applyLook() -- the screen may need a smaller scale now; the top left corner stays
+        applyLook()
         refresh()
     end)
     window.splitter = splitter
@@ -266,9 +327,9 @@ function UI.OpenProfession(line, recipe)
         window.settings:Refresh()
     else
         window.recipes:SetProfession(line, recipe)
-        if window.queue:IsShown() then window.queue:Refresh() end
-        if window.plan:IsShown() then window.plan:Refresh() end
-        if window.specs:IsShown() then window.specs:Refresh(window.recipes:SpecFilter() or false) end
+        if currentMode() == "craft" and window.queue:IsShown() then window.queue:Refresh() end
+        if currentMode() == "plan" then window.plan:Refresh() end
+        if currentMode() == "specs" then window.specs:Refresh(window.recipes:SpecFilter() or false) end
     end
 end
 
@@ -280,8 +341,7 @@ local function toggle()
     end
 end
 
--- The queue panel follows the situation: it opens when the queue gets its first recipe and closes with the last one.
--- At a merchant, the bank, the auction house and the mail it makes room, then everything is as it was before.
+-- The queue drawer follows the situation in Craft mode.
 local filled, before
 local function showQueue(shown)
     Core.char.queueShown = shown
@@ -291,7 +351,7 @@ Core.On("QUEUE_CHANGED", function()
     local now = #Queue.Entries() > 0
     if now == filled then return end
     filled = now
-    if not Core.Option("autoQueue") or Core.char.tab ~= "queue" then return end
+    if not Core.Option("autoQueue") or currentMode() ~= "craft" then return end
     if Shopping.Place() then before = now else showQueue(now) end
 end)
 Core.On("PLACE_CHANGED", function(place)
@@ -306,6 +366,7 @@ end)
 
 Core.On("READY", function()
     Locales.SetLanguage(Core.profile.language)
+    if Core.char.tab == "queue" then Core.char.tab = "craft" end
     filled = #Queue.Entries() > 0
     if Core.char.queueShown == nil or Core.Option("autoQueue") then Core.char.queueShown = filled end
 end)
@@ -316,7 +377,6 @@ Core.On("PROFILE_CHANGED", function()
 end)
 Core.On("TRADE_OPENED", function(line)
     local shown = window and window:IsShown()
-    -- The favourites stay on screen when the profession was opened for the recipe chosen there.
     local here = shown and (line == Core.char.profession
         or isFavourites() and PF.Engine.Recipes.Profession(window.recipes:Selected()) == line)
     if here then refresh() else UI.OpenProfession(line) end

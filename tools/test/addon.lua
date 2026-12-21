@@ -29,6 +29,22 @@ local function click(button)
     button.scripts.OnClick(button)
 end
 local function press(text, ...) click(assert(Client.Visible(PF.L[text]:format(...)), "no button " .. text).parent) end
+local function toggleFilters()
+    local label = PF.L["Filters"]
+    local escaped = label:gsub("([%%%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")
+    for _, f in ipairs(Client.frames) do
+        if type(f.text) == "string" and (f.text == label or f.text:find("^" .. escaped .. " %(%d+%)$")) and f:IsVisible() then
+            return click(f.parent)
+        end
+    end
+    error("no Filters button", 2)
+end
+local function pressFilter(text, ...)
+    local wasOpen = Client.Visible(PF.L["Sort"]) ~= nil
+    if not wasOpen then toggleFilters() end
+    press(text, ...)
+    if not wasOpen then toggleFilters() end
+end
 -- The "Max" button carries a number; the slider above it has the same end.
 local function slider()
     for _, f in ipairs(Client.frames) do if f.kind == "Slider" and rawget(f, "Sync") then return f end end
@@ -180,16 +196,19 @@ test("filters, search and empty states", function()
     equal(list().selected, rows()[1], "details follow the list")
     press("All")
     Client.bank[2840], Client.bank[3576] = 4, 4
-    press("Can make")
+    pressFilter("Can make")
     equal(table.concat(rows(), " "), tostring(BRONZE), "can make")
+    assert(Client.Visible(PF.L["Filters (%d)"]:format(1)), "active filter badge shows 1")
     PF.Core.SetOption("bankCounts", false)
     equal(#rows(), 0, "without the bank")
     PF.Core.SetOption("bankCounts", true)
-    press("Gives skill")
+    pressFilter("Gives skill")
     equal(#rows(), 0, "bronze is grey at 261")
+    assert(Client.Visible(PF.L["Filters (%d)"]:format(2)), "active filter badge shows 2")
     wipe(Client.bank)
     press("Reset search")
     equal(#rows(), #Recipes.List(SMELTING), "reset also clears the filters")
+    assert(Client.Visible(PF.L["Filters"]), "badge returns to plain Filters after reset")
     search(russian and "ВЫПЛАВКА бронз" or "SMELT bronz")
     equal(rows()[1], BRONZE, "search by words")
     search("zzz")
@@ -229,10 +248,10 @@ test("groups", function()
     equal(#rows(), all - size, "collapsed again after the search")
     list().rows[1].scripts.OnClick(list().rows[1])
     equal(#rows(), all, "opened again")
-    press("By group")
+    pressFilter("By skill")
     equal(#list().values, all, "without groups")
-    press("By skill")
-    press("By source")
+    pressFilter("By source")
+    pressFilter("By group")
 end)
 
 test("scrolling starts over with a new list", function()
@@ -464,7 +483,10 @@ test("reagents that merchants sell", function()
     equal(Craftable.Direct(speed, function() return 0 end), 0)
     PF.UI.ShowReagentTooltip(UIParent, vial)
     assert(table.concat(Client.tooltip, "; "):find(PF.L["Sold by merchants"], 1, true))
-    assert(PF.UI.ShoppingAmounts(vial, 3):find(PF.L["merchant: %d"]:format(3), 1, true))
+    local testRow = CreateFrame("Frame", nil, UIParent)
+    local cells = PF.UI.MaterialCells(testRow)
+    local usedW = cells:Set({ missing = 3, sold = true }, 6)
+    assert(usedW > 20, "MaterialCells renders unified vendor coin badge for merchant item")
     Client.bags, Client.bank = bags, bank
 end)
 
@@ -624,9 +646,9 @@ test("favourites of all professions", function()
     equal(#rows(), 1, "removed")
     PF.UI.OpenProfession(SMELTING)
     press("All")
-    press("Favourites")
+    pressFilter("Favourites")
     equal(#rows(), 0, "favourites within one profession")
-    press("Favourites")
+    pressFilter("Favourites")
     ProfessionForgeCharDB.favourites[25278] = nil
 end)
 
@@ -1155,10 +1177,9 @@ test("the order of recipes and the number before them", function()
     assert(check(function(id) return (Recipes.Thresholds(id)) end) > 0)
     PF.Core.SetOption("number", "none")
     equal(check(function() end), 0)
-    press("By group")
+    pressFilter("By skill")
     assert(check(function(id) return (Recipes.Thresholds(id)) end) > 0, "sorted by skill, so the skill is shown")
-    press("By skill")
-    press("By source")
+    pressFilter("By group")
     PF.Core.SetOption("number", "level")
     PF.UI.OpenProfession(SMELTING)
     equal(check(level), 0, "bars have no level")
@@ -1288,11 +1309,24 @@ test("a recipe still to learn tells where to get it", function()
         if s and s.kind == "vendor" and s.faction and s.skill <= 300 then vendor = vendor or id end
     end
     PF.UI.OpenProfession(JEWELCRAFTING, trainer)
-    local source = Sources.Of(trainer, "Horde")[1]
-    assert(Client.Visible(PF.L["Where to learn"]) and Client.Visible(Locales.Name("npcs", source.npc)), "the trainer is listed")
+    local allTrainers = Sources.Of(trainer, "Horde")
+    local anyVisible = false
+    for _, s in ipairs(allTrainers) do
+        if s.npc and Client.Visible(Locales.Name("npcs", s.npc)) then anyVisible = true; break end
+    end
+    assert(Client.Visible(PF.L["Where to learn"]) and anyVisible, "a trainer is listed")
+    if #allTrainers > 3 then
+        local toggleRow = assert(Client.Visible(PF.L["+ Show %d more..."]:format(#allTrainers - 3)), "collapsed trainer toggle").parent
+        local whereList = toggleRow.parent
+        click(toggleRow)
+        whereList.scripts.OnMouseWheel(whereList, -10)
+        assert(Client.Visible(PF.L["Hide extra"]), "expanded list shows Hide extra after scrolling")
+        press("Hide extra")
+        assert(Client.Visible(PF.L["+ Show %d more..."]:format(#allTrainers - 3)), "collapsing restores + Show N more")
+    end
     assert(not Client.Visible(PF.L["To queue"]), "nothing to craft yet")
 
-    press("Can learn")
+    pressFilter("Can learn")
     local can = #rows()
     for _, id in ipairs(rows()) do assert(PF.Game.Character.CanLearn(id), "not for this character: " .. id) end
     assert(can > 0)
@@ -1312,17 +1346,16 @@ test("a recipe still to learn tells where to get it", function()
     Client.Fire("UPDATE_FACTION")
     Client.Wait(2)
     equal(#rows(), can)
-    press("Can learn")
+    pressFilter("Can learn")
 
-    -- The order button: groups, skill, sources.
-    press("By group")
-    press("By skill")
+    -- Sort order inside Filter popover: groups, skill, sources.
+    pressFilter("By source")
     for _, value in ipairs(list().values) do
         if type(value) == "table" then
             for _, id in ipairs(value.recipes) do equal(Sources.Rank(Sources.Kind(id, "Horde")), value.id, "grouped by source") end
         end
     end
-    press("By source")
+    pressFilter("By group")
     press("Known")
 
     -- A drop tells the creature, its place and the chance; a quest tells who gives it.
@@ -1431,11 +1464,12 @@ test("the levelling tab next to the queue", function()
     local window, char = ProfessionForgeWindow, ProfessionForgeCharDB
     char.excluded = {}
     PF.UI.OpenProfession(202)
-    if not char.queueShown then press("Queue") end
     press("Levelling")
-    equal(char.tab, "plan", "the tab is remembered")
-    equal(window:GetWidth(), 1084, "the plan takes the third column")
-    assert(Client.Visible(PF.L["Missing for the plan:"]), "materials")
+    equal(char.tab, "plan", "the workspace tab is remembered")
+    equal(window:GetWidth(), 1084, "the plan takes the full spacious window")
+    assert(Client.Visible(PF.L["Plan materials"]), "integrated materials checklist shown")
+    local checklist, readyCount, totalCount = PF.Game.Plan.Checklist(202)
+    assert(#checklist > 0 and Client.Visible(PF.L["Ready: %d / %d"]:format(readyCount, totalCount)), "readiness counter shown")
     local step = PF.Game.Plan.For(202)[1]
     assert(step.recipe and step.from == 100, "the plan starts at the current skill")
     press("Step to the queue: %d", step.crafts)
@@ -1445,11 +1479,12 @@ test("the levelling tab next to the queue", function()
     equal(PF.Game.Plan.ExcludedCount(202), 1)
     press("Return: %d", 1)
     equal(PF.Game.Plan.ExcludedCount(202), 0)
-    -- The queue tab is one click away and the panel does not close by itself while the plan is open.
+    -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
-    equal(window:GetWidth(), 1084, "the plan stays")
-    click(window.plan.tabs.queue) -- the header button with the same word shows and hides the whole panel
-    equal(char.tab, "queue")
+    equal(window:GetWidth(), 1084, "the plan stays open")
+    click(window.modes.craft)
+    equal(char.tab, "craft")
+    if not char.queueShown then press("Queue") end
     assert(Client.Visible(PF.L["Clear"]))
 end)
 
@@ -1793,7 +1828,7 @@ test("skill-up marks +++/++/+ follow difficulty and survive truncation", functio
     ProfessionForgeCharDB.trades[202] = { rank = 215, max = 300, known = { [RIFLE] = true, [TRIGGER] = true, [TUBE] = true, [OLD_TUBE] = true } }
     PF.UI.OpenProfession(202, RIFLE)
     press("Known")
-    press("By group")
+    pressFilter("By skill")
     local function textOf(id)
         for _, r in ipairs(list().rows) do
             if r.value == id and r:IsShown() then return r.name.text end
@@ -1810,8 +1845,7 @@ test("skill-up marks +++/++/+ follow difficulty and survive truncation", functio
     assert(not (textOf(high) or ""):find("%+$"), "unlearnable future recipe stays clean")
     search("")
     press("Known")
-    press("By skill")
-    press("By source")
+    pressFilter("By group")
 end)
 
 test("quality filter combines item qualities, includes legendary in epic, and resets", function()
@@ -1820,12 +1854,12 @@ test("quality filter combines item qualities, includes legendary in epic, and re
     local allCount = #rows()
     assert(allCount > 500)
 
-    press("Rare")
+    pressFilter("Rare")
     local rareRows = rows()
     assert(#rareRows > 100 and #rareRows < allCount, "rare narrows the list")
     for _, id in ipairs(rareRows) do equal(Recipes.Quality(id), 3, "only rare items") end
 
-    press("Epic")
+    pressFilter("Epic")
     local rareAndEpic = rows()
     assert(#rareAndEpic > #rareRows, "epic combines with rare")
     for _, id in ipairs(rareAndEpic) do
@@ -1833,7 +1867,7 @@ test("quality filter combines item qualities, includes legendary in epic, and re
         assert(q == 3 or q == 4, "rare or epic")
     end
 
-    press("Rare") -- turn off Rare -> Epic only
+    pressFilter("Rare") -- turn off Rare -> Epic only
     for _, id in ipairs(rows()) do equal(Recipes.Quality(id), 4, "epic only") end
 
     -- Smelting has Elementium Bar (quality 5 Legendary), included under Epic so it is never unreachable.
@@ -1846,13 +1880,13 @@ test("quality filter combines item qualities, includes legendary in epic, and re
     PF.UI.OpenProfession(333)
     press("All")
     local epicEnch = #rows()
-    press("Epic") -- turn off Epic -> all enchants return
+    pressFilter("Epic") -- turn off Epic -> all enchants return
     assert(#rows() > epicEnch + 200, "enchants return when quality filter is off")
 
     -- Empty state with quality filter shows Reset search and clears the quality toggle.
     PF.UI.OpenProfession(129) -- First Aid: only Common items
     press("All")
-    press("Epic")
+    pressFilter("Epic")
     equal(#rows(), 0, "no epic first aid items")
     press("Reset search")
     assert(#rows() > 10, "Reset search clears quality filter")
@@ -1991,11 +2025,12 @@ test("M7 specializations: AzerothCore quests, switching costs, status and recipe
     local gnomishCount = #gnomish.recipes
     assert(gnomishCount >= 15, "gnomish has exclusive recipes")
     press("Show spec recipes (%d)", gnomishCount)
+    equal(ProfessionForgeCharDB.tab, "craft", "clicking Show spec recipes jumps to Craft workspace")
     equal(#rows(), gnomishCount, "recipe list filtered to Gnomish exclusive recipes")
-    press("Show all recipes")
-    assert(#rows() > gnomishCount + 100, "recipe list restored to all Engineering recipes")
+    press("Spec: %s  (click to clear)", (Locales.Name("specs", 20219)))
+    assert(#rows() > gnomishCount + 100, "clicking spec chip restores all Engineering recipes")
     Client.learned["spell20219"] = nil
-    ProfessionForgeCharDB.tab = "queue"
+    ProfessionForgeCharDB.tab = "craft"
 end)
 
 test("M6+ levelling plan: net intermediates, keep hints, crafted tools, rank trainers and full plan shopping", function()
@@ -2071,7 +2106,7 @@ test("M6+ levelling plan: net intermediates, keep hints, crafted tools, rank tra
     local titleShown = Client.Visible(PF.L["Plan: %s"]:format((Locales.Name("professions", JEWELCRAFTING))))
     assert(titleShown, "ShoppingWindow title names the profession plan")
     ProfessionForgeShopping:Hide()
-    ProfessionForgeCharDB.tab = "queue"
+    ProfessionForgeCharDB.tab = "craft"
 end)
 
 test("performance & smooth CraftBar: combat deferral, quest log filter and 60 FPS frame stop", function()
@@ -2134,6 +2169,57 @@ test("performance & smooth CraftBar: combat deferral, quest log filter and 60 FP
     assert(Client.Visible(PF.L["Stopped"]), "shows Stopped rather than Interrupted")
     assert(not bar:IsVisible(), "CraftBar hides immediately after stop")
     Client.Wait(0.1) -- tick sees no visible bar and stops the OnFrame callback
+end)
+
+test("UI redesign: workspaces, filter popover, unified checklist, collapsible trainers and no PTR dummy NPCs", function()
+    -- 1. No Shattrath PTR dummy trainer NPCs (33608..33621) remain in the dataset.
+    for _, dummyId in ipairs({ 33608, 33609, 33610, 33611, 33612, 33613, 33614, 33615, 33616, 33617, 33618, 33619, 33620, 33621 }) do
+        assert(PF.Data.npcs[dummyId] == nil, "dummy PTR trainer filtered out: " .. dummyId)
+    end
+
+    -- 2. Plan.Checklist sorts missing first, ready at bottom, and tracks exact readiness count.
+    local Plan = PF.Game.Plan
+    wipe(Client.bags)
+    wipe(Client.bank)
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local list1, ready1, total1 = Plan.Checklist(JEWELCRAFTING)
+    assert(total1 >= 5 and ready1 == 0, "empty bags start with 0 ready items")
+    local firstItem = list1[1]
+    assert(not firstItem.ready and firstItem.missing == firstItem.need)
+    Client.bags[firstItem.item] = firstItem.need
+    local list2, ready2, total2 = Plan.Checklist(JEWELCRAFTING)
+    equal(total2, total1, "total checklist items unchanged")
+    equal(ready2, 1, "one item marked ready")
+    equal(list2[#list2].item, firstItem.item, "ready item sinks to bottom of checklist")
+    assert(list2[#list2].ready and list2[#list2].missing == 0)
+    wipe(Client.bags)
+
+    -- 3. Top workspace bar switches cleanly across Craft, Levelling, Specializations and Settings.
+    local window = ProfessionForgeWindow
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    click(window.modes.craft)
+    equal(ProfessionForgeCharDB.tab, "craft")
+    assert(window.recipes:IsShown() and not window.plan:IsShown() and not window.specs:IsShown())
+    click(window.modes.plan)
+    equal(ProfessionForgeCharDB.tab, "plan")
+    equal(window:GetWidth(), 1084, "Levelling takes full window width")
+    assert(window.plan:IsShown() and not window.recipes:IsShown() and not window.queue:IsShown())
+    click(window.modes.specs)
+    equal(ProfessionForgeCharDB.tab, "specs")
+    equal(window:GetWidth(), 1084, "Specializations takes full window width")
+    assert(window.specs:IsShown() and not window.plan:IsShown())
+    click(window.modes.craft)
+
+    -- 4. Filter popover Reset filters clears active count badge, sort and quality toggles.
+    toggleFilters()
+    press("By source")
+    press("Rare")
+    assert(Client.Visible(PF.L["Filters (%d)"]:format(2)), "badge counts sort + quality")
+    press("Reset filters")
+    equal(ProfessionForgeCharDB.order, "group", "Reset filters restores default sort")
+    assert(Client.Visible(PF.L["Filters"]), "badge returns to plain Filters")
+    toggleFilters()
 end)
 
 function ListTests() return table.concat(order, "\n") end

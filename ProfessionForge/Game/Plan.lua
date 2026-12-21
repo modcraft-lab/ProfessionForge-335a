@@ -87,24 +87,59 @@ function Plan.For(line)
     return cache.plan
 end
 
+-- Full checklist of net materials + missing vendor tools for the plan to 450 (including ready items).
+-- Returns items, readyCount, totalCount where each entry has:
+--   { item, need, bags, bank, others, have, missing, take, sold, ready, tool }
+function Plan.Checklist(line)
+    local plan = Plan.For(line)
+    local need = Levelling.Materials(plan)
+    local toolNeed = Levelling.MissingTools(plan, hasTool, hasItem)
+    for item, count in pairs(toolNeed) do
+        need[item] = (need[item] or 0) + count
+    end
+    local items, readyCount = {}, 0
+    for item, count in pairs(need) do
+        local p = Bags.PhysicalAmounts(item)
+        local shortBags = math.max(0, count - p.bags)
+        local take = math.min(p.bank, shortBags)
+        local missing = math.max(0, shortBags - take)
+        local have = p.bags + p.bank + p.others
+        local ready = have >= count
+        if ready then readyCount = readyCount + 1 end
+        table.insert(items, {
+            item = item, need = count,
+            bags = p.bags, bank = p.bank, others = p.others,
+            have = have, missing = missing, take = take,
+            sold = Bags.Sold(item) ~= nil,
+            ready = ready, tool = toolNeed[item] ~= nil,
+        })
+    end
+    table.sort(items, function(a, b)
+        if a.ready ~= b.ready then return not a.ready end
+        if a.missing ~= b.missing then return a.missing > b.missing end
+        if a.take ~= b.take then return a.take > b.take end
+        if a.need ~= b.need then return a.need > b.need end
+        return a.item < b.item
+    end)
+    return items, readyCount, #items
+end
+
+-- True when the character already owns enough reagents (bags + bank) for one step of the plan.
+function Plan.StepReady(step)
+    if not step or not step.recipe then return false end
+    for item, count in PF.Engine.Recipes.Reagents(step.recipe) do
+        if Bags.CountWithBank(item) < count * (step.crafts or 1) then return false end
+    end
+    return true
+end
+
 -- missing = { [item] = to buy/farm }, take = { [item] = to withdraw from the bank } for the whole plan to 450.
 -- Includes net raw materials (after deducting plan-crafted intermediates) plus missing vendor tools.
 function Plan.Shopping(line)
-    local plan = Plan.For(line)
-    local need = Levelling.Materials(plan)
-    for item, count in pairs(Levelling.MissingTools(plan, hasTool, hasItem)) do
-        need[item] = (need[item] or 0) + count
-    end
     local missing, take = {}, {}
-    for item, count in pairs(need) do
-        local have = Bags.PhysicalAmounts(item)
-        local short = count - have.bags
-        if short > 0 then
-            local fromBank = math.min(have.bank, short)
-            if fromBank > 0 then take[item] = fromBank end
-            local buy = short - fromBank
-            if buy > 0 then missing[item] = buy end
-        end
+    for _, entry in ipairs((Plan.Checklist(line))) do
+        if entry.take > 0 then take[entry.item] = entry.take end
+        if entry.missing > 0 then missing[entry.item] = entry.missing end
     end
     return missing, take
 end

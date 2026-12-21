@@ -2,7 +2,10 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
 local Specs, Recipes = PF.Engine.Specs, PF.Engine.Recipes
-local Character, Bags = PF.Game.Character, PF.Game.Bags
+local Character, Bags, Storage = PF.Game.Character, PF.Game.Bags, PF.Game.Storage
+
+local LEFT_W = 416 -- spacious specialization cards on the left; quest chain & switching on the right (~636 px)
+local CARD_H = 78
 
 local STATUS_INFO = {
     done = { text = "Done", color = C.enough },
@@ -43,13 +46,6 @@ local function specBadge(line, spec, who)
     return L["Locked"], C.muted
 end
 
-local measure
-local function textWidth(text)
-    measure = measure or UIParent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    measure:SetText(text or "")
-    return measure:GetStringWidth()
-end
-
 local function detailRows(line, spec, who)
     local rows = {}
     local function heading(text) table.insert(rows, { left = text, color = C.title, heading = true }) end
@@ -58,30 +54,21 @@ local function detailRows(line, spec, who)
         if extra then for k, v in pairs(extra) do r[k] = v end end
         table.insert(rows, r)
     end
-    local function infoPair(left, right, color, rightColor, extra)
-        if right and right ~= "" and textWidth(left) + textWidth(right) + 34 > G.inner - 12 then
-            info(left, "", color, nil, extra)
-            info("", right, rightColor, rightColor, extra)
-        else
-            info(left, right, color, rightColor, extra)
-        end
-    end
 
-    -- Effect & bonuses.
+    -- What it gives & Requirements.
     heading(L["What it gives"])
     if spec.extra then
         local count, chance, maxExtra = spec.extra[1], spec.extra[2], spec.extra[3]
         local bonus = chance >= 100
             and L["+%d extra (%d recipes)"]:format(maxExtra, count)
             or L["~%d%% up to +%d (%d recipes)"]:format(chance, maxExtra, count)
-        infoPair(L["Bonus craft"], bonus, C.text, C.enough)
+        info(L["Bonus craft"], bonus, C.text, C.enough)
     end
     local recCount = spec.recipes and #spec.recipes or 0
     if recCount > 0 then
         info(L["Exclusive recipes"], tostring(recCount), C.text, C.enough)
     end
 
-    -- Requirements.
     heading(L["Requirements"])
     local reqs = {}
     if (spec.skill or 0) > 0 then
@@ -95,30 +82,61 @@ local function detailRows(line, spec, who)
     end
     if #reqs > 0 then info(table.concat(reqs, "   "), "") end
 
-    -- Quest chain verified against AzerothCore.
+    -- Quest chain with visual timeline nodes (circles + vertical trunk connectors).
     heading(L["Quest chain"])
     local chain = Specs.Chain(line, spec, who)
+    local chainStart = #rows + 1
     for _, step in ipairs(chain) do
         local st = STATUS_INFO[step.status] or STATUS_INFO.locked
-        infoPair(Locales.Name("quests", step.id), L[st.text], C.text, st.color, { tip = Locales.Name("quests", step.id) })
+        local node = step.status == "done" and { checked = true, color = C.enough, lineColor = C.enough }
+            or step.status == "active" and { color = C.title, lineColor = C.title }
+            or step.status == "available" and { color = C.enough, hollow = true, lineColor = C.enough }
+            or { color = C.short, hollow = true }
+        info(Locales.Name("quests", step.id), L[st.text], C.text, st.color, {
+            tip = Locales.Name("quests", step.id),
+            tlNode = node,
+            tlChain = true,
+        })
         if step.status == "locked" and #step.missing > 0 then
             for _, m in ipairs(step.missing) do
                 local text = missingReason(m)
                 if text ~= "" then
-                    info(text, "", C.short, nil, { tip = text })
+                    info(text, "", C.short, nil, { tip = text, tlChain = true, tlSub = true })
                 end
             end
         end
         for _, npc in ipairs(step.givers) do
             local name, where = Locales.Name("npcs", npc), placeOf(PF.Data.npcs[npc])
-            infoPair(name, where, C.muted, C.muted, { tip = name .. "\n" .. where })
+            info(name, where, C.muted, C.muted, { tip = name .. "\n" .. where, tlChain = true, tlSub = true })
         end
         for _, item in ipairs(step.items) do
-            local have = Bags.CountWithBank(item[1])
+            local p = Bags.PhysicalAmounts(item[1])
             local need = item[2]
-            local maker = Recipes.Maker(item[1])
-            infoPair(UI.ItemName(item[1]), have .. " / " .. need, C.text, have >= need and C.enough or C.short,
-                { item = item[1], recipe = maker })
+            local shortBags = math.max(0, need - p.bags)
+            local take = math.min(p.bank, shortBags)
+            local missing = math.max(0, shortBags - take)
+            local have = p.bags + p.bank + p.others
+            info(UI.ItemName(item[1]), "", C.text, nil, {
+                item = item[1],
+                recipe = Recipes.Maker(item[1]),
+                tlChain = true,
+                tlSub = true,
+                mat = {
+                    need = need, have = have,
+                    bags = p.bags, bank = p.bank, others = Storage.Elsewhere(item[1]),
+                    take = take, missing = missing,
+                    sold = Bags.Sold(item[1]) ~= nil,
+                    ready = have >= need,
+                },
+            })
+        end
+    end
+    -- Mark top/bottom vertical lines continuously through the quest chain block.
+    local chainEnd = #rows
+    for i = chainStart, chainEnd do
+        if rows[i].tlChain then
+            rows[i].tlTop = i > chainStart
+            rows[i].tlBot = i < chainEnd
         end
     end
 
@@ -135,97 +153,152 @@ local function detailRows(line, spec, who)
         local name = target.kind == "npc" and Locales.Name("npcs", target.id) or Locales.Name("objects", target.id)
         local at = target.kind == "npc" and PF.Data.npcs[target.id] or PF.Data.objects[target.id]
         local where = placeOf(at)
-        infoPair(name, where, C.muted, C.muted, { tip = name .. "\n" .. where })
+        info(name, where, C.muted, C.muted, { tip = name .. "\n" .. where })
     end
     return rows
 end
 
--- onOpen(recipe), onTab(key), onFilterSpec(specId), onChooseProfession(line)
-function UI.SpecsPanel(parent, onOpen, onTab, onFilterSpec, onChooseProfession)
-    local panel = UI.Panel(parent)
+-- Full-window 2-pane Specializations workspace:
+--   Left pane: active spec banner + spacious specialization cards (with hierarchy lines for Blacksmithing sub-specs).
+--   Right pane: selected spec header + quest-chain timeline (unified MaterialCells icons) + switching + recipe filter button.
+-- onOpen(recipe), onFilterSpec(specId), onChooseProfession(line)
+function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
+    local view = CreateFrame("Frame", nil, parent)
     local line, selectedId, currentSpecs, activeFilterId
     local refresh
 
-    panel.tabs = UI.RightTabs(panel, onTab)
-    local summary = UI.Lines(panel, G.inner - 8)
-    summary:SetPoint("TOPLEFT", G.margin + 4, -36)
+    -- Left pane: active specialization + 2..5 spacious cards.
+    local leftPane = UI.Panel(view)
+    leftPane:SetPoint("TOPLEFT", 0, 0)
+    leftPane:SetPoint("BOTTOMLEFT", 0, 0)
+    leftPane:SetWidth(LEFT_W)
 
-    -- Up to 5 specialization selector rows (Blacksmithing has 5, others 2-3).
-    local selector = CreateFrame("Frame", nil, panel)
-    selector:SetPoint("TOPLEFT", G.margin, -56)
-    selector:SetPoint("TOPRIGHT", -G.margin, -56)
-    selector:SetHeight(120)
-    local specRows = {}
+    local summary = UI.Lines(leftPane, LEFT_W - 24, "GameFontNormal")
+    summary:SetPoint("TOPLEFT", 12, -12)
+
+    local specCards = {}
     for i = 1, 5 do
-        local row = CreateFrame("Button", nil, selector)
-        row:SetHeight(24)
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
-        row:SetPoint("TOPRIGHT", 0, -(i - 1) * 24)
-        row.mark = row:CreateTexture(nil, "BACKGROUND")
-        row.mark:SetTexture("Interface\\Buttons\\WHITE8X8")
-        row.mark:SetAllPoints()
-        row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-        row:GetHighlightTexture():SetVertexColor(1, 0.8, 0.3, 0.10)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetWidth(18)
-        row.icon:SetHeight(18)
-        row.badge = UI.Text(row, nil, C.muted, "RIGHT")
-        row.badge:SetPoint("RIGHT", -6, 0)
-        row.name = UI.Text(row)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetPoint("RIGHT", row.badge, "LEFT", -6, 0)
-        row.name:SetHeight(14)
-        row:SetScript("OnClick", function(self)
+        local card = CreateFrame("Button", nil, leftPane)
+        card:SetHeight(CARD_H)
+        card:SetPoint("TOPLEFT", G.margin, -42 - (i - 1) * (CARD_H + 6))
+        card:SetPoint("TOPRIGHT", -G.margin, -42 - (i - 1) * (CARD_H + 6))
+        card.edge = card:CreateTexture(nil, "BACKGROUND")
+        card.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+        card.edge:SetAllPoints()
+        card.fill = card:CreateTexture(nil, "BORDER")
+        card.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+        card.fill:SetPoint("TOPLEFT", 1, -1)
+        card.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        card:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+        card:GetHighlightTexture():SetVertexColor(1, 0.8, 0.3, 0.08)
+        card.tl = UI.TimelineNode(card)
+        card.icon = card:CreateTexture(nil, "ARTWORK")
+        card.icon:SetWidth(28)
+        card.icon:SetHeight(28)
+        card.badge = UI.Text(card, "GameFontNormalSmall", C.muted, "RIGHT")
+        card.badge:SetPoint("TOPRIGHT", -10, -10)
+        card.name = UI.Text(card, "GameFontNormal")
+        card.name:SetHeight(15)
+        card.desc = UI.Lines(card, LEFT_W - 88, nil, C.muted)
+        card:SetScript("OnClick", function(self)
             if not self.spec then return end
             selectedId = self.spec.id
             refresh()
         end)
-        specRows[i] = row
+        specCards[i] = card
     end
 
-    local desc = UI.Lines(panel, G.inner - 8, nil, C.muted)
-    local details = UI.List(panel, function(row)
+    -- Right pane: selected specialization details, timeline quest chain and switching.
+    local rightPane = UI.Panel(view)
+    rightPane:SetPoint("TOPLEFT", leftPane, "TOPRIGHT", G.gap, 0)
+    rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    local headIcon = rightPane:CreateTexture(nil, "ARTWORK")
+    headIcon:SetWidth(34)
+    headIcon:SetHeight(34)
+    headIcon:SetPoint("TOPLEFT", 12, -12)
+    local headTitle = UI.Text(rightPane, "GameFontNormalLarge", C.title)
+    headTitle:SetPoint("TOPLEFT", headIcon, "TOPRIGHT", 10, -1)
+    local headDesc = UI.Lines(rightPane, 560, nil, C.muted)
+    headDesc:SetPoint("TOPLEFT", headIcon, "TOPRIGHT", 10, -20)
+
+    local details = UI.List(rightPane, function(row)
+        row.tl = UI.TimelineNode(row)
+        row.cells = UI.MaterialCells(row)
         row.right = UI.Text(row, nil, C.muted, "RIGHT")
-        row.right:SetPoint("RIGHT", -4, 0)
+        row.right:SetPoint("RIGHT", -6, 0)
         row.right:SetHeight(14)
         row.left = UI.Text(row)
         row.left:SetHeight(14)
-        row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
         row:SetScript("OnEnter", function(self)
             local v = self.value
             if not v then return end
             if v.item then
                 UI.ShowReagentTooltip(self, v.item)
             elseif v.tip then
-                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(v.tip, 1, 1, 1, 1, true)
                 GameTooltip:Show()
             end
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, value)
-        row.left:SetPoint("LEFT", value.indent and 12 or 4, 0)
+        row.left:ClearAllPoints()
+        if value.tlNode then
+            row.tl:Set({
+                top = value.tlTop, bottom = value.tlBot, branch = false, size = 11,
+                color = value.tlNode.color, hollow = value.tlNode.hollow,
+                checked = value.tlNode.checked, lineColor = value.tlNode.lineColor,
+            })
+            row.left:SetPoint("LEFT", 28, 0)
+        elseif value.tlSub then
+            row.tl:Set({ top = value.tlTop, bottom = value.tlBot, branch = true, size = 6, color = C.panelEdge })
+            row.left:SetPoint("LEFT", 36, 0)
+        else
+            row.tl:Set(nil)
+            row.left:SetPoint("LEFT", value.indent and 14 or 4, 0)
+        end
         row.left:SetText(value.left or "")
         row.left:SetTextColor(unpack(value.color or C.text))
-        row.right:SetText(value.right or "")
-        row.right:SetTextColor(unpack(value.rightColor or C.muted))
+        if value.mat then
+            row.right:SetText("")
+            local used = row.cells:Set(value.mat, 6)
+            row.left:SetPoint("RIGHT", -used - 6, 0)
+        else
+            row.cells:Set(nil)
+            row.right:SetText(value.right or "")
+            row.right:SetTextColor(unpack(value.rightColor or C.muted))
+            row.left:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
+        end
     end, function(value)
         if value.item and UI.LinkItem(value.item) then return end
         if value.recipe then onOpen(value.recipe) end
     end)
+    details:SetPoint("TOPLEFT", G.margin, -76)
+    details:SetPoint("BOTTOMRIGHT", -G.margin, 40)
 
-    local filterBtn = UI.Button(panel, G.inner, function()
+    local filterBtn = UI.Button(rightPane, 260, function()
         if selectedId then onFilterSpec(selectedId) end
     end)
-    filterBtn:SetPoint("BOTTOMLEFT", G.margin, G.lower)
+    filterBtn:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
+    local legend = UI.PlaceLegend(rightPane, G.margin + 8, G.lower + 4, 320, { "bags", "bank", "others", "vendor" })
 
-    -- Empty state for professions without specializations: quick-jump buttons to the 5 that have them.
-    local empty = UI.Lines(panel, G.inner - 32, nil, C.muted, "CENTER")
+    -- Spacious empty state for professions without specializations.
+    local emptyPane = UI.Panel(view)
+    emptyPane:SetAllPoints()
+    local empty = UI.Lines(emptyPane, 560, "GameFontNormal", C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -90)
     local jumpButtons = {}
     for i, profLine in ipairs(Specs.Professions()) do
-        local btn = UI.Button(panel, G.inner - 40, function() onChooseProfession(profLine) end)
-        btn:SetPoint("TOP", empty, "BOTTOM", 0, -14 - (i - 1) * 28)
+        local btn = UI.Button(emptyPane, 280, function() onChooseProfession(profLine) end)
+        btn:SetHeight(30)
+        btn:SetPoint("TOP", empty, "BOTTOM", 0, -24 - (i - 1) * 38)
+        btn.icon = btn:CreateTexture(nil, "ARTWORK")
+        btn.icon:SetWidth(20)
+        btn.icon:SetHeight(20)
+        btn.icon:SetPoint("LEFT", 10, 0)
+        UI.SetIcon(btn.icon, PF.Data.professions[profLine][2])
+        btn.label:SetPoint("LEFT", 36, 0)
         btn.profLine = profLine
         jumpButtons[i] = btn
     end
@@ -233,23 +306,18 @@ function UI.SpecsPanel(parent, onOpen, onTab, onFilterSpec, onChooseProfession)
     function refresh(activeFilter)
         if activeFilter ~= nil then activeFilterId = activeFilter or nil end
         line = Core.char.profession
-        panel.tabs:Refresh("specs")
         currentSpecs = line ~= UI.FAVOURITES and Specs.List(line) or nil
         local hasSpecs = currentSpecs ~= nil
 
-        UI.Toggle(selector, hasSpecs)
-        UI.Toggle(desc, hasSpecs)
-        UI.Toggle(details, hasSpecs)
-        UI.Toggle(filterBtn, hasSpecs)
-        UI.Toggle(empty, not hasSpecs)
-        for _, btn in ipairs(jumpButtons) do
-            UI.Toggle(btn, not hasSpecs)
-            btn.label:SetText((Locales.Name("professions", btn.profLine)))
-        end
+        UI.Toggle(leftPane, hasSpecs)
+        UI.Toggle(rightPane, hasSpecs)
+        UI.Toggle(emptyPane, not hasSpecs)
 
         if not hasSpecs then
-            summary:SetText("")
             empty:SetText(L["This profession has no specializations. Professions with specializations:"])
+            for _, btn in ipairs(jumpButtons) do
+                btn.label:SetText((Locales.Name("professions", btn.profLine)))
+            end
             return
         end
 
@@ -272,32 +340,52 @@ function UI.SpecsPanel(parent, onOpen, onTab, onFilterSpec, onChooseProfession)
             selectedId = valid.id
         end
 
+        local hasSubTree = false
+        for _, s in ipairs(currentSpecs) do if s.parent then hasSubTree = true; break end end
         for i = 1, 5 do
-            local spec, row = currentSpecs[i], specRows[i]
-            UI.Toggle(row, spec ~= nil)
+            local spec, card = currentSpecs[i], specCards[i]
+            UI.Toggle(card, spec ~= nil)
             if spec then
-                row.spec = spec
-                row.icon:SetPoint("LEFT", spec.parent and 18 or 4, 0)
-                UI.SetIcon(row.icon, spec.icon)
-                row.name:SetText((Locales.Name("specs", spec.id)))
-                row.name:SetTextColor(unpack(spec.id == selectedId and C.title or C.text))
+                card.spec = spec
+                local sel = spec.id == selectedId
+                local isChild = spec.parent ~= nil
+                card.edge:SetVertexColor(unpack(sel and C.activeEdge or C.panelEdge))
+                card.fill:SetVertexColor(unpack(sel and C.active or C.button))
+                if hasSubTree and (isChild or spec.id == 9787) then
+                    local nextIsChild = currentSpecs[i + 1] and currentSpecs[i + 1].parent ~= nil
+                    card.tl:Set({
+                        top = isChild, bottom = nextIsChild, branch = isChild,
+                        size = isChild and 8 or 10,
+                        color = who.Knows(spec.id) and C.enough or C.title,
+                        hollow = not who.Knows(spec.id),
+                    })
+                else
+                    card.tl:Set(nil)
+                end
+                local leftPad = isChild and 38 or (hasSubTree and spec.id == 9787 and 26 or 10)
+                card.icon:ClearAllPoints()
+                card.icon:SetPoint("TOPLEFT", leftPad, -10)
+                UI.SetIcon(card.icon, spec.icon)
+                card.name:ClearAllPoints()
+                card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 8, -1)
+                card.name:SetPoint("RIGHT", card.badge, "LEFT", -8, 0)
+                card.name:SetText((Locales.Name("specs", spec.id)))
+                card.name:SetTextColor(unpack(sel and C.title or C.text))
                 local badge, color = specBadge(line, spec, who)
-                row.badge:SetText(badge)
-                row.badge:SetTextColor(unpack(color))
-                row.mark:SetVertexColor(1, 0.75, 0.25, spec.id == selectedId and 0.18 or (i % 2) * 0.03)
+                card.badge:SetText(badge)
+                card.badge:SetTextColor(unpack(color))
+                card.desc:ClearAllPoints()
+                card.desc:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 8, -18)
+                card.desc:SetWidth(LEFT_W - leftPad - 58)
+                card.desc:SetText((Locales.Name("specDesc", spec.id)))
             end
         end
-        local selHeight = #currentSpecs * 24
-        selector:SetHeight(selHeight)
 
-        desc:ClearAllPoints()
-        desc:SetPoint("TOPLEFT", G.margin + 4, -56 - selHeight - 8)
-        desc:SetText((Locales.Name("specDesc", valid.id)))
-
-        details:ClearAllPoints()
-        details:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", -4, -6)
-        details:SetPoint("BOTTOMRIGHT", -G.margin, 38)
+        UI.SetIcon(headIcon, valid.icon)
+        headTitle:SetText((Locales.Name("specs", valid.id)))
+        headDesc:SetText((Locales.Name("specDesc", valid.id)))
         details:SetValues(detailRows(line, valid, who), true)
+        legend()
 
         local recCount = valid.recipes and #valid.recipes or 0
         local isFiltered = activeFilterId == valid.id
@@ -310,7 +398,8 @@ function UI.SpecsPanel(parent, onOpen, onTab, onFilterSpec, onChooseProfession)
         else
             filterBtn.label:SetText(L["Show spec recipes (%d)"]:format(recCount))
         end
+        filterBtn:SetWidth(math.max(200, filterBtn.label:GetStringWidth() + 24))
     end
-    function panel:Refresh(activeFilter) refresh(activeFilter) end
-    return panel
+    function view:Refresh(activeFilter) refresh(activeFilter) end
+    return view
 end

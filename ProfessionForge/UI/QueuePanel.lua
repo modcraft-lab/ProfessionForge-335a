@@ -1,9 +1,9 @@
 local _, PF = ...
 local UI, L, Locales = PF.UI, PF.L, PF.Locales
 local C, G = UI.colors, UI.grid
-local Recipes, Queue, TradeSkill = PF.Engine.Recipes, PF.Game.Queue, PF.Game.TradeSkill
+local Recipes, Queue, TradeSkill, Bags, Storage = PF.Engine.Recipes, PF.Game.Queue, PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Storage
 
-local MISSING_LINES = 4
+local MISSING_ROWS = 3
 
 _G.BINDING_HEADER_PROFESSIONFORGE = "ProfessionForge"
 
@@ -20,42 +20,19 @@ function UI.ShoppingItems(missing, take)
     return items
 end
 
--- "4  in bank: 2  others: 3": red is missing, blue waits in the bank, violet in the mail or with another character.
--- A missing item that merchants always have is yellow.
-function UI.ShoppingAmounts(item, missing, take)
-    local parts = {}
-    local others = math.min(missing or 0, PF.Game.Storage.Elsewhere(item))
-    local sold = missing and PF.Game.Bags.Sold(item)
-    if missing then table.insert(parts, UI.Paint(sold and L["merchant: %d"]:format(missing) or missing, sold and C.vendor or C.short)) end
-    if take then table.insert(parts, UI.Paint(L["bank: %d"]:format(take), C.bank)) end
-    if others > 0 then table.insert(parts, UI.Paint(L["others: %d"]:format(others), C.others)) end
-    return table.concat(parts, "  ")
-end
-
--- What is missing for the whole queue: a few lines, the rest as a number.
-local missingList
-local MISSING_WIDTH = UI.grid.inner - 8
-local function missingText(missing, take)
-    local items, lines = UI.ShoppingItems(missing, take), {}
-    for i, item in ipairs(items) do
-        if i == MISSING_LINES and #items > MISSING_LINES then
-            table.insert(lines, L["and %d more"]:format(#items - i + 1))
-            break
-        end
-        local amounts = UI.ShoppingAmounts(item, missing[item], take[item])
-        table.insert(lines, UI.FitName(missingList, MISSING_WIDTH, "%s  %s", UI.ItemName(item), amounts))
-    end
-    return table.concat(lines, "\n")
-end
-
--- onOpen(recipe) is called when a row is clicked.
-function UI.QueuePanel(parent, onOpen, onTab)
+-- Pure Queue drawer (shown on the right of Craft mode only; no duplicate tabs).
+-- onOpen(recipe) shows a recipe in the middle column.
+function UI.QueuePanel(parent, onOpen)
     local panel = UI.Panel(parent)
     local selected -- entry that the buttons under the list change
     local nextRow
     local refresh
 
-    local tabs = UI.RightTabs(panel, onTab)
+    -- Clean header: title on the left, Clear button on the right (no duplicate "Queue" tab!).
+    local title = UI.Text(panel, "GameFontNormal", C.title)
+    title:SetPoint("TOPLEFT", G.margin + 4, -G.margin - 4)
+    local clearBtn = UI.Button(panel, G.third, Queue.Clear)
+    clearBtn:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
     local list = UI.List(panel, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -86,22 +63,40 @@ function UI.QueuePanel(parent, onOpen, onTab)
         refresh()
     end)
     list:SetPoint("TOPLEFT", G.margin, -36)
-    list:SetPoint("BOTTOMRIGHT", -G.margin, 230)
+    list:SetPoint("BOTTOMRIGHT", -G.margin, 232)
     local empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
 
     -- Changes of the selected entry.
-    local tools = UI.ButtonRow(panel, 204, {
+    local tools = UI.ButtonRow(panel, 206, {
         { "Up", function() Queue.Move(selected, -1) end },
         { "Down", function() Queue.Move(selected, 1) end },
         { "-", function() Queue.Change(selected, -1) end },
         { "+", function() Queue.Change(selected, 1) end },
         { "Remove", function() Queue.Remove(selected) end },
     })
+
+    -- Compact missing-materials preview using the SAME unified icon cells (zero prose!).
     local missingTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
-    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 196)
-    missingList = UI.Lines(panel, MISSING_WIDTH)
-    missingList:SetPoint("TOPLEFT", missingTitle, "BOTTOMLEFT", 0, -4)
+    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 198)
+    local missingRows = {}
+    for i = 1, MISSING_ROWS do
+        local row = CreateFrame("Button", nil, panel)
+        row:SetHeight(18)
+        row:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 2, 182 - (i - 1) * 18)
+        row:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", -G.margin, 182 - (i - 1) * 18)
+        row.cells = UI.MaterialCells(row)
+        row.name = UI.Text(row)
+        row.name:SetPoint("LEFT", 2, 0)
+        row.name:SetHeight(14)
+        row:SetScript("OnEnter", function(self) if self.item then UI.ShowReagentTooltip(self, self.item) end end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row:SetScript("OnClick", function(self) if self.item then UI.LinkItem(self.item) end end)
+        row:Hide()
+        missingRows[i] = row
+    end
+    local missingMore = UI.Text(panel, nil, C.muted)
+    missingMore:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 182 - MISSING_ROWS * 18)
 
     local status = UI.Status(panel)
     local progress = UI.CraftBar(panel, false) -- under the status while the queue crafts
@@ -109,9 +104,7 @@ function UI.QueuePanel(parent, onOpen, onTab)
     local secondary = UI.ButtonRow(panel, G.upper, {
         { "Shopping list", function() UI.ToggleShopping() end },
         { "Skip", function() Queue.Move(nextRow.entry, "last") end },
-        { "Clear", Queue.Clear },
     })
-    local secondaryOrder = { secondary["Shopping list"], secondary.Skip, secondary.Clear }
     -- Named, so a key can press it, see Bindings.xml.
     local go = UI.Button(panel, G.inner, function()
         if Queue.IsCrafting() then Queue.Stop() else Queue.Next() end
@@ -130,15 +123,39 @@ function UI.QueuePanel(parent, onOpen, onTab)
         if not found then selected = entries[1] end
 
         _G.BINDING_NAME_PROFESSIONFORGE_NEXT = L["Queue: next or stop"]
-        tabs:Refresh("queue")
+        title:SetText(#entries > 0 and L["Queue: %d"]:format(#entries) or L["Queue"])
+        clearBtn.label:SetText(L["Clear"])
+        clearBtn:SetWidth(math.max(76, clearBtn.label:GetStringWidth() + 14))
+        clearBtn:SetUsable(#entries > 0)
+
         list:SetValues(rows, true)
         empty:SetText(#entries == 0 and L["The queue is empty. Choose a recipe and press \"To queue\"."] or "")
         for key, button in pairs(tools) do
             button.label:SetText(key:match("%a") and L[key] or key)
             button:SetUsable(#entries > 0)
         end
-        missingTitle:SetText((next(missing) or next(take)) and L["Missing in the bags:"] or "")
-        missingList:SetText(missingText(missing, take))
+
+        local items = UI.ShoppingItems(missing, take)
+        missingTitle:SetText(#items > 0 and L["Missing in the bags:"] or "")
+        for i = 1, MISSING_ROWS do
+            local item, row = items[i], missingRows[i]
+            if item then
+                row.item = item
+                local miss, tk = missing[item] or 0, take[item] or 0
+                local used = row.cells:Set({
+                    missing = miss, take = tk,
+                    others = Storage.Elsewhere(item),
+                    sold = Bags.Sold(item) ~= nil,
+                }, 4)
+                row.name:SetText(UI.ItemName(item))
+                row.name:SetPoint("RIGHT", -used - 4, 0)
+                row:Show()
+            else
+                row.item = nil
+                row:Hide()
+            end
+        end
+        missingMore:SetText(#items > MISSING_ROWS and L["and %d more"]:format(#items - MISSING_ROWS) or "")
 
         local text, color = UI.CraftStatus(false)
         local busy = progress:Refresh()
@@ -162,15 +179,6 @@ function UI.QueuePanel(parent, onOpen, onTab)
         secondary.Skip.label:SetText(L["Skip"])
         secondary.Skip.hint = L["Move this craft to the end of the queue"]
         secondary.Skip:SetUsable(not crafting and nextRow ~= nil and #entries > 1)
-        secondary.Clear.label:SetText(L["Clear"])
-        secondary.Clear:SetUsable(#entries > 0)
-        UI.FitRow(secondaryOrder, G.inner)
-        local sx = G.margin
-        for _, b in ipairs(secondaryOrder) do
-            b:ClearAllPoints()
-            b:SetPoint("BOTTOMLEFT", sx, G.upper)
-            sx = sx + b:GetWidth() + G.space
-        end
     end
     panel.Refresh = refresh
     return panel

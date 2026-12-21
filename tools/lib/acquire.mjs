@@ -73,7 +73,7 @@ export function readAcquisition(recipes) {
   const disabledQuests = new Set(readTable('disables', ['sourceType', 'entry']).filter((d) => d.sourceType === 1).map((d) => d.entry));
 
   // Creatures, factions (hostility, Alliance/Horde side, and player reputation factions).
-  const creatures = readTable('creature_template', ['entry', 'difficulty_entry_1', 'difficulty_entry_2', 'difficulty_entry_3', 'name', 'minlevel', 'maxlevel', 'faction', 'npcflag', 'lootid', 'skinloot', 'pickpocketloot']);
+  const creatures = readTable('creature_template', ['entry', 'difficulty_entry_1', 'difficulty_entry_2', 'difficulty_entry_3', 'name', 'subname', 'minlevel', 'maxlevel', 'faction', 'npcflag', 'unit_flags', 'lootid', 'skinloot', 'pickpocketloot']);
   const creature = new Map(creatures.map((c) => [c.entry, c]));
   const normal = new Map(creatures.flatMap((c) => [1, 2, 3].map((k) => c[`difficulty_entry_${k}`]).filter(Boolean).map((hard) => [hard, c.entry])));
   const factions = new Dbc(client.read('DBFilesClient\\FactionTemplate.dbc')), factionRow = factions.index();
@@ -97,11 +97,12 @@ export function readAcquisition(recipes) {
   const isHostile = (npc) => factionInfo(npc).hostile;
   const repFactionOf = (npc) => factionInfo(npc).repFaction;
 
-  // Trainers (only friendly NPCs with the trainer flag).
+  // Trainers (only real friendly NPCs with the trainer flag; skip PTR/Tournament dummy NPCs with unit_flags=768 and empty subname).
+  const isDummyTrainer = (c) => c.unit_flags === 768 && !c.subname;
   const taught = new Map(), trainerNpcs = new Map();
   for (const t of readTable('creature_default_trainer')) {
     const c = creature.get(t.CreatureId);
-    if (c && (c.npcflag & NPC_TRAINER) && !isHostile(t.CreatureId)) push(trainerNpcs, t.TrainerId, t.CreatureId);
+    if (c && (c.npcflag & NPC_TRAINER) && !isHostile(t.CreatureId) && !isDummyTrainer(c)) push(trainerNpcs, t.TrainerId, t.CreatureId);
   }
   for (const t of readTable('trainer_spell')) for (const id of taughtBy(t.SpellId)) {
     const at = taught.get(id) ?? { npcs: new Set(), price: t.MoneyCost, skill: t.ReqSkillRank, level: t.ReqLevel, spells: [t.ReqAbility1, t.ReqAbility2, t.ReqAbility3].filter(Boolean) };
