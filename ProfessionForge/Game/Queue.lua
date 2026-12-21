@@ -54,6 +54,7 @@ function Queue.Add(recipe, count)
 end
 function Queue.Remove(entry)
     Plan.Remove(Core.char.queue, entry)
+    if batch and batch.wanted and batch.entry == entry then Queue.Stop() end
     changed()
 end
 function Queue.Move(entry, step)
@@ -63,10 +64,12 @@ function Queue.Move(entry, step)
 end
 function Queue.Change(entry, by)
     entry.left = math.max(1, entry.left + by)
+    if batch and batch.wanted and batch.entry == entry and batch.left > entry.left then Queue.Stop() end
     changed()
 end
 function Queue.Clear()
     wipe(Core.char.queue)
+    if batch and not batch.byHand then Queue.Stop() end
     reason = nil
     changed()
 end
@@ -122,6 +125,7 @@ function Queue.Stop()
     StopTradeSkillRepeat()
     batch.total = batch.total - batch.left + 1
     batch.left = 1
+    if batch.to then batch.finish = batch.to end
     changed()
 end
 
@@ -132,9 +136,11 @@ end
 Core.OnEvent("UNIT_SPELLCAST_START", function(unit, name, _, cast)
     if not matches(unit, name) then return end
     local _, _, _, _, from, to = UnitCastingInfo("player")
+    local each = from and (to - from) / 1000 or nil
     batch.started, batch.cast, batch.at, reason = true, cast, GetTime(), nil
-    batch.finish = from and batch.at + (to - from) / 1000 * batch.left
-    batch.from, batch.to = from and batch.at, from and batch.at + (to - from) / 1000
+    batch.each = each or batch.each
+    batch.finish = each and batch.at + each * batch.left
+    batch.from, batch.to = each and batch.at, each and batch.at + each
     changed()
 end)
 
@@ -164,8 +170,7 @@ Core.OnEvent("UI_ERROR_MESSAGE", function(text)
     lastError, lastErrorAt = text, GetTime()
     -- The client may refuse without any cast event, for example when an anvil is missing.
     if batch and not batch.started and GetTime() - batch.at < ANSWER then
-        explain({ text = text })
-        changed()
+        stop({ text = text })
     end
 end)
 

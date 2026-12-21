@@ -327,7 +327,7 @@ function UI.Pin(window, key) pin(window, key) end
 -- Offsets count in the scaled units of the window; the corner stays where it is.
 function UI.Rescale(window, key, scale)
     local p, ratio = PF.Core.char[key], window:GetScale() / scale
-    if ratio == 1 then return end
+    if ratio == 1 or not p then return end
     window:SetScale(scale)
     p[3], p[4] = p[3] * ratio, p[4] * ratio
     window:ClearAllPoints()

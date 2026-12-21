@@ -1242,9 +1242,12 @@ test("queue editing from the window", function()
     startQueue({ [COPPER_BAR] = 2, [TIN_BAR] = 2, [COPPER_ORE] = 1 })
     PF.UI.OpenProfession(SMELTING, BRONZE)
     press("To queue")
+    -- One craft is already queued, so Max reflects the 1 remaining craft in bags.
     pressMax()
     press("To queue")
-    equal(planText(), BRONZE .. "x2/3", "the same recipe is one entry")
+    equal(planText(), BRONZE .. "x2/2", "the same recipe is one entry and Max respects queued reagents")
+    press("To queue")
+    equal(planText(), BRONZE .. "x2/3", "can still queue more than bags hold")
     PF.UI.OpenProfession(SMELTING, SMELT_COPPER)
     press("To queue")
     equal(planText(), BRONZE .. "x2/3 " .. SMELT_COPPER .. "x1/1", "no copper is smelted for bronze that lacks tin")
@@ -1367,8 +1370,8 @@ test("the levelling plan reaches 450 in every profession", function()
 
     -- Every profession from the start: steps follow each other without a hole, each recipe still gives skill
     -- where it is used, a trainer comes at every rank. Recipes cannot help only where the game has none to learn:
-    -- First Aid after 410 needs a book from a drop, Mining grows by gathering.
-    local holes = { [129] = "410-450", [SMELTING] = "375-450" }
+    -- First Aid after 410 needs a book from a drop; Mining 340-350 (only BWL Elementium) and 375-450 grow by gathering.
+    local holes = { [129] = "410-450", [SMELTING] = "340-350 375-450" }
     wipe(ProfessionForgeCharDB.trades)
     for line in pairs(PF.Data.professions) do
         Plan.Forget()
@@ -1516,6 +1519,252 @@ test("the left column can be made wider, long names take more lines", function()
             assert(select(4, Client.Rect(f)) <= bottom, "the lines below the name start under it")
         end
     end
+end)
+
+test("queue reserves shared reagents across recipes like Skillet", function()
+    local MITHRIL_BAR, MAGEWEAVE, POWDER = 3860, 4338, 10505
+    local MITHRIL_TUBE, UNSTABLE_TRIGGER = 12589, 12591
+    local Bags = PF.Game.Bags
+    startQueue({ [MITHRIL_BAR] = 12, [MAGEWEAVE] = 24, [POWDER] = 65 })
+    Client.learned["spell4036"] = "x"
+    openTrade({ rank = 211, max = 300, recipes = { MITHRIL_TUBE, UNSTABLE_TRIGGER } })
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bags, 12, "before queue: 12 triggers")
+    equal(Bags.Sources(MITHRIL_TUBE).bags, 4, "before queue: 4 tubes")
+
+    Queue.Add(MITHRIL_TUBE, 2) -- reserves 6 Mithril Bars
+    equal(Bags.Reserved(MITHRIL_BAR), 6, "6 bars reserved")
+    equal(Bags.Amounts(MITHRIL_BAR).bags, 6, "6 free bars in bags")
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bags, 6, "remaining triggers drop from 12 to 6")
+    equal(Bags.Sources(MITHRIL_TUBE).bags, 2, "remaining tubes drop from 4 to 2")
+    local rowsPlan = Queue.Plan()
+    equal(rowsPlan[1].count, 2, "queue itself still sees physical bags")
+
+    Queue.Add(UNSTABLE_TRIGGER, 6) -- reserves the remaining 6 bars
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bags, 0, "all bars reserved")
+    equal(Bags.Sources(UNSTABLE_TRIGGER).reserved, true, "marked as reserved")
+    equal(Bags.Sources(MITHRIL_TUBE).bags, 0, "no tubes left")
+
+    -- Bank overflow: 12 in bags + 12 in bank, 18 reserved -> 0 free in bags, 6 free in bank.
+    Client.bank[MITHRIL_BAR] = 12
+    Queue.Add(MITHRIL_TUBE, 2) -- now 18 bars reserved total
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bags, 0, "bags empty after 18 reserved")
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bank, 6, "6 left in bank")
+
+    Queue.Clear()
+    Client.bank[MITHRIL_BAR] = nil
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+    equal(Bags.Sources(UNSTABLE_TRIGGER).bags, 12, "restored after clear")
+    equal(Bags.Sources(MITHRIL_TUBE).bags, 4, "tubes restored after clear")
+end)
+
+test("data accuracy: sockets, seasonal events, hostile boss, Alliance, questDone and npcFaction", function()
+    local Sources = PF.Engine.Sources
+    -- Blacksmithing prismatic socket perks are present in the recipe table.
+    assert(data[55628] and Recipes.Profession(55628) == 164, "Socket Bracer present")
+    assert(data[55641] and Recipes.Profession(55641) == 164, "Socket Gloves present")
+    -- Seasonal holiday ingredients are not treated as year-round merchant goods.
+    for _, holidayItem in ipairs({ 17194, 17196, 17202, 44835, 44853, 46784 }) do
+        equal(PF.Data.goods[holidayItem], nil, "holiday item not in goods: " .. holidayItem)
+    end
+    -- Hostile BWL boss Krixix is not a friendly Mining trainer; Smelt Elementium comes from the item drop.
+    for _, s in ipairs(PF.Data.sources[22967]) do
+        assert(s[1] ~= "trainer", "hostile boss must not be a trainer")
+    end
+    -- Every seasonal event ID used in Sources has a localized name.
+    assert(next(Locales.names.enUS.events), "events table populated")
+    for id in pairs(Locales.names.enUS.events) do
+        assert((Locales.Name("events", id) or "") ~= "", "event name " .. id)
+    end
+    -- Quest prerequisites and NPC reputation faction (e.g. Aldor/Scryers) gate Sources.Missing.
+    local who = {
+        rank = 450, level = 80,
+        Standing = function(f) return f == 932 and 1 or 4 end,
+        Knows = function() return true end,
+        Achieved = function() return true end,
+        CompletedQuest = function(q) return q == 100 end,
+    }
+    equal(Sources.Missing({ npcFaction = 932 }, who), "standing", "hostile NPC faction blocks")
+    equal(Sources.Missing({ npcFaction = 934 }, who), nil, "neutral+ NPC faction allows")
+    equal(Sources.Missing({ questDone = 4083 }, who), "quest", "uncompleted quest blocks")
+    equal(Sources.Missing({ questDone = 100 }, who), nil, "completed quest allows")
+
+    -- Alliance faction also produces valid plans and sources.
+    Client.side = "Alliance"
+    PF.Game.Plan.Forget()
+    local plan = PF.Game.Plan.For(JEWELCRAFTING)
+    assert(#plan > 10, "Alliance JC plan builds")
+    Client.side = "Horde"
+    PF.Game.Plan.Forget()
+end)
+
+test("levelling plan quality: specializations, racial caps, zero-SellPrice tiers and AH 5% cut", function()
+    local Plan, Prices, Sources = PF.Game.Plan, PF.Game.Prices, PF.Engine.Sources
+    wipe(ProfessionForgeCharDB.trades)
+    wipe(Client.learned)
+    -- No specialization-locked recipes recommended to an unspecialized character.
+    for _, line in ipairs({ 164, 202, 165, 197, 171 }) do
+        Plan.Forget()
+        for _, step in ipairs(Plan.For(line)) do
+            if step.recipe then
+                local ok = false
+                for _, s in ipairs(Sources.Of(step.recipe, "Horde")) do
+                    if not s.spell then ok = true end
+                end
+                assert(ok, "spec-locked recipe in unspecialized plan: " .. step.recipe)
+            end
+        end
+    end
+    -- Jewelcrafting uses no Dalaran tokens or zero-sell Dragon's Eye / Black Diamond.
+    Plan.Forget()
+    for _, step in ipairs(Plan.For(JEWELCRAFTING)) do
+        assert(not step.special, "no token recipe in JC plan: " .. tostring(step.recipe))
+        if step.recipe then
+            for item in Recipes.Reagents(step.recipe) do
+                assert(item ~= 42225 and item ~= 11754, "no Dragon's Eye or Black Diamond in JC plan")
+            end
+        end
+    end
+    -- Enchanting reagents (SellPrice = 0) are never estimated at 0 copper.
+    for _, dust in ipairs({ 10940, 34054, 34052, 34057, 42225 }) do
+        assert(Prices.Item(dust) > 0, "positive estimate for " .. dust)
+    end
+    assert(Prices.Item(34054) < Prices.Item(34052) and Prices.Item(34052) < Prices.Item(34057), "dust < shard < crystal")
+
+    -- Racial skill caps (+5 Draenei JC, +10 Blood Elf Enchanting, +15 Gnome Engineering) keep all 5 trainer ranks.
+    for _, case in ipairs({ { 755, 80 }, { 333, 85 }, { 202, 90 } }) do
+        ProfessionForgeCharDB.trades[case[1]] = { rank = 1, max = case[2], known = {} }
+        Plan.Forget()
+        local ranks = 0
+        for _, step in ipairs(Plan.For(case[1])) do if step.rank then ranks = ranks + 1 end end
+        equal(ranks, 5, "five trainer visits for racial cap " .. case[2])
+    end
+    wipe(ProfessionForgeCharDB.trades)
+
+    -- Auction profit deducts the 5% AH cut and flags guessed reagents.
+    local bronzeItem = Recipes.Product(BRONZE)
+    local r1, r2 = 2840, 3576
+    _G.TSMAPI = { GetItemValue = function(_, link, source)
+        if source ~= "DBMarket" then return end
+        if link == "item:" .. bronzeItem then return 100 end -- 2 bars made -> 200 gross, 190 after 5% cut
+        if link == "item:" .. r1 then return 95 end
+        if link == "item:" .. r2 then return 100 end -- reagents = 195 -> loss of -5 after 5% cut
+    end }
+    local profit, guessed = Prices.Profit(BRONZE)
+    equal(guessed, false, "all reagents priced by AH")
+    equal(profit, -5, "5% auction cut turns +5 gross into -5 net")
+    _G.TSMAPI = nil
+end)
+
+test("bank withdrawal uses profession bags and merchant shopping opens only when useful", function()
+    startQueue({})
+    local GEM = 774 -- Malachite
+    Client.bank[GEM] = 5
+    Client.slots = {
+        [-1] = { { GEM, 5 } },
+        [0] = { { 9999, 1 } }, -- regular bag is completely full
+        [1] = { false },       -- profession bag has an empty slot
+    }
+    Client.bagFamily[1] = 512  -- gem bag
+    Client.itemFamily[GEM] = 512
+    Client.Fire("BANKFRAME_OPENED")
+    PF.Game.Shopping.Take({ [GEM] = 3 })
+    equal(Client.slots[1][1][1], GEM, "moved into matching profession bag")
+    equal(Client.slots[1][1][2], 3, "exact amount moved")
+    equal(Client.slots[-1][1][2], 2, "rest stayed in bank")
+    Client.Fire("BANKFRAME_CLOSED")
+    Client.Wait(2)
+    wipe(Client.bagFamily); wipe(Client.itemFamily); wipe(Client.bank)
+
+    -- Unrelated merchant does not auto-open the shopping window.
+    Queue.Add(BRONZE, 2)
+    ProfessionForgeShopping:Hide()
+    Client.goods = { { 9999, 1, 1 } }
+    Client.Fire("MERCHANT_SHOW")
+    assert(not ProfessionForgeShopping:IsShown(), "stays closed when merchant sells nothing needed")
+    Client.Fire("MERCHANT_CLOSED")
+    Queue.Clear()
+end)
+
+test("UI layout: Back button clears long names and QueuePanel status clears missing list", function()
+    startQueue({})
+    local window = ProfessionForgeWindow
+    local longest
+    for id in pairs(data) do
+        if not longest or #Locales.Name("recipes", id) > #Locales.Name("recipes", longest) then longest = id end
+    end
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    window.recipes:Follow(longest) -- makes Back button visible beside the star
+    local back = assert(Client.Visible(PF.L["Back"])).parent
+    local name = assert(Client.Visible(Locales.Name("recipes", longest)))
+    local _, nameBot, nameRight = Client.Rect(name)
+    local backLeft = Client.Rect(back)
+    assert(nameRight <= backLeft, "wrapped name stays left of Back button")
+    for _, f in ipairs(Client.frames) do
+        if type(f.text) == "string" and f.text:find(PF.L["Skill levels"], 1, true) and f:IsVisible() then
+            assert(select(4, Client.Rect(f)) <= nameBot, "info starts below narrowed wrapped name")
+        end
+    end
+
+    -- QueuePanel: while crafting with 4 missing items, status stays strictly below missingList.
+    startQueue({ [COPPER_BAR] = 5, [TIN_BAR] = 5 })
+    Queue.Add(BRONZE, 3)
+    Queue.Add(22704, 1) -- Field Repair Bot 74A: adds multiple missing reagents
+    if not ProfessionForgeCharDB.queueShown then press("Queue") end
+    press("Craft next")
+    cast("START", BRONZE, 55)
+    local status = assert(Client.Visible(PF.L["Crafting: %s"]:format((Locales.Name("recipes", BRONZE)))))
+    local _, _, _, statusTop = Client.Rect(status)
+    local title = assert(Client.Visible(PF.L["Missing in the bags:"]))
+    local _, titleBot = Client.Rect(title)
+    assert(statusTop < titleBot - 50, "crafting status stays below 4-line missing list")
+    press("Stop")
+    cast("INTERRUPTED", BRONZE, 55)
+    Queue.Clear()
+end)
+
+test("Warmane passive auditor records discrepancies and empirical skill-up rates", function()
+    local Audit = PF.Game.Audit
+    Audit.Clear()
+    -- Recipe audit: unknown spell + color mismatch + reagent mismatch.
+    Client.trade = {
+        rank = 260, max = 300,
+        recipes = { TRUESILVER, 999999 },
+        info = {
+            [TRUESILVER] = { name = "Smelt Truesilver", kind = "optimal", reagents = { { 7911, 99 } } },
+            [999999] = { name = "Custom Warmane Recipe", kind = "optimal" },
+        },
+    }
+    Client.Fire("TRADE_SKILL_SHOW")
+    -- Trainer audit.
+    Client.trainer = {
+        name = "Timofey Oshenko", guid = "0xF130007019000001",
+        services = { { name = "Jewelcrafting", subtext = "Grand Master", cost = 350000, skill = 350, level = 65 } },
+    }
+    Client.Fire("TRAINER_SHOW")
+    -- Merchant audit: goods item with limited stock.
+    Client.goods = { { FLUX, 100, 1, 2 } }
+    Client.Fire("MERCHANT_SHOW")
+    Client.Fire("MERCHANT_CLOSED")
+    -- Skill-up tracking: cast yellow recipe and gain 1 skill point.
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "spell" .. TRUESILVER, "", 1)
+    Client.trade.rank = 261
+    Client.Fire("TRADE_SKILL_UPDATE")
+    Client.Wait(0.2)
+
+    local s = Audit.Summary()
+    equal(s.recipes, 2, "recorded missing + mismatched recipes")
+    equal(s.trainers, 1, "recorded trainer ranks")
+    equal(s.merchants, 1, "recorded limited merchant good")
+    equal(s.attempts, 1, "recorded 1 non-grey craft")
+    equal(s.gains, 1, "recorded 1 skill-up")
+    equal(s.points, 1, "recorded +1 skill point")
+    slash("audit")
+    slash("audit clear")
+    equal(Audit.Summary().recipes, 0, "cleared by /pf audit clear")
+    Client.trainer = nil
 end)
 
 function ListTests() return table.concat(order, "\n") end

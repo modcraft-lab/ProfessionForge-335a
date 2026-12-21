@@ -6,15 +6,18 @@ local Plan = PF.Game.Plan
 
 local TOP = 450
 
--- A recipe the plan may use: known, or taught by a trainer or a merchant that always has it, also for a special currency
--- (Dalaran cooking awards and such) but not for reputation. Returns the price, the skill from which it can be learned
--- and true for a special currency.
+-- A recipe the plan may use: known, or taught by a trainer or a permanent non-holiday merchant without reputation,
+-- specialization mismatch or hostile NPC faction. Returns the price, the skill from which it can be learned and
+-- true when it costs a special currency.
 local function learn(id)
     if TradeSkill.Knows(id) then return 0, 0 end
     local price, at, special
     for _, source in ipairs((Sources.Of(id, Character.Side()))) do
         local kind = source.kind
-        local sure = kind == "auto" or kind == "trainer" or kind == "vendor" and not source.limited and not source.faction
+        local allowed = not source.event
+            and (not source.spell or Character.Knows(source.spell))
+            and (not source.npcFaction or Character.Standing(source.npcFaction) >= 3)
+        local sure = allowed and (kind == "auto" or kind == "trainer" or kind == "vendor" and not source.limited and not source.faction)
         local currency = source.cost ~= nil
         -- money before a special currency, then the lower price
         local better = not price or special and not currency or special == currency and (source.price or 0) < price
@@ -31,7 +34,7 @@ function Plan.For(line)
     local excluded = Core.char.excluded[line] or {}
     local known = 0 -- the trade is read again after every craft; only a new recipe changes the plan
     for _ in pairs(state and state.known or {}) do known = known + 1 end
-    local key = table.concat({ line, from, cap, known, Plan.stamp or 0 }, ":")
+    local key = table.concat({ line, from, cap, known, Character.Side() or "", Plan.stamp or 0 }, ":")
     if cache.key ~= key then
         cache.key = key
         cache.plan = Levelling.Plan(line, math.max(1, from), TOP, { Learn = learn, Cost = Prices.Craft, excluded = excluded, cap = math.max(cap, 75) })
@@ -59,7 +62,8 @@ function Plan.Restore(line)
     Core.Emit("PLAN_CHANGED")
 end
 
--- Prices of another addon may arrive later than ours.
+-- Prices of another addon or character specializations may arrive later than ours.
 function Plan.Forget() Plan.stamp = (Plan.stamp or 0) + 1 end
 Core.On("READY", Plan.Forget)
 Core.On("OPTION_CHANGED", Plan.Forget)
+Core.On("CHARACTER_CHANGED", Plan.Forget)

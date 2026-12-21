@@ -117,6 +117,8 @@ local function createRow(row)
     row.count:SetPoint("RIGHT", -6, 0)
     row.sources = UI.SourceCells(row)
     row.origin = UI.Text(row, nil, nil, "RIGHT") -- where an unknown recipe is learned
+    row.origin:SetWidth(88)
+    row.origin:SetHeight(14)
     row.name = UI.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
     row.name:SetHeight(14) -- one line; a longer name is cut with dots
@@ -128,7 +130,7 @@ local function createRow(row)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
-local KIND_WIDTH, MARGIN = 74, 6
+local KIND_WIDTH, MARGIN = 88, 6
 
 -- The number before a recipe. A list sorted by skill always shows the skill.
 local function numberOf(id)
@@ -197,7 +199,7 @@ function UI.RecipesView(parent)
     local function refresh(keep)
         local favourites = profession == UI.FAVOURITES
         local orderBy = favourites and "profession" or Core.char.order
-        local active = scope or (not favourites and TradeSkill.State(profession) and "Known" or "All")
+        local active = favourites and "All" or scope or (TradeSkill.State(profession) and "Known" or "All")
         shown = Recipes.Filter(recipesOf(profession), Locales.Lower(query), textOf, function(id)
             if not SCOPES[active](id) then return false end
             for key in pairs(conditions) do
@@ -236,6 +238,7 @@ function UI.RecipesView(parent)
         legend()
         back.label:SetText(L["Back"])
         UI.Toggle(back, #history > 0)
+        details:SetBack(#history > 0)
         search.placeholder:SetText(L["Search by recipe or reagent"])
         empty:SetText(emptyText(active))
         UI.Toggle(empty, #shown == 0)
@@ -331,8 +334,9 @@ function UI.RecipesView(parent)
     scopes = UI.ButtonRow(left, -G.margin - 26, { choose("Known"), choose("Unknown"), choose("All") })
     narrow = UI.ButtonRow(left, -G.margin - 52, { toggle("Makeable"), toggle("Skill"), toggle("Favourite") })
 
-    back = UI.Button(details, 80, function() follow(table.remove(history)) end)
-    back:SetPoint("TOPRIGHT", -G.margin, -G.margin - 28)
+    back = UI.Button(details, 68, function() follow(table.remove(history)) end)
+    back:SetHeight(24)
+    back:SetPoint("RIGHT", details.star, "LEFT", -G.space, 0)
     legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
 

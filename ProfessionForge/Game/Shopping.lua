@@ -25,8 +25,8 @@ function Shopping.Offers(missing)
     for i = 1, place == "merchant" and GetMerchantNumItems() or 0 do
         local link = GetMerchantItemLink(i)
         local item = link and tonumber(link:match("item:(%d+)"))
-        local _, _, price, bundle, available, _, otherCurrency = GetMerchantItemInfo(i)
-        if item and missing[item] and not offers[item] and not otherCurrency and available ~= 0 then
+        local _, _, price, bundle, available, usable, otherCurrency = GetMerchantItemInfo(i)
+        if item and missing[item] and not offers[item] and usable and not otherCurrency and available ~= 0 then
             local purchases = math.ceil(missing[item] / bundle)
             if available > 0 then purchases = math.min(purchases, available) end
             offers[item] = { index = i, bundle = bundle, purchases = purchases, count = purchases * bundle, cost = purchases * price }
@@ -55,17 +55,24 @@ function Shopping.Buy(missing)
     pause()
 end
 
--- Finds a place in the bags: first a started stack with enough room, then an empty slot of an ordinary bag.
+-- Finds a place in the bags: first a started stack with enough room, then an empty slot in a matching profession bag,
+-- then an empty slot of an ordinary bag.
 local function roomFor(item, count, used)
-    local empty
+    local itemFamily = GetItemFamily(item) or 0
+    local emptySpecial, emptyPlain
     for bag = 0, NUM_BAG_SLOTS do
         local _, family = GetContainerNumFreeSlots(bag)
+        local special = family and family ~= 0 and itemFamily > 0 and bit.band(family, itemFamily) ~= 0
         for slot = 1, GetContainerNumSlots(bag) do
             local key = bag * 100 + slot
             local texture, have, locked = GetContainerItemInfo(bag, slot)
             if not used[key] then
                 if not texture then
-                    empty = empty or family == 0 and { bag, slot, key }
+                    if special then
+                        emptySpecial = emptySpecial or { bag, slot, key }
+                    elseif family == 0 then
+                        emptyPlain = emptyPlain or { bag, slot, key }
+                    end
                 elseif not locked and GetContainerItemID(bag, slot) == item then
                     local stack = select(8, GetItemInfo(item)) or 1
                     if have + count <= stack then return bag, slot, key end
@@ -73,6 +80,7 @@ local function roomFor(item, count, used)
             end
         end
     end
+    local empty = emptySpecial or emptyPlain
     if empty then return unpack(empty) end
 end
 
@@ -85,6 +93,7 @@ function Shopping.Take(take)
     for bag = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do table.insert(banks, bag) end
     for _, bank in ipairs(banks) do
         for slot = 1, GetContainerNumSlots(bank) do
+            if CursorHasItem() then break end
             local item = GetContainerItemID(bank, slot)
             local _, have, locked = GetContainerItemInfo(bank, slot)
             if item and (left[item] or 0) > 0 and not locked then
@@ -97,6 +106,7 @@ function Shopping.Take(take)
                 end
             end
         end
+        if CursorHasItem() then break end
     end
     pause()
 end

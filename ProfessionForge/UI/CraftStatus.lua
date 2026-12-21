@@ -67,17 +67,15 @@ function UI.CraftBar(parent, byHand)
         local batch = Queue.Batch()
         local now, total = GetTime(), math.max(batch.total or 1, 1)
         local done = total - batch.left
-        local part, each = 0, 0
-        if batch.from and batch.to and batch.to > batch.from then
-            each = batch.to - batch.from
-            part = math.max(0, math.min(1, (now - batch.from) / each))
-        end
+        local each = batch.from and batch.to and batch.to > batch.from and (batch.to - batch.from) or batch.each or 0
+        local part = batch.from and each > 0 and math.max(0, math.min(1, (now - batch.from) / each)) or 0
         local share = math.min(1, (done + part) / total)
         self:SetValue(share)
         self.spark:SetPoint("CENTER", self.fill, "LEFT", share * (G.inner - 2), 0)
         UI.Toggle(self.spark, share > 0 and share < 1)
         self.count:SetText(L["%d of %d"]:format(math.min(done + 1, total), total))
-        self.time:SetText(each > 0 and clock(batch.to - now + (batch.left - 1) * each) or "")
+        local rest = batch.to and (batch.to - now + (batch.left - 1) * each) or (batch.left * each)
+        self.time:SetText(each > 0 and clock(rest) or "")
     end
 
     -- Shows or hides the bar; true while it is shown.

@@ -32,6 +32,7 @@ Game\Shopping.lua
 Game\Character.lua
 Game\Prices.lua
 Game\Plan.lua
+Game\Audit.lua
 UI\Theme.lua
 UI\List.lua
 UI\Sources.lua

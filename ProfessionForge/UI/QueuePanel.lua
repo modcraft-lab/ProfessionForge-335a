@@ -88,12 +88,12 @@ function UI.QueuePanel(parent, onOpen, onTab)
         refresh()
     end)
     list:SetPoint("TOPLEFT", G.margin, -36)
-    list:SetPoint("BOTTOMRIGHT", -G.margin, 202)
+    list:SetPoint("BOTTOMRIGHT", -G.margin, 230)
     local empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
 
     -- Changes of the selected entry.
-    local tools = UI.ButtonRow(panel, 176, {
+    local tools = UI.ButtonRow(panel, 204, {
         { "Up", function() Queue.Move(selected, -1) end },
         { "Down", function() Queue.Move(selected, 1) end },
         { "-", function() Queue.Change(selected, -1) end },
@@ -101,7 +101,7 @@ function UI.QueuePanel(parent, onOpen, onTab)
         { "Remove", function() Queue.Remove(selected) end },
     })
     local missingTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
-    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 168)
+    missingTitle:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 196)
     missingList = UI.Lines(panel, MISSING_WIDTH)
     missingList:SetPoint("TOPLEFT", missingTitle, "BOTTOMLEFT", 0, -4)
 

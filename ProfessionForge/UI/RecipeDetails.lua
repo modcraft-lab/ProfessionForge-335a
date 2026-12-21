@@ -102,7 +102,8 @@ local function CraftBar(view, onAmount)
         elseif crafting and not byHand then
             why = L["The queue is crafting"]
         elseif not opens and sources.bags == 0 then
-            why = sources.bank > 0 and L["Reagents are in the bank"]
+            why = sources.reserved and L["Reagents are reserved by the queue"]
+                or sources.bank > 0 and L["Reagents are in the bank"]
                 or sources.others > 0 and L["Reagents are in the mail or with other characters"]
                 or sources.vendor > 0 and L["Buy the rest from merchants"]
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
@@ -177,6 +178,15 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     view.where:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 0, -6)
     view.where:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
 
+    -- Keeps the recipe name clear of the Back button when it sits to the left of the star.
+    function view:SetBack(shown)
+        self.name:SetWidth(G.inner - 44 - 10 - (shown and 104 or 30))
+        if recipe then
+            local below = 10 + self.name:GetHeight() + (self.status:GetText() ~= "" and 6 + self.status:GetHeight() or 0)
+            self.info:SetPoint("TOPLEFT", G.margin + 4, -math.max(64, below + 10))
+        end
+    end
+
     -- known: true, false, or nil when the profession was never opened.
     function view:SetRecipe(id, known)
         recipe, sources = id, PF.Game.Bags.Sources(id)
@@ -201,10 +211,10 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local level = Recipes.RequiredLevel(id) or 0
         if level > 1 then table.insert(lines, L["Requires level: %d"]:format(level)) end
         if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
-        local profit = PF.Game.Prices.Profit(id)
+        local profit, guessed, auction = PF.Game.Prices.Profit(id)
         if profit then
-            local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(PF.Game.Prices.Reagents(id) + profit))
-            table.insert(lines, UI.Paint(text, profit > 0 and C.enough or C.muted))
+            local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(auction))
+            table.insert(lines, UI.Paint(text, not guessed and profit > 0 and C.enough or C.muted))
         end
         if sources.vendor > 0 then
             table.insert(lines, UI.Paint(L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor), C.vendor))

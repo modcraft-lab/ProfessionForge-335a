@@ -74,3 +74,39 @@ end
 function Queue.Next(rows)
     for _, row in ipairs(rows) do if row.count > 0 then return row end end
 end
+
+-- Stock left free after every entry in the queue reserves its reagents (Skillet-style shared reagent reservation).
+-- Earlier entries' outputs satisfy later entries without falsely adding uncrafted items into the physical free stock.
+-- Returns free(item) -> remaining amount, and reserved[item] -> units reserved from have(item).
+function Queue.Reserve(queue, have, knows)
+    if #queue == 0 then return have, {} end
+    local stock, planned, missing = Craftable.Stock(have), {}, {}
+    local combined = setmetatable({}, {
+        __index = function(_, item) return (planned[item] or 0) + stock[item] end,
+        __newindex = function(_, item, value)
+            local had = planned[item] or 0
+            local used = (had + stock[item]) - value
+            if used >= 0 then
+                local fromPlanned = math.min(had, used)
+                planned[item] = had - fromPlanned
+                stock[item] = stock[item] - (used - fromPlanned)
+            else
+                planned[item] = had - used
+            end
+        end,
+    })
+    for _, entry in ipairs(queue) do
+        local id = entry.recipe
+        Craftable.Spend(id, entry.left, combined, knows, nil, missing)
+        local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
+        if product then
+            planned[product] = (planned[product] or 0) + entry.left * Recipes.Made(id)
+        end
+    end
+    local reserved = {}
+    for item, rest in pairs(stock) do
+        local spent = have(item) - rest
+        if spent > 0 then reserved[item] = spent end
+    end
+    return function(item) return stock[item] end, reserved
+end

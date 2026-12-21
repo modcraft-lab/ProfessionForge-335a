@@ -19,6 +19,7 @@ export function readGossip(client, taughtBy) {
     if (!lines.has(key)) lines.set(key, { menu: c.SourceGroup, teaches: [], needs: {} });
     const line = lines.get(key), type = c.ConditionTypeOrReference;
     if (c.NegativeCondition) { if (type === KNOWS) line.teaches.push(...taughtBy(c.ConditionValue1)); }
+    else if (type === KNOWS) line.needs.spell = c.ConditionValue1;
     else if (type === SKILL) line.needs.skill = Math.max(line.needs.skill ?? 0, c.ConditionValue2);
     else if (type === QUEST_DONE) line.needs.quest = c.ConditionValue1;
     else if (type === ACHIEVEMENT) {
@@ -36,12 +37,20 @@ export function readGossip(client, taughtBy) {
     if (demand(line) > top) recipes.set(recipe, [line]); else if (demand(line) === top) old.push(line);
   }
 
+  const submenus = new Map();
+  for (const o of readTable('gossip_menu_option', ['MenuID', 'ActionMenuID'])) if (o.ActionMenuID > 0) {
+    if (!submenus.has(o.MenuID)) submenus.set(o.MenuID, new Set());
+    submenus.get(o.MenuID).add(o.ActionMenuID);
+  }
   const out = new Map();
-  const teach = (menu, owner) => {
+  const teach = (menu, owner, seen = new Set()) => {
+    if (!menu || seen.has(menu)) return;
+    seen.add(menu);
     for (const [recipe, best] of menus.get(menu) ?? []) {
       if (!out.has(recipe)) out.set(recipe, []);
       for (const { needs } of best) if (!out.get(recipe).some((o) => JSON.stringify(o) === JSON.stringify({ ...owner, ...needs }))) out.get(recipe).push({ ...owner, ...needs });
     }
+    for (const next of submenus.get(menu) ?? []) teach(next, owner, seen);
   };
   const scriptOf = new Map();
   for (const c of readTable('creature_template', ['entry', 'gossip_menu_id', 'ScriptName'])) {

@@ -5,7 +5,7 @@ import { Dbc } from './dbc.mjs';
 // Skill line -> the spell that opens the profession window (its apprentice rank).
 export const PROFESSIONS = { 171: 2259, 164: 2018, 333: 7411, 202: 4036, 773: 45357, 755: 25229, 165: 2108, 197: 3908, 186: 2656, 185: 2550, 129: 3273 };
 const LOCALES = { enUS: 0, ruRU: 8 };
-const CREATE = new Set([24, 157]), ENCHANT = new Set([53, 54]);
+const CREATE = new Set([24, 157]), ENCHANT = new Set([53, 54, 156]);
 const F = { focus: 18, cooldown: 29, equipClass: 68, equipSubclasses: 69, equipSlots: 70, categoryCooldown: 30, tool: 50, reagent: 52, reagentCount: 60, effect: 71, dieSides: 74, basePoints: 80,
   item: 107, icon: 133, name: 136, toolCategory: 222 };
 

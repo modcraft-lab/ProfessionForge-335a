@@ -109,9 +109,10 @@ function Recipes.ReagentItems()
     return reagentItems
 end
 
--- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first.
+-- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first
+-- (or nil when strict is true and none passes accept).
 local makers
-function Recipes.Maker(item, accept)
+function Recipes.Maker(item, accept, strict)
     if not makers then
         makers = {}
         for id, r in pairs(data) do
@@ -133,7 +134,7 @@ function Recipes.Maker(item, accept)
     for _, id in ipairs(accept and list or {}) do
         if accept(id) then return id end
     end
-    return list[1]
+    if not strict then return list[1] end
 end
 
 -- textOf(id) -> lower-case text to search in; query must be lower-case too. Every word must be found.

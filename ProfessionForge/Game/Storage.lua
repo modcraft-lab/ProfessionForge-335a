@@ -21,8 +21,9 @@ end
 
 -- Calls add(name, record, amount, isMail) for every place outside the own bags and bank.
 local function eachPlace(item, add)
+    local info = PF.Data.items[item]
     for name, record in pairs(reachable()) do
-        local allowed = record == own or Core.Option("altsCount") and not PF.Data.items[item][BOUND]
+        local allowed = record == own or Core.Option("altsCount") and not (info and info[BOUND])
         if allowed then
             if record ~= own and record.items[item] then add(name, record, record.items[item], false) end
             if Core.Option("mailCounts") and record.mail[item] then add(name, record, record.mail[item], true) end
@@ -101,6 +102,8 @@ Core.On("READY", function()
 end)
 Core.On("OPTION_CHANGED", function() elsewhere = nil end)
 Core.On("BAGS_CHANGED", function() Core.Debounce("storage", 1, rememberItems) end)
+Core.OnEvent("PLAYER_LOGOUT", function() if own then rememberItems() end end)
+Core.OnEvent("PLAYER_ENTERING_WORLD", function() if own then own.faction = UnitFactionGroup("player") end end)
 
 -- Outside an open mailbox the client reports no letters.
 local mailbox = false

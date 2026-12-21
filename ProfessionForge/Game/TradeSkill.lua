@@ -14,7 +14,8 @@ end
 
 -- Returns the skill line of the open window, nil when its recipes are not in our data.
 -- Recipe links come from the local spell table, so they are complete before any item data arrives.
-local function Scan()
+-- full: true right after ShowAll() on TRADE_SKILL_SHOW, so dropped specializations or relearned professions clear stale entries.
+local function Scan(full)
     if IsTradeSkillLinked() then return end
     local line, found = nil, {}
     for i = 1, GetNumTradeSkills() do
@@ -29,6 +30,7 @@ local function Scan()
     local _, rank, max = GetTradeSkillLine()
     local trade = Core.char.trades[line] or { known = {} }
     trade.rank, trade.max = rank, max
+    if full then wipe(trade.known) end
     for _, id in ipairs(found) do trade.known[id] = true end
     Core.char.trades[line] = trade
     Core.Emit("TRADE_CHANGED", line)
@@ -83,13 +85,16 @@ function TradeSkill.Open(line)
 end
 
 -- Works only from a click. The list position changes, so it is looked up right before the call.
--- Returns false when the game does not list the recipe.
+-- Expands filters once if the standard window hid the recipe; returns false when the game still does not list it.
 function TradeSkill.Craft(recipe, count)
-    for i = 1, GetNumTradeSkills() do
-        if RecipeAt(i) == recipe then
-            DoTradeSkill(i, count)
-            return true
+    for pass = 1, 2 do
+        for i = 1, GetNumTradeSkills() do
+            if RecipeAt(i) == recipe then
+                DoTradeSkill(i, count)
+                return true
+            end
         end
+        if pass == 1 and not IsTradeSkillLinked() then ShowAll() end
     end
     return false
 end
@@ -108,7 +113,7 @@ Core.OnEvent("TRADE_SKILL_SHOW", function()
     TradeSkillFrame_LoadUI() -- other addons expect the frame to exist by now
     openedAt = GetTime()
     if not IsTradeSkillLinked() then ShowAll() end
-    current = Scan()
+    current = Scan(true)
     local ours = Core.Option("replaceWindow") or askedFor == current
     askedFor = nil
     if current and ours and not TradeSkillFrame:IsShown() then

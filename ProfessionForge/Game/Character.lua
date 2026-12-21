@@ -3,7 +3,10 @@ local Core, Recipes, Sources, TradeSkill = PF.Core, PF.Engine.Recipes, PF.Engine
 PF.Game.Character = {}
 local Character = PF.Game.Character
 
+local completedQuests
+
 function Character.Side() return (UnitFactionGroup("player")) end
+function Character.Knows(spell) return IsSpellKnown(spell) end
 
 -- Reputation as the game data counts it: 0 hated ... 3 neutral ... 7 exalted. A faction never met counts as neutral.
 function Character.Standing(faction)
@@ -11,11 +14,16 @@ function Character.Standing(faction)
     return standing and standing - 1 or 3
 end
 
+function Character.CompletedQuest(quest)
+    return completedQuests ~= nil and completedQuests[quest] ~= nil
+end
+
 -- What Sources.Missing compares with, for the profession of a recipe.
 local who = {
     Standing = Character.Standing,
-    Knows = function(spell) return IsSpellKnown(spell) end,
+    Knows = Character.Knows,
     Achieved = function(achievement) return (select(4, GetAchievementInfo(achievement))) end,
+    CompletedQuest = Character.CompletedQuest,
 }
 function Character.For(recipe)
     local trade = TradeSkill.State(Recipes.Profession(recipe))
@@ -39,7 +47,13 @@ function Character.OwnedItem(recipe)
     end
 end
 
+Core.On("READY", function() QueryQuestsCompleted() end)
 Core.On("TRADE_CHANGED", function() wipe(learnable) end)
+Core.OnEvent("QUEST_QUERY_COMPLETE", function()
+    completedQuests = GetQuestsCompleted()
+    wipe(learnable)
+    Core.Emit("CHARACTER_CHANGED")
+end)
 -- The client changes the level and the reputation a moment after these events.
 local function changed()
     Core.Debounce("character", 1, function()

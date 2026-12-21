@@ -1,0 +1,186 @@
+local _, PF = ...
+local Core, Recipes, TradeSkill = PF.Core, PF.Engine.Recipes, PF.Game.TradeSkill
+PF.Game.Audit = {}
+local Audit = PF.Game.Audit
+
+-- Passive in-game verifier for Warmane 3.3.5a. Makes zero extra server requests: it only compares what the game
+-- already displays in open trade skill, trainer and merchant windows against PF.Data, and measures live skill-up
+-- chances on non-grey crafts. Findings are stored in Core.account.audit for offline inspection.
+
+local GAME_COLOR = { optimal = "orange", medium = "yellow", easy = "green", trivial = "grey" }
+
+local function db() return Core.account and Core.account.audit end
+
+local function npcId(unit)
+    local guid = UnitGUID(unit)
+    return guid and tonumber(guid:sub(7, 12), 16) or nil
+end
+
+local function auditTradeSkill()
+    local store = db()
+    if not store or IsTradeSkillLinked() then return end
+    local _, rank = GetTradeSkillLine()
+    for i = 1, GetNumTradeSkills() do
+        local name, kind = GetTradeSkillInfo(i)
+        local link = kind ~= "header" and GetTradeSkillRecipeLink(i)
+        local id = link and tonumber(link:match("enchant:(%d+)"))
+        if id then
+            if not PF.Data.recipes[id] then
+                store.recipes[id] = { missing = true, name = name }
+            else
+                local diff = nil
+                local gameColor = GAME_COLOR[kind]
+                local dataColor = Recipes.Color(id, rank)
+                if gameColor and gameColor ~= dataColor then
+                    diff = diff or {}
+                    diff.color = { game = gameColor, data = dataColor, rank = rank }
+                end
+                if not Recipes.IsEnchant(id) then
+                    local gmin, gmax = GetTradeSkillNumMade(i)
+                    local dmin, dmax = Recipes.Made(id)
+                    if gmin and (gmin ~= dmin or gmax ~= dmax) then
+                        diff = diff or {}
+                        diff.made = { game = { gmin, gmax }, data = { dmin, dmax } }
+                    end
+                end
+                local n = GetTradeSkillNumReagents(i)
+                if n and n > 0 then
+                    local live, complete = {}, true
+                    for j = 1, n do
+                        local rlink = GetTradeSkillReagentItemLink(i, j)
+                        local rid = rlink and tonumber(rlink:match("item:(%d+)"))
+                        local _, _, count = GetTradeSkillReagentInfo(i, j)
+                        if not rid or not count then complete = false; break end
+                        live[rid] = (live[rid] or 0) + count
+                    end
+                    if complete then
+                        local same, expected = true, {}
+                        for rid, count in Recipes.Reagents(id) do
+                            expected[rid] = count
+                            if live[rid] ~= count then same = false end
+                        end
+                        for rid in pairs(live) do
+                            if expected[rid] ~= live[rid] then same = false end
+                        end
+                        if not same then
+                            diff = diff or {}
+                            diff.reagents = { game = live, data = expected }
+                        end
+                    end
+                end
+                if diff then
+                    diff.name = name
+                    store.recipes[id] = diff
+                end
+            end
+        end
+    end
+end
+
+local function auditTrainer()
+    local store = db()
+    if not store or not IsTradeskillTrainer() then return end
+    local id = npcId("npc") or UnitName("npc") or "unknown"
+    local entry = { name = UnitName("npc"), ranks = {}, seen = time() }
+    for i = 1, GetNumTrainerServices() do
+        local name, subtext, category = GetTrainerServiceInfo(i)
+        if category ~= "header" and subtext and subtext ~= "" then
+            local cost = GetTrainerServiceCost(i)
+            local reqSkillName, reqSkill = GetTrainerServiceSkillReq(i)
+            local reqLevel = GetTrainerServiceLevelReq(i)
+            table.insert(entry.ranks, {
+                name = name, subtext = subtext, cost = cost,
+                skillName = reqSkillName, skill = reqSkill, level = reqLevel,
+            })
+        end
+    end
+    if #entry.ranks > 0 then store.trainers[id] = entry end
+end
+
+local function auditMerchant()
+    local store = db()
+    if not store then return end
+    for i = 1, GetMerchantNumItems() do
+        local link = GetMerchantItemLink(i)
+        local item = link and tonumber(link:match("item:(%d+)"))
+        local goods = item and PF.Data.goods[item]
+        if goods then
+            local _, _, price, bundle, available, _, otherCurrency = GetMerchantItemInfo(i)
+            if otherCurrency or (available and available > 0) or bundle ~= goods[2] or (price and price > goods[1]) then
+                store.merchants[item] = {
+                    npc = npcId("npc"), npcName = UnitName("npc"),
+                    game = { price = price, bundle = bundle, available = available, currency = otherCurrency and true or false },
+                    data = { price = goods[1], bundle = goods[2] },
+                }
+            end
+        end
+    end
+end
+
+-- Empirical skill-up rate tracker: records attempts and skill gains per difficulty bucket on non-grey crafts.
+local lastCraft
+local function recordCraft(unit, spellName)
+    local store = db()
+    if not store or unit ~= "player" then return end
+    local line = TradeSkill.Current()
+    local state = line and TradeSkill.State(line)
+    if not state then return end
+    local matched
+    for id in pairs(state.known) do
+        if PF.Data.recipes[id] and GetSpellInfo(id) == spellName then matched = id; break end
+    end
+    if not matched then return end
+    local color = Recipes.Color(matched, state.rank)
+    if color == "grey" then return end
+    local yellow, _, grey = Recipes.Thresholds(matched)
+    local bucket = color == "orange" and "orange"
+        or string.format("%s:%d", color, math.floor((grey - state.rank) * 10 / math.max(1, grey - yellow)))
+    store.skillups[bucket] = store.skillups[bucket] or { attempts = 0, gains = 0, points = 0 }
+    store.skillups[bucket].attempts = store.skillups[bucket].attempts + 1
+    lastCraft = { line = line, rank = state.rank, bucket = bucket, at = GetTime() }
+end
+
+Core.On("TRADE_CHANGED", function(line)
+    if not lastCraft or lastCraft.line ~= line or GetTime() - lastCraft.at > 2 then return end
+    local state = TradeSkill.State(line)
+    if state and state.rank > lastCraft.rank then
+        local b = db().skillups[lastCraft.bucket]
+        b.gains = b.gains + 1
+        b.points = b.points + (state.rank - lastCraft.rank)
+        lastCraft = nil
+    end
+end)
+
+local function countKeys(t)
+    local n = 0
+    for _ in pairs(t or {}) do n = n + 1 end
+    return n
+end
+
+function Audit.Summary()
+    local store = db() or {}
+    local attempts, gains, points = 0, 0, 0
+    for _, b in pairs(store.skillups or {}) do
+        attempts, gains, points = attempts + b.attempts, gains + b.gains, points + b.points
+    end
+    return {
+        recipes = countKeys(store.recipes),
+        trainers = countKeys(store.trainers),
+        merchants = countKeys(store.merchants),
+        attempts = attempts, gains = gains, points = points,
+    }
+end
+
+function Audit.Clear()
+    local store = db()
+    if not store then return end
+    wipe(store.recipes)
+    wipe(store.trainers)
+    wipe(store.merchants)
+    wipe(store.skillups)
+end
+
+Core.On("TRADE_OPENED", auditTradeSkill)
+Core.OnEvent("TRAINER_SHOW", auditTrainer)
+Core.OnEvent("MERCHANT_SHOW", auditMerchant)
+Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", recordCraft)

@@ -3,8 +3,10 @@ local Recipes = PF.Engine.Recipes
 PF.Game.Prices = {}
 local Prices = PF.Game.Prices
 
-local GUESS = 4 -- without auction data an item is taken to cost this many times what a merchant pays for it
-local SELL = 8  -- field of PF.Data.items: what a merchant pays
+local GUESS = 4      -- without auction data an item with a SellPrice costs this many times what a merchant pays
+local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
+local QUALITY, CLASS, ITEM_LEVEL, SELL = 2, 3, 6, 8 -- fields of PF.Data.items
+local TSM_SOURCES = { "DBMarket", "DBMinBuyout", "DBHistorical" }
 
 -- The auction price that another addon has seen, or nil. TradeSkillMaster (AuctionDB) first, then Auctionator.
 -- Their prices come from their own scans of the auction house; the option "auctionPrices" turns this off.
@@ -13,8 +15,10 @@ function Prices.Auction(item)
     if not PF.Core.Option("auctionPrices") then return end
     local tsm = _G["TSMAPI"]
     if tsm and tsm.GetItemValue then
-        local ok, value = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
-        if ok and type(value) == "number" and value > 0 then return value end
+        for _, source in ipairs(TSM_SOURCES) do
+            local ok, value = pcall(tsm.GetItemValue, tsm, "item:" .. item, source)
+            if ok and type(value) == "number" and value > 0 then return value end
+        end
     end
     local auctionator = _G["Atr_GetAuctionBuyout"]
     local _, link = GetItemInfo(item)
@@ -33,32 +37,54 @@ function Prices.MerchantPays(item)
     return data and data[SELL] or 0
 end
 
+-- Fallback estimate when neither merchants nor an auction addon price an item.
+-- Items with SellPrice = 0 (all enchanting dusts/essences/shards/crystals, Dragon's Eye, Black Diamond, Northern Spices)
+-- are tiered by item level, quality and class instead of costing 0 copper.
+local function estimate(item)
+    local sell = Prices.MerchantPays(item)
+    if sell > 0 then return sell * GUESS end
+    local data = PF.Data.items[item]
+    if not data then return 0 end
+    local quality, class, ilvl = data[QUALITY] or 1, data[CLASS] or 0, data[ITEM_LEVEL] or 0
+    local level = math.max(ilvl, class == 12 and 50 or 10)
+    local mult = (class == 12 or class == 3) and 10 or 1
+    return 2 * level * level * (4 ^ math.max(0, quality - 1)) * mult
+end
+
 local function made(id)
     local min, max = Recipes.Made(id)
     return (min + max) / 2
 end
 
--- What an item costs and how that is known: "merchant", "auction", "craft" (cheaper to make from what it takes) or "guess".
--- depth stops a chain of crafted reagents.
-function Prices.Item(item, depth)
+local function canCraft(id)
+    return PF.Game.TradeSkill.Knows(id) and not Recipes.Cooldown(id)
+end
+
+-- What an item costs and how that is known: "merchant", "auction", "craft" (cheaper to make from known recipes) or "guess".
+-- seen and depth stop cycles across crafted reagents.
+function Prices.Item(item, depth, seen)
     local goods = PF.Game.Bags.Sold(item)
     local price, kind = goods and goods[1] / goods[2], "merchant"
     local auction = Prices.Auction(item)
     if auction and (not price or auction < price) then price, kind = auction, "auction" end
-    local maker = (depth or 0) < 2 and Recipes.Maker(item, PF.Game.TradeSkill.Knows)
+    seen = seen or {}
+    local maker = not seen[item] and (depth or 0) < 2 and Recipes.Maker(item, canCraft, true)
     if maker then
-        local craft = Prices.Reagents(maker, (depth or 0) + 1) / made(maker)
-        if not price or craft < price then price, kind = craft, "craft" end
+        seen[item] = true
+        local craft, craftGuessed = Prices.Reagents(maker, (depth or 0) + 1, seen)
+        seen[item] = nil
+        craft = craft / made(maker)
+        if not price or craft < price then price, kind = craft, craftGuessed and "guess" or "craft" end
     end
     if price then return price, kind end
-    return Prices.MerchantPays(item) * GUESS, "guess"
+    return estimate(item), "guess"
 end
 
 -- Money for the reagents of one craft, and whether any price is a guess.
-function Prices.Reagents(id, depth)
+function Prices.Reagents(id, depth, seen)
     local cost, guessed = 0, false
     for item, count in Recipes.Reagents(id) do
-        local price, kind = Prices.Item(item, depth)
+        local price, kind = Prices.Item(item, depth, seen)
         cost, guessed = cost + price * count, guessed or kind == "guess"
     end
     return cost, guessed
@@ -70,9 +96,12 @@ function Prices.Craft(id)
     return Prices.Reagents(id) - (product and Prices.MerchantPays(product) * made(id) or 0)
 end
 
--- Money one craft earns when its products sell at the auction, negative for a loss; nil without an auction price.
+-- Net money one craft earns when its products sell at the auction (after the 5 % auction cut), negative for a loss;
+-- returns nil without an auction price. Second return is true when any reagent price was only a guess.
 function Prices.Profit(id)
     local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
     local auction = product and Prices.Auction(product)
-    if auction then return auction * made(id) - Prices.Reagents(id) end
+    if not auction then return end
+    local cost, guessed = Prices.Reagents(id)
+    return math.floor(auction * made(id) * AH_CUT + 0.5) - cost, guessed, auction * made(id)
 end

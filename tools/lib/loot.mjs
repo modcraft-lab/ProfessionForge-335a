@@ -10,9 +10,9 @@ function chances(rows, wanted, reference) {
     else equal.set(r.GroupId, (equal.get(r.GroupId) ?? 0) + 1);
   }
   for (const r of rows) {
-    const p = Math.min(1, Math.abs(r.Chance || (r.GroupId ? Math.max(0, left.get(r.GroupId) ?? 100) / equal.get(r.GroupId) : 100)) / 100);
+    const p = Math.min(1, Math.abs(r.Chance || (r.GroupId ? Math.max(0, left.get(r.GroupId) ?? 100) / equal.get(r.GroupId) : 0)) / 100);
     if (!r.Reference) { if (wanted.has(r.Item)) add(r.Item, p); continue; }
-    for (const [item, q] of reference(Math.abs(r.Reference))) add(item, 1 - (1 - p * q) ** Math.max(1, r.MaxCount));
+    for (const [item, q] of reference(Math.abs(r.Reference))) add(item, p * (1 - (1 - q) ** Math.max(1, r.MaxCount)));
   }
   return out;
 }

@@ -71,7 +71,7 @@ local function create()
             .. (offer and "  " .. UI.Money(offer.cost) or ""))
     end, function(item)
         if UI.LinkItem(item) then return end
-        Shopping.Search(GetItemInfo(item) or UI.ItemName(item))
+        Shopping.Search(GetItemInfo(item) or PF.Locales.ClientName("items", item))
     end)
     window.list:SetPoint("TOPLEFT", G.margin, -G.margin)
     window.list:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
@@ -146,7 +146,14 @@ for _, message in ipairs({ "QUEUE_CHANGED", "BAGS_CHANGED", "SHOPPING_CHANGED", 
 
 Core.On("PLACE_CHANGED", function(place)
     local _, missing, take = Queue.Plan()
-    local useful = place == "bank" and next(take) or place and place ~= "bank" and next(missing)
+    local useful
+    if place == "bank" then
+        useful = next(take) ~= nil
+    elseif place == "merchant" then
+        useful = next((Shopping.Offers(missing))) ~= nil
+    elseif place then
+        useful = next(missing) ~= nil
+    end
     updateBuyButton()
     if useful and Core.Option(OPENS[place]) and not (window and window:IsShown()) then
         open(place)

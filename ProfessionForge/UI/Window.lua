@@ -169,6 +169,7 @@ local function create()
     end)
     window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
+        drag = nil
         -- Also runs when the whole interface is hidden; the window is still "shown" then.
         if not self:IsShown() then TradeSkill.Close() end
     end)
@@ -307,7 +308,7 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED" }) do
     Core.On(message, function() refresh() end)
 end
 
@@ -315,7 +316,8 @@ local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
 SLASH_PROFESSIONFORGE1 = "/pf"
 SLASH_PROFESSIONFORGE2 = "/professionforge"
 SlashCmdList["PROFESSIONFORGE"] = function(command)
-    local language, forget = LANGUAGES[command:lower()], command:match("^forget%s+(%S+)")
+    local lower = command:lower()
+    local language, forget = LANGUAGES[lower], command:match("^forget%s+(%S+)")
     if language then
         Core.profile.language = language
         Locales.SetLanguage(language)
@@ -323,6 +325,13 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
     elseif forget then
         local done = PF.Game.Storage.Forget(forget)
         print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))
+    elseif lower == "audit clear" then
+        PF.Game.Audit.Clear()
+        print("ProfessionForge: " .. L["Audit log cleared"])
+    elseif lower == "audit" then
+        local s = PF.Game.Audit.Summary()
+        print("ProfessionForge: " .. L["Audit: %d recipes, %d trainers, %d merchants; skill-ups %d/%d (%d pts)"]:format(
+            s.recipes, s.trainers, s.merchants, s.gains, s.attempts, s.points))
     else
         toggle()
     end

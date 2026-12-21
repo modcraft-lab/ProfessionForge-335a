@@ -75,6 +75,9 @@ local function needsOf(source, who)
         add(string.format("%s: %s", Locales.Name("factions", source.faction), _G["FACTION_STANDING_LABEL" .. source.standing + 1]),
             who.Standing(source.faction) >= source.standing)
     end
+    if source.npcFaction and source.npcFaction ~= source.faction and who.Standing(source.npcFaction) < 3 then
+        add(string.format("%s: %s", Locales.Name("factions", source.npcFaction), _G["FACTION_STANDING_LABEL4"]), false)
+    end
     if source.achievement then add((select(2, GetAchievementInfo(source.achievement))), who.Achieved(source.achievement)) end
     return out
 end
@@ -99,7 +102,11 @@ local function rowsFor(recipe)
     local list, closed = sorted(recipe)
     local previous
     for _, source in ipairs(list) do
-        local heading = source.kind .. (source.item or "")
+        local heading = table.concat({
+            source.kind, source.item or "", source.price or "", source.cost or "",
+            source.skill or "", source.level or "", source.questLevel or "", source.spell or "",
+            source.faction or "", source.standing or "", source.questDone or "", source.achievement or "", source.event or "",
+        }, ":")
         if heading ~= previous then
             previous = heading
             local ask = price(source)
@@ -108,12 +115,18 @@ local function rowsFor(recipe)
                 local r, g, b = GetItemQualityColor(PF.Data.patterns[source.item].quality)
                 table.insert(rows, { left = UI.ItemName(source.item), color = { r, g, b }, item = source.item })
             end
+            if source.event then
+                table.insert(rows, { left = L["Seasonal event: %s"]:format((Locales.Name("events", source.event))), color = C.star })
+            end
             local needs = {}
             for _, need in ipairs(needsOf(source, who)) do
                 table.insert(needs, UI.Paint(need.text, need.met and C.enough or C.short))
             end
             if #needs > 0 then table.insert(rows, { left = table.concat(needs, "   ") }) end
-            if source.questDone then table.insert(rows, { left = L["After the quest: %s"]:format((Locales.Name("quests", source.questDone))) }) end
+            if source.questDone then
+                local done = who.CompletedQuest(source.questDone)
+                table.insert(rows, { left = UI.Paint(L["After the quest: %s"]:format((Locales.Name("quests", source.questDone))), done and C.enough or C.short) })
+            end
         end
         table.insert(rows, { left = source.owner, right = source.where, source = source })
     end
@@ -162,7 +175,13 @@ function UI.WhereToLearn(parent)
     local view = CreateFrame("Frame", nil, parent)
     local title = UI.Text(view, "GameFontNormalSmall", C.title)
     title:SetPoint("TOPLEFT", 4, 0)
-    local list = UI.List(view, createRow, fillRow, function() end)
+    local list = UI.List(view, createRow, fillRow, function(value)
+        if value.item then
+            UI.LinkItem(value.item)
+        elseif value.source and value.source.starter then
+            UI.LinkItem(value.source.starter)
+        end
+    end)
     list:SetPoint("TOPLEFT", 0, -16)
     list:SetPoint("BOTTOMRIGHT", 0, 0)
     local recipe

@@ -16,7 +16,7 @@ local function rankName(rank) return L[RANKS[rank.cap / 75]] end
 local function materialsText(plan, fs)
     local need, lines, short = Levelling.Materials(plan), {}, {}
     for item, count in pairs(need) do
-        local have = PF.Game.Bags.Amounts(item)
+        local have = PF.Game.Bags.PhysicalAmounts(item)
         local missing = count - have.bags - have.bank
         if missing > 0 then table.insert(short, { item = item, missing = missing }) end
     end
@@ -40,7 +40,10 @@ local function showTooltip(row)
     if step.rank then
         GameTooltip:SetText(L["Trainer: %s"]:format(rankName(step.rank)), unpack(C.title))
         GameTooltip:AddLine(L["Skill up to %d"]:format(step.rank.cap), 1, 1, 1)
-        GameTooltip:AddLine(L["Needs skill %d and character level %d"]:format(step.rank.skill, step.rank.level), 1, 1, 1)
+        local req = step.rank.level > 0
+            and L["Needs skill %d and character level %d"]:format(step.rank.skill, step.rank.level)
+            or L["Needs skill %d"]:format(step.rank.skill)
+        GameTooltip:AddLine(req, 1, 1, 1)
         GameTooltip:AddLine(L["Price: %s"]:format(money(step.rank.price)), 1, 1, 1)
     elseif step.gap then
         GameTooltip:SetText(L["No recipe gives skill here"], unpack(C.short))
@@ -51,8 +54,8 @@ local function showTooltip(row)
         GameTooltip:AddLine(L["Costs: %s"]:format(money(step.cost)), 1, 1, 1)
         if step.learn then GameTooltip:AddLine(L["Learn first: %s"]:format(money(step.learn)), unpack(C.vendor)) end
         if step.special then GameTooltip:AddLine(L["Learn first, for a special currency"], unpack(C.vendor)) end
-        local profit = Prices.Profit(step.recipe)
-        if profit and profit > 0 then GameTooltip:AddLine(L["Sells at the auction with profit: %s"]:format(money(profit)), unpack(C.enough)) end
+        local profit, guessed = Prices.Profit(step.recipe)
+        if profit and profit > 0 and not guessed then GameTooltip:AddLine(L["Sells at the auction with profit: %s"]:format(money(profit)), unpack(C.enough)) end
         if #step.others > 0 then
             local names = {}
             for _, id in ipairs(step.others) do table.insert(names, (Locales.Name("recipes", id))) end
@@ -115,10 +118,10 @@ function UI.PlanPanel(parent, onOpen, onTab)
             row.count:SetText(step.from .. "-" .. step.to)
         else
             UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
-            local profit = Prices.Profit(step.recipe)
+            local profit, guessed = Prices.Profit(step.recipe)
             local learn = step.learn or step.special
             row.name:SetText((Locales.Name("recipes", step.recipe)))
-            row.name:SetTextColor(unpack(profit and profit > 0 and C.enough or learn and C.vendor or C.text))
+            row.name:SetTextColor(unpack(profit and profit > 0 and not guessed and C.enough or learn and C.vendor or C.text))
             row.count:SetText(step.from .. "-" .. step.to .. "  x" .. step.crafts)
         end
         if step == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.18) end
@@ -167,6 +170,9 @@ function UI.PlanPanel(parent, onOpen, onTab)
         if line == UI.FAVOURITES then
             summary:SetText("")
             empty:SetText(L["Choose a profession to see its plan."])
+        elseif #plan == 0 then
+            summary:SetText("")
+            empty:SetText(L["The profession is at its top."])
         else
             local from = state and state.rank or 1
             local total = Levelling.Total(plan)
@@ -174,9 +180,11 @@ function UI.PlanPanel(parent, onOpen, onTab)
             summary:SetText((total >= 0 and L["Skill %d to 450: about %s"] or L["Skill %d to 450: profit about %s"]):format(from, money(math.abs(total)))
                 .. UI.Paint(auction and L[", auction prices"] or L[", rough prices"], C.muted) .. "\n"
                 .. UI.Paint(L["Yellow: learn first"], C.vendor) .. (auction and UI.Paint(L[", green: profit at the auction"], C.enough) or ""))
-            empty:SetText(#plan == 0 and L["The profession is at its top."] or "")
+            empty:SetText("")
         end
-        materials:SetText(materialsText(plan, materials))
+        local needText = materialsText(plan, materials)
+        materialsTitle:SetText(needText ~= "" and L["Missing for the plan:"] or "")
+        materials:SetText(needText)
         local usable = selected ~= nil and selected.recipe ~= nil
         for _, button in pairs(buttons) do button:SetUsable(usable) end
         add.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])

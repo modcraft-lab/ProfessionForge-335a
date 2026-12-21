@@ -35,9 +35,11 @@ function Craftable.Spend(id, times, stock, knows, steps, missing)
         amount = amount - taken
         if amount == 0 then return true end
 
-        -- A recipe with a cooldown cannot supply a batch.
-        local maker = not making[item] and Recipes.Maker(item, knows)
-        if not maker or not knows(maker) or Recipes.Cooldown(maker) then
+        -- A recipe with a cooldown cannot supply a batch; try every maker that the character knows.
+        local maker = not making[item] and Recipes.Maker(item, function(recipe)
+            return knows(recipe) and not Recipes.Cooldown(recipe)
+        end, true)
+        if not maker then
             if missing then missing[item] = (missing[item] or 0) + amount end
             return missing ~= nil
         end

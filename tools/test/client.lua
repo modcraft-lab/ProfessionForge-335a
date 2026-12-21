@@ -1,6 +1,7 @@
 -- Imitation of the 3.3.5a client for offline tests: only what the addon calls.
 PF_UNDER_TEST = {}
 unpack = table.unpack
+bit = { band = function(a, b) return a & b end }
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 
 local locale
@@ -237,6 +238,49 @@ function GetTradeSkillRecipeLink(i)
     local id = Client.trade.recipes[i]
     return id ~= "header" and "|cffffd000|Henchant:" .. id .. "|h[name]|h|r" or nil
 end
+function GetTradeSkillInfo(i)
+    local id = Client.trade.recipes[i]
+    if id == "header" then return "Header", "header" end
+    local info = Client.trade.info and Client.trade.info[id]
+    return info and info.name or ("spell" .. id), info and info.kind or "optimal"
+end
+function GetTradeSkillNumMade(i)
+    local id = Client.trade.recipes[i]
+    local info = Client.trade.info and Client.trade.info[id]
+    if info and info.made then return info.made[1], info.made[2] end
+    return nil, nil
+end
+function GetTradeSkillNumReagents(i)
+    local id = Client.trade.recipes[i]
+    local info = Client.trade.info and Client.trade.info[id]
+    return info and info.reagents and #info.reagents or 0
+end
+function GetTradeSkillReagentItemLink(i, j)
+    local id = Client.trade.recipes[i]
+    local info = Client.trade.info and Client.trade.info[id]
+    local r = info and info.reagents and info.reagents[j]
+    return r and ("|cffffffff|Hitem:" .. r[1] .. ":0|h[r]|h|r") or nil
+end
+function GetTradeSkillReagentInfo(i, j)
+    local id = Client.trade.recipes[i]
+    local info = Client.trade.info and Client.trade.info[id]
+    local r = info and info.reagents and info.reagents[j]
+    if r then return "r", "tex", r[2], 0 end
+end
+Client.trainer = nil
+function IsTradeskillTrainer() return Client.trainer ~= nil end
+function GetNumTrainerServices() return Client.trainer and #Client.trainer.services or 0 end
+function GetTrainerServiceInfo(i)
+    local s = Client.trainer.services[i]
+    return s.name, s.subtext, s.category or "available"
+end
+function GetTrainerServiceCost(i) return Client.trainer.services[i].cost or 0 end
+function GetTrainerServiceSkillReq(i)
+    local s = Client.trainer.services[i]
+    return s.skillName, s.skill or 0
+end
+function GetTrainerServiceLevelReq(i) return Client.trainer.services[i].level or 0 end
+function UnitGUID(unit) return unit == "npc" and Client.trainer and Client.trainer.guid or nil end
 
 MerchantFrame = new("Frame", UIParent)
 MerchantFrame.width, MerchantFrame.height = 384, 512
@@ -269,9 +313,10 @@ function GetCoinTextureString(copper) return copper .. "c" end
 
 -- Client.slots[bag][slot] = { item, count } or false for an empty slot.
 NUM_BAG_SLOTS, NUM_BANKBAGSLOTS, BANK_CONTAINER = 4, 7, -1
-Client.slots = {}
+Client.slots, Client.bagFamily, Client.itemFamily = {}, {}, {}
 function GetContainerNumSlots(bag) return Client.slots[bag] and #Client.slots[bag] or 0 end
-function GetContainerNumFreeSlots() return 1, 0 end
+function GetContainerNumFreeSlots(bag) return 1, Client.bagFamily[bag] or 0 end
+function GetItemFamily(item) return Client.itemFamily[item] or 0 end
 function GetContainerItemID(bag, slot) return Client.slots[bag][slot] and Client.slots[bag][slot][1] or nil end
 function GetContainerItemInfo(bag, slot)
     local s = Client.slots[bag][slot]
@@ -334,10 +379,12 @@ end
 
 -- Client.letters = { { payment, { item, count }, ... }, ... }
 ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 end, os.date
-Client.letters = {}
+Client.letters, Client.side, Client.completedQuests = {}, "Horde", {}
 function GetRealmName() return "Realm" end
-function UnitName() return "Hero" end
-function UnitFactionGroup() return "Horde" end
+function UnitName(unit) return unit == "npc" and Client.trainer and Client.trainer.name or "Hero" end
+function UnitFactionGroup() return Client.side end
+function QueryQuestsCompleted() end
+function GetQuestsCompleted() return Client.completedQuests end
 function GetInboxNumItems() return #Client.letters, #Client.letters end
 function GetInboxHeaderInfo(i) return "package", "stationery", "sender", "subject", 0, Client.letters[i][1], 30 end
 function GetInboxItem(i, j) return "name", "texture", Client.letters[i][j + 1][2], 1, 1 end

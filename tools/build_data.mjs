@@ -23,7 +23,7 @@ const ruItems = new Map(readTable('item_template_locale', ['ID', 'locale', 'Name
 // AzerothCore marks names recorded from a real server with a build number; the rest are translations that often differ from
 // the game. For those a recipe named like its product in English gives a better name, straight from the client.
 const productRu = new Map();
-const russian = (id) => (ruItems.get(id)?.VerifiedBuild ? null : productRu.get(id)) ?? ruItems.get(id)?.Name;
+const russian = (id) => ((ruItems.get(id)?.VerifiedBuild ?? 0) > 0 ? null : productRu.get(id)) ?? ruItems.get(id)?.Name;
 const itemEn = new Map(namedItems.map((r) => [r.entry, r.name]));
 for (const r of recipes) if (r.item && names.recipes.enUS[r.id] === itemEn.get(r.item)) productRu.set(r.item, names.recipes.ruRU[r.id]);
 names.items = {
@@ -86,7 +86,7 @@ const lua = (v) => {
 };
 const rows = (map) => [...map].sort(([a], [b]) => a - b).map(([id, v]) => `[${id}]=${lua(v)},`).join('\n');
 const at = (p) => {
-  const row = [p.place, p.x, p.y, p.side, p.more].map((v) => v || false);
+  const row = [p.place, p.x, p.y, p.side, p.more, p.faction, p.event].map((v) => v || false);
   while (row.length > 1 && !row.at(-1)) row.pop();
   return row;
 };
@@ -106,14 +106,14 @@ ${trainers.map((list) => `${lua(list)},`).join('\n')}
 }
 
 -- [item] = { quality, skill, level, side, spell to know first, bound, faction, standing (0 hated ... 7 exalted), price in copper,
---   cost = key of costs, limited = small stock, vendors, quests, drops = { { npc, percent }, ... }, world = { from level, to level },
---   chests = { { object, percent }, ... }, containers = { { item, percent }, ... }, crafted = recipes that make it }
+--   cost = key of costs, limited = vendors with small stock, vendors, event = seasonal holiday, quests, drops = { { npc, percent }, ... },
+--   world = { from level, to level }, chests = { { object, percent }, ... }, containers = { { item, percent }, ... }, crafted = recipes that make it }
 PF.Data.patterns = {
 ${rows(new Map([...patterns].map(([id, { name, ...p }]) => [id, p])))}
 }
 
--- [npc] = { place, x, y, the only side it serves, true when it is also in other places }. A place is an area ID,
--- a map ID with a minus for a dungeon, or false when unknown. Without coordinates x and y are false.
+-- [npc] = { place, x, y, the only side it serves, true when it is also in other places, reputation faction to be at Neutral with, seasonal holiday }.
+-- A place is an area ID, a map ID with a minus for a dungeon, or false when unknown. Without coordinates x and y are false.
 PF.Data.npcs = {
 ${rows(new Map([...npcs].map(([id, p]) => [id, at(p)])))}
 }

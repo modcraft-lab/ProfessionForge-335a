@@ -27,6 +27,12 @@ end
 -- kind: a key of the tables in *_Names.lua, such as recipes, items or npcs. English stands in for a missing translation.
 function Locales.Name(kind, id) return Locales.names[language][kind][id] or Locales.names.enUS[kind][id] end
 
+-- Name in the client's own language, used for auction house searches when the addon UI is switched to English on ruRU.
+function Locales.ClientName(kind, id)
+    local client = Locales.names[GetLocale()]
+    return client and client[kind][id] or Locales.names.enUS[kind][id]
+end
+
 -- string.lower() in Lua 5.1 handles only ASCII. Also folds the letter yo into ye, as players type it.
 local map = { ["\208\129"] = "\208\181", ["\209\145"] = "\208\181" }
 for i = 144, 159 do map["\208" .. string.char(i)] = "\208" .. string.char(i + 32) end
