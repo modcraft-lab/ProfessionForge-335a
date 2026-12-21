@@ -1458,10 +1458,41 @@ test("the levelling tab next to the queue", function()
     press("Step to the queue: %d", step.crafts)
     equal(#Queue.Entries(), 1, "a step goes to the queue")
     equal(Queue.Entries()[1].left, step.crafts)
+    -- A click on the ruler selects the step under the cursor.
+    local plan = PF.Game.Plan.For(202)
+    local later
+    for i = #plan, 1, -1 do if plan[i].recipe and plan[i].from and plan[i].crafts ~= step.crafts then later = plan[i] end end
+    local ruler
+    for _, f in ipairs(Client.frames) do if rawget(f, "Set") and f.scripts.OnMouseUp and f:IsVisible() and f.height == 12 then ruler = f end end
+    assert(ruler and later, "the skill ruler is shown")
+    local left, _, right = Client.Rect(ruler)
+    Client.mouse = left + 1 + (later.from + 0.5 - 1) / 449 * (right - left - 2)
+    ruler.scripts.OnMouseUp(ruler)
+    assert(Client.Visible(PF.L["Step to the queue: %d"]:format(later.crafts)), "the step of the piece is selected")
+    Client.mouse = 0
+    -- An excluded recipe stays at the end in grey and returns alone.
+    PF.Game.Plan.Exclude(202, later.recipe)
     press("Exclude")
-    equal(PF.Game.Plan.ExcludedCount(202), 1)
+    equal(PF.Game.Plan.ExcludedCount(202), 2)
+    assert(Client.Visible(PF.L["Return: %d"]:format(2)))
+    for _, f in ipairs(Client.frames) do -- scroll the route to its end
+        if rawget(f, "Reveal") and f:IsVisible() then
+            for _, value in ipairs(f.values) do if value.excluded == later.recipe then f:Reveal(value) end end
+        end
+    end
+    local row
+    for _, f in ipairs(Client.frames) do
+        local value = rawget(f, "value")
+        if type(value) == "table" and value.excluded == later.recipe and f:IsVisible() then row = f end
+    end
+    assert(row, "the excluded recipe is in the list")
+    click(row)
+    press("Return recipe")
+    equal(PF.Game.Plan.ExcludedCount(202), 1, "only this one returns")
+    assert(PF.Core.char.excluded[202][later.recipe] == nil)
     press("Return: %d", 1)
     equal(PF.Game.Plan.ExcludedCount(202), 0)
+    equal(PF.Core.char.excluded[202], nil)
     -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
     equal(window:GetWidth(), 1084, "the plan stays open")

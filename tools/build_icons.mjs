@@ -1,4 +1,4 @@
-// Draws the white icons of the reagent places into Media/: node tools/build_icons.mjs
+// Draws the icons of the reagent places and of the levelling route into Media/: node tools/build_icons.mjs
 // Own art: filled shapes on a 20 x 20 field, smoothed, colored later by the addon.
 import fs from 'node:fs';
 
@@ -7,6 +7,12 @@ const box = (x1, y1, x2, y2) => (x, y) => x >= x1 && x <= x2 && y >= y1 && y <= 
 const disc = (cx, cy, r) => (x, y) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 const any = (...shapes) => (x, y) => shapes.some((s) => s(x, y));
 const minus = (shape, ...holes) => (x, y) => shape(x, y) && !holes.some((s) => s(x, y));
+// The triangle a, b, c.
+const triangle = (ax, ay, bx, by, cx, cy) => (x, y) => {
+  const s = (px, py, qx, qy, rx, ry) => (px - rx) * (qy - ry) - (qx - rx) * (py - ry);
+  const d1 = s(x, y, ax, ay, bx, by), d2 = s(x, y, bx, by, cx, cy), d3 = s(x, y, cx, cy, ax, ay);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+};
 const turned = (shape) => (x, y) => shape((x - 10 + (y - 10)) * Math.SQRT1_2 + 10, (y - 10 - (x - 10)) * Math.SQRT1_2 + 10);
 
 const ICONS = {
@@ -15,6 +21,14 @@ const ICONS = {
   Others: any(disc(10, 5.8, 4.4), minus(any(disc(10, 19, 8.5)), box(0, 19, 20, 20), disc(10, 5.8, 5.8))),
   Vendor: any(minus(disc(10, 10, 9.2), disc(10, 10, 7.4)), minus(disc(10, 10, 5.8), box(9.1, 6, 10.9, 14))),
   Craft: turned(any(box(3, 1.5, 17, 7.5), box(8.4, 7.5, 11.6, 20))),
+  // A node of the levelling route for a rank: a square on its corner.
+  Diamond: turned(box(3.2, 3.2, 16.8, 16.8)),
+  // An open book: the recipe must be learned first.
+  Learn: minus(any(box(1, 4, 9.2, 16.5), box(10.8, 4, 19, 16.5)),
+    box(2.8, 7, 7.6, 8), box(2.8, 10, 7.6, 11), box(2.8, 13, 7.6, 14), box(12.4, 7, 17.2, 8), box(12.4, 10, 17.2, 11)),
+  // Two arrows in a circle: keep some for later steps.
+  Keep: any(minus(disc(10, 10, 8), disc(10, 10, 5.6), box(10, 0, 20, 7.5), box(0, 12.5, 10, 20)),
+    triangle(9, 0.6, 9, 7.8, 14.5, 4.2), triangle(11, 12.2, 11, 19.4, 5.5, 15.8)),
 };
 
 for (const [name, inside] of Object.entries(ICONS)) {

@@ -158,8 +158,11 @@ function Plan.ExcludedCount(line)
     return n
 end
 
-function Plan.Restore(line)
-    Core.char.excluded[line] = nil
+-- Returns one recipe to the plan, or all of them without a recipe.
+function Plan.Restore(line, recipe)
+    local excluded = Core.char.excluded[line]
+    if recipe and excluded then excluded[recipe] = nil end
+    if not recipe or excluded and next(excluded) == nil then Core.char.excluded[line] = nil end
     Plan.stamp = (Plan.stamp or 0) + 1
     Core.Emit("PLAN_CHANGED")
 end

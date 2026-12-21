@@ -61,7 +61,6 @@ function Widget:IsVisible()
     end
     return true
 end
-function Widget:GetWidth() return self.width or 1365 end
 function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:SetFrameLevel(level) self.level = level end
 function Widget:SetAttribute(key, value) self.attributes = self.attributes or {}; self.attributes[key] = value end
@@ -128,6 +127,11 @@ end
 function Widget:GetLeft() return (Client.Rect(self)) end
 function Widget:GetTop() return (select(4, Client.Rect(self))) end
 function Widget:GetStringWidth() return (textSize(self)) end
+function Widget:GetWidth()
+    if self.width or not self.points then return self.width or 1365 end
+    local left, right = span(self, "LEFT", "RIGHT", {})
+    return right - left
+end
 function Widget:GetHeight()
     if self.height or not self.points then return self.height or 436 end
     local bottom, top = span(self, "BOTTOM", "TOP", {})

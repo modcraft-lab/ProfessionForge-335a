@@ -73,6 +73,17 @@ function UI.List(parent, create, fill, onClick)
         self:Draw()
     end
 
+    -- Scrolls so that the value is in sight.
+    function list:Reveal(value)
+        for i, v in ipairs(self.values) do
+            if v == value then
+                local shown = visible()
+                if i <= self.offset or i > self.offset + shown then bar:SetValue(math.max(0, i - math.floor(shown / 2))) end
+                return
+            end
+        end
+    end
+
     -- The height is unknown until the client lays the frame out.
     list:SetScript("OnSizeChanged", function() list:SetValues(list.values, true) end)
     list:EnableMouseWheel(true)

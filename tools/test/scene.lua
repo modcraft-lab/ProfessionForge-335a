@@ -90,6 +90,11 @@ local scenes = {
         PF.Game.Plan.Forget()
         ProfessionForgeCharDB.tab = "plan"
         PF.UI.OpenProfession(JEWELCRAFTING, known[4])
+        local recipes = 0 -- one recipe excluded: it stays at the end in grey
+        for _, step in ipairs(PF.Game.Plan.For(JEWELCRAFTING)) do
+            recipes = recipes + (step.recipe and 1 or 0)
+            if recipes == 3 and step.recipe then PF.Game.Plan.Exclude(JEWELCRAFTING, step.recipe) break end
+        end
     end,
     wide = function() -- the left column dragged wider, the recipe with the longest name of the list selected
         ProfessionForgeCharDB.extra = 160
