@@ -26,6 +26,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Levelling plan to 450 next to the queue: what to craft from which skill to which, about how many times, what it costs, when to visit the trainer and what he asks. Prices come from TradeSkillMaster or Auctionator when one is installed. Recipes worth selling at the auction are green. A recipe can be left out of the plan, a step goes to the queue with one click, and the plan lists what the bags and the bank lack.
 - Long names are no longer cut: the name of a recipe takes more lines beside its icon, reagent names take two lines, the crafting status names the recipe.
 - A golden bar shows the running batch: it fills smoothly over all its crafts, says which craft of how many runs and counts down the time. By hand it stands in place of the slider, for the queue under its status. In the lists of what is missing a long name is shortened so that the number stays whole.
+- A second drag of the gap no longer jumps to another width: the width follows the cursor from where the drag began.
 - The list of recipes can be made wider by dragging the gap after it; a right click gives back the first width.
 - Shift-click puts into the auction search also items the game has not seen yet, such as a reagent of a profession the character does not have.
 - "Prices from the auction addon" in the settings: the levelling plan can use merchant prices only.

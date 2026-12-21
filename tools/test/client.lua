@@ -140,6 +140,9 @@ function Widget:SetJustifyH(side) self.justify = side end
 function Widget:SetJustifyV(side) self.justifyV = side end
 function Widget:SetScale(scale) self.scale = scale end
 function Widget:GetScale() return self.scale or 1 end
+function Widget:GetEffectiveScale() return self.scale or 1 end
+Client.mouse = 0
+function GetCursorPosition() return Client.mouse, 0 end
 function Widget:SetAlpha(alpha) self.alpha = alpha end
 function Widget:SetText(text)
     self.text = text or ""

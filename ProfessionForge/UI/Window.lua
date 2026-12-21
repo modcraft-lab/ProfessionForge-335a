@@ -7,7 +7,8 @@ local EDGE, HEADER, HEIGHT, ICON = 12, 56, 620, 26
 local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns
 local NARROW = WIDTH - G.column - G.gap          -- without the queue
 local MAX_EXTRA = 320                            -- how much wider the left column can be dragged
-local window, sizing
+local DRAG_STEP = 0.02                           -- seconds between two looks at the cursor while the gap is dragged
+local window, drag
 
 local function extra() return Core.char.extra or 0 end
 local function base(wide) return wide and WIDTH or NARROW end
@@ -33,7 +34,7 @@ local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 -- With two, the buttons stand above the skill bar, and the bar also shows the name of the profession.
 local function arrange(settings)
     local wide = settings or Core.char.queueShown
-    if not sizing then window:SetWidth(base(wide) + extra()) end
+    window:SetWidth(base(wide) + extra())
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
     window.skill:SetWidth(wide and G.inner or G.column)
@@ -212,29 +213,29 @@ local function create()
         mark:SetAlpha(0)
         GameTooltip:Hide()
     end)
+    -- The width follows the cursor from where the drag began. The client's own sizing (StartSizing) is not used:
+    -- with a scaled window it jumped to another width at the second drag.
+    local function cursor() return GetCursorPosition() / window:GetEffectiveScale() end
+    local function followCursor()
+        if not drag then return end
+        Core.char.extra = math.max(0, math.min(MAX_EXTRA, math.floor(drag.extra + cursor() - drag.x + 0.5)))
+        arrange(window.settings:IsShown())
+        Core.After(DRAG_STEP, followCursor)
+    end
     splitter:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" then return end
-        local three = Core.char.queueShown or window.settings:IsShown()
-        sizing = base(three)
-        window:SetResizable(true)
-        window:SetMinResize(sizing, HEIGHT)
-        window:SetMaxResize(sizing + MAX_EXTRA, HEIGHT)
-        window:StartSizing("RIGHT")
+        drag = { x = cursor(), extra = extra() }
+        followCursor()
     end)
     splitter:SetScript("OnMouseUp", function(_, button)
-        if sizing then
-            window:StopMovingOrSizing()
-            UI.Pin(window, "position")
-            Core.char.extra = math.max(0, math.min(MAX_EXTRA, math.floor(window:GetWidth() - sizing + 0.5)))
-            sizing = nil
+        if drag then
+            followCursor() -- the last position counts
+            drag = nil
         elseif button == "RightButton" then
             Core.char.extra = 0
         end
-        applyLook() -- keeps the top left corner where it was
+        applyLook() -- the screen may need a smaller scale now; the top left corner stays
         refresh()
-    end)
-    window:SetScript("OnSizeChanged", function()
-        if sizing then layout(true, math.max(0, math.min(MAX_EXTRA, window:GetWidth() - sizing))) end
     end)
     window.splitter = splitter
     applyLook()

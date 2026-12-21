@@ -1451,8 +1451,10 @@ test("the left column can be made wider, long names take more lines", function()
     local splitter = window.splitter
     local function drag(by, button)
         splitter.scripts.OnMouseDown(splitter, button or "LeftButton")
-        window:SetWidth(window:GetWidth() + by)
-        window.scripts.OnSizeChanged(window)
+        by = by * window:GetEffectiveScale() -- the cursor moves in pixels of the screen
+        Client.mouse = Client.mouse + by / 2 -- half way: the window follows while the button is held
+        Client.Wait(0.05)
+        Client.mouse = Client.mouse + by / 2
         splitter.scripts.OnMouseUp(splitter, button or "LeftButton")
     end
     local narrow, left, top = window:GetWidth(), window:GetLeft(), window:GetTop()
@@ -1474,6 +1476,8 @@ test("the left column can be made wider, long names take more lines", function()
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
+    drag(-100)
+    equal(char.extra, 220, "a second drag starts from the width it has")
     drag(0, "RightButton")
     equal(char.extra, 0, "right click: the first width")
     equal(window:GetWidth(), narrow)
