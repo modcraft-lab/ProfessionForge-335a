@@ -53,7 +53,7 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 
 ### 4. 1–450 Leveling Planner & Pricing
 
-- **Full-window 1–450 Levelling workspace** for all 11 professions: left pane renders a **crisp 1 px progression tree** (framed square nodes and hairline branches for rank trainers with zone, missing craftable tools via `TotemCategory.dbc`, and steps with cross-step intermediate reuse plus _"Keep N for later steps"_ tooltips); right pane renders a **live Materials Checklist** (`Ready: N / M`, unified colored source icons, 2 px progress bars, completed items with green `✓` at the bottom), plus exclusions, one-click _Step to the queue_, and an **All materials** toggle for the compact Shopping window.
+- **Full-window 1–450 Levelling workspace** for all 11 professions: top **1–450 skill ruler**, **`By market`** (lowest net gold with deep-green tail guard) vs **`Fast`** (auction-independent fewest-crafts guide-style route) toggle, **`Use stock`** toggle (spends reagents already in bags and bank first without double-counting), and **`?` info button** showing how the plan is calculated, live `TSM AuctionDB` scan age with stale warning (`> 3` days), and scan tips; left pane renders a metro-style route with expandable selected step details, cross-step intermediate reuse, and craftable tools (`TotemCategory.dbc`); right pane renders a live Materials Checklist (`Ready: N / M`, 3-color bags/bank/alts progress bars, completed items with green `✓` at the bottom) plus **All materials** for the compact Shopping window. Reference TSM 2.8.3 reagent/product import groups are included in [docs/TSM_GROUPS.md](docs/TSM_GROUPS.md).
 - **Robust offline & auction pricing**: permanent non-holiday merchants → `TSM 2.8.3` (`DBMarket` / `DBMinBuyout` / `DBHistorical`) → `Auctionator` → known non-cooldown crafts → fallback tier estimate (items with `SellPrice = 0` such as enchanting dusts/essences/shards/crystals, `Dragon's Eye`, `Black Diamond`, and `Northern Spices` are tiered by item level, quality, and class instead of costing 0 copper).
 - Special-currency recipes (Dalaran tokens, Dream Shards) carry a high virtual penalty so trainer/gold recipes win whenever available; auction profit deducts the **5% AH cut** and never highlights recipes with guessed reagent costs as profitable.
 
@@ -131,7 +131,7 @@ ProfessionForge-335a/
 ├── docs/                             # STATUS, ROADMAP, FEATURES, DATA, UI, DECISIONS, IDEAS, HANDOFF, sessions/
 ├── tools/                            # Data generators (MPQ/DBC + AzerothCore), linter, preview, offline tests
 └── ProfessionForge/                  # Addon folder for Interface\AddOns\
-    ├── ProfessionForge.toc           # Manifest (Interface 30300, 42 Lua files)
+    ├── ProfessionForge.toc           # Manifest (Interface 30300, 43 Lua files)
     ├── Bindings.xml                  # Queue key binding
     ├── Core/                         # Events, timer, SavedVariables (profiles), throttled ItemQuery
     ├── Locales/                      # Locale.lua, ruRU.lua, generated enUS_Names.lua & ruRU_Names.lua

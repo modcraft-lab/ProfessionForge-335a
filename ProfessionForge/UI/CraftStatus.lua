@@ -55,13 +55,13 @@ function UI.CraftBar(parent, byHand)
     local bar = UI.Bar(parent, G.inner, BAR_H)
     bar.byHand = byHand
     bar:SetMinMaxValues(0, 1)
-    bar.fill:SetStatusBarColor(C.title[1] * 0.78, C.title[2] * 0.78, C.title[3] * 0.78)
+    bar.fill:SetStatusBarColor(0.66, 0.48, 0.16)
 
     -- Upper per-item castbar (shown when total > 1).
     local itemFill = CreateFrame("StatusBar", nil, bar)
     itemFill:SetStatusBarTexture(FLAT)
     itemFill:SetMinMaxValues(0, 1)
-    itemFill:SetStatusBarColor(C.title[1] * 0.80, C.title[2] * 0.80, C.title[3] * 0.80)
+    itemFill:SetStatusBarColor(0.68, 0.50, 0.16)
     itemFill:SetPoint("TOPLEFT", 1, -1)
     itemFill:SetPoint("BOTTOMRIGHT", -1, BATCH_H + 2)
     itemFill:Hide()
@@ -85,6 +85,13 @@ function UI.CraftBar(parent, byHand)
     bar.count:SetPoint("LEFT", 6, 0)
     bar.time = UI.Text(overlay, "GameFontHighlightSmall", nil, "RIGHT")
     bar.time:SetPoint("RIGHT", -6, 0)
+    for _, fs in ipairs({ bar.count, bar.time }) do
+        local font, size = fs:GetFont()
+        if font then fs:SetFont(font, math.max(size or 11, 12), "OUTLINE") end
+        fs:SetTextColor(1, 1, 1)
+        fs:SetShadowColor(0, 0, 0, 1)
+        fs:SetShadowOffset(1, -1)
+    end
     bar.spark = overlay:CreateTexture(nil, "OVERLAY")
     bar.spark:SetTexture(SPARK)
     bar.spark:SetBlendMode("ADD")
@@ -115,7 +122,7 @@ function UI.CraftBar(parent, byHand)
             else
                 bar.fill:SetPoint("TOPLEFT", 1, -1)
                 bar.fill:SetPoint("BOTTOMRIGHT", -1, 1)
-                bar.fill:SetStatusBarColor(C.title[1] * 0.78, C.title[2] * 0.78, C.title[3] * 0.78)
+                bar.fill:SetStatusBarColor(0.66, 0.48, 0.16)
                 overlay:SetPoint("TOPLEFT", 1, -1)
                 overlay:SetPoint("BOTTOMRIGHT", -1, 1)
                 bar.spark:SetHeight(32)

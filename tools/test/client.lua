@@ -8,7 +8,7 @@ local locale
 function SetClientLocale(name) locale = name end
 function GetLocale() return locale end
 
-Client = { now = 0, bags = {}, bank = {}, cached = {}, learned = {}, trade = nil, calls = {}, frames = {}, tooltip = {} }
+Client = { now = 0, bags = {}, bank = {}, cached = {}, learned = {}, trade = nil, calls = {}, frames = {}, tooltip = { lines = {} } }
 
 local Widget = {}
 Widget.__index = function(_, key)
@@ -147,6 +147,10 @@ function Widget:SetBackdropColor(r, g, b, a) self.back = { r, g, b, a or 1 } end
 function Widget:SetBackdropBorderColor(r, g, b) self.border = { r, g, b, 1 } end
 function Widget:SetJustifyH(side) self.justify = side end
 function Widget:SetJustifyV(side) self.justifyV = side end
+function Widget:GetFont() return "Fonts\\FRIZQT__.TTF", 11, "" end
+function Widget:SetFont(font, size, flags) self.fontFile, self.fontSize, self.fontFlags = font, size, flags end
+function Widget:SetShadowColor() end
+function Widget:SetShadowOffset() end
 function Widget:SetScale(scale) self.scale = scale end
 function Widget:GetScale() return self.scale or 1 end
 function Widget:GetEffectiveScale() return self.scale or 1 end
@@ -176,8 +180,9 @@ function Widget:HookScript(name, f)
         f(...)
     end
 end
-function Widget:SetOwner() Client.tooltip = {} end
+function Widget:SetOwner() Client.tooltip = { lines = {} } end
 function Widget:SetHyperlink(link) Client.tooltip.link = link end
+function Widget:AddLine(text) if Client.tooltip.lines and text then table.insert(Client.tooltip.lines, text) end end
 function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
 
 UIParent, GameTooltip = new("Frame"), new("GameTooltip")

@@ -53,29 +53,49 @@ local function toolSignature()
     return table.concat(bits, ",")
 end
 
--- The plan from the current skill of a profession to 450, kept until the skill, the recipes, the tools or the exclusions change.
+local function stockStamp(line)
+    if not Core.Option("planUseStock") then return "" end
+    local sum = 0
+    for _, id in ipairs(PF.Engine.Recipes.List(line)) do
+        for item in PF.Engine.Recipes.Reagents(id) do
+            local n = Bags.CountWithBank(item)
+            if n > 0 then sum = sum + (item % 997) * n end
+        end
+    end
+    return tostring(sum)
+end
+
+-- The plan from the current skill of a profession to 450, kept until the skill, the recipes, the tools, mode or exclusions change.
 local cache = {}
 function Plan.For(line)
     local state = TradeSkill.State(line)
     local from, cap = state and state.rank or 1, state and state.max or 75
     local excluded = Core.char.excluded[line] or {}
+    local mode = Core.Option("planMode") or "cheap"
+    local useStock = Core.Option("planUseStock") == true
     local known = 0 -- the trade is read again after every craft; only a new recipe changes the plan
     for _ in pairs(state and state.known or {}) do known = known + 1 end
-    local key = table.concat({ line, from, cap, known, Character.Side() or "", toolSignature(), Plan.stamp or 0 }, ":")
+    local key = table.concat({ line, from, cap, known, Character.Side() or "", mode, useStock and 1 or 0, stockStamp(line), toolSignature(), Plan.stamp or 0 }, ":")
     if cache.key ~= key then
-        local auction = Prices.HasAuctionData()
+        local fast = mode == "fast"
+        local auction = not fast and Prices.HasAuctionData()
         local how = {
+            mode = mode,
+            auction = auction,
             Learn = learn,
             LearnTool = learnTool,
             Cost = function(id)
+                if fast then return Prices.BaseCraft(id) end
                 local cost, guessed = Prices.Craft(id)
                 return cost, guessed and auction
             end,
             ItemPrice = function(item)
+                if fast then return Prices.BaseItem(item, 0, nil, line) end
                 local price, kind = Prices.Item(item, 0, nil, line)
                 return price, kind == "guess" and auction
             end,
             Sell = Prices.MerchantPays,
+            Stock = useStock and Bags.CountWithBank or nil,
             HasTool = hasTool,
             HasItem = hasItem,
             excluded = excluded,

@@ -103,3 +103,53 @@ function UI.SkillRuler(parent, kindOf, onPick)
     ruler:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return ruler
 end
+
+local function formatAge(seconds)
+    if seconds < 3600 then return L["%d min ago"]:format(math.max(1, math.floor(seconds / 60))) end
+    if seconds < 86400 then return L["%d h ago"]:format(math.floor(seconds / 3600)) end
+    return L["%d d ago"]:format(math.floor(seconds / 86400))
+end
+
+-- Compact "?" info button in the Levelling header explaining how the route is calculated,
+-- showing TSM AuctionDB scan freshness and giving Warmane auction scanning recommendations.
+function UI.PlanInfoButton(parent)
+    local Core, Prices = PF.Core, PF.Game.Prices
+    local btn = UI.Button(parent, 22, nil)
+    btn.label:SetText("?")
+    local function addLine(text, color)
+        GameTooltip:AddLine(text, color[1], color[2], color[3], true)
+    end
+    btn:SetScript("OnEnter", function(self)
+        local mode = Core.Option("planMode") or "cheap"
+        local useStock = Core.Option("planUseStock") == true
+        local age, source = Prices.ScanAge()
+        local stale = Prices.IsScanStale()
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:SetText(L["How the levelling plan works"], unpack(C.title))
+        addLine(L["By market: minimizes net gold (reagents minus vendor sellback, weighted by skill-up chance, reused intermediates and tools) without deep green tails."],
+            mode == "cheap" and C.text or C.muted)
+        addLine(L["Fast: fewest crafts on orange/yellow recipes using common reagents, independent of auction prices."],
+            mode == "fast" and C.text or C.muted)
+        addLine(L["Use stock: spends reagents already in your bags and bank first without double-counting."],
+            useStock and C.enough or C.muted)
+        GameTooltip:AddLine(" ")
+        if source == "TSM" and age then
+            local status = L["Price source: %s (scan %s)"]:format(source, formatAge(age))
+            addLine(stale and (status .. " — " .. L["stale!"]) or status, stale and C.short or C.enough)
+        elseif source then
+            addLine(L["Price source: %s"]:format(source), C.enough)
+        else
+            addLine(L["Price source: rough estimate (no auction addon)"], C.muted)
+        end
+        GameTooltip:AddLine(L["TSM scan tip: every 1-3 days run AuctionDB -> Run GetAll Scan (+ /reload) or Scan Selected Groups for reagent groups."], 0.78, 0.76, 0.70, true)
+        GameTooltip:AddLine(L["Use Exclude on any inconvenient recipe to recalculate immediately."], 0.78, 0.76, 0.70, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    function btn:Refresh()
+        local stale = (Core.Option("planMode") or "cheap") ~= "fast" and Prices.IsScanStale()
+        self.textColor = stale and C.vendor or C.title
+        self:SetActive(stale)
+    end
+    return btn
+end

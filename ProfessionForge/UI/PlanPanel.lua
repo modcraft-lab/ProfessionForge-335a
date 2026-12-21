@@ -145,7 +145,17 @@ function UI.PlanPanel(parent, onOpen)
     end)
     shopBtn:SetPoint("TOPRIGHT", -8, -5)
     local readiness = UI.Text(topBar, "GameFontNormal", C.title, "RIGHT")
-    readiness:SetPoint("RIGHT", shopBtn, "LEFT", -12, 0)
+    readiness:SetPoint("RIGHT", shopBtn, "LEFT", -10, 0)
+    local infoBtn = UI.PlanInfoButton(topBar)
+    infoBtn:SetPoint("RIGHT", readiness, "LEFT", -10, 0)
+    local stockBtn = UI.Button(topBar, 88, function()
+        Core.SetOption("planUseStock", not Core.Option("planUseStock"))
+    end)
+    stockBtn:SetPoint("RIGHT", infoBtn, "LEFT", -G.space, 0)
+    local modeBtn = UI.Button(topBar, 92, function()
+        Core.SetOption("planMode", Core.Option("planMode") == "fast" and "cheap" or "fast")
+    end)
+    modeBtn:SetPoint("RIGHT", stockBtn, "LEFT", -G.space, 0)
     local ruler = UI.SkillRuler(topBar, kindOf, function(step)
         selected = step
         refresh()
@@ -485,20 +495,38 @@ function UI.PlanPanel(parent, onOpen)
             matEmpty:SetText(L["Everything for the plan is in the bags."])
         else
             local total = Levelling.Total(plan)
-            local auction = Prices.HasAuctionData()
+            local fast = Core.Option("planMode") == "fast"
+            local auction = not fast and Prices.HasAuctionData()
+            local stale = auction and Prices.IsScanStale()
             summary:SetText(L["Skill %d to 450"]:format(from))
-            cost:SetText((total >= 0 and L["about %s"] or L["profit about %s"]):format(money(math.abs(total)))
-                .. UI.Paint(auction and L[", auction prices"] or L[", rough prices"], C.muted))
+            local tag = fast and UI.Paint(L[", fast route"], C.muted)
+                or auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
+                or UI.Paint(L[", rough prices"], C.muted)
+            cost:SetText((total >= 0 and L["about %s"] or L["profit about %s"]):format(money(math.abs(total))) .. tag)
             readiness:SetText(L["Ready: %d / %d"]:format(readyCount, totalCount))
             readiness:SetTextColor(unpack(totalCount > 0 and readyCount == totalCount and C.enough or C.title))
             empty:SetText("")
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
         end
 
+        local hasPlan = #plan > 0 and line ~= UI.FAVOURITES
+        local fast = Core.Option("planMode") == "fast"
+        modeBtn.label:SetText(fast and L["Fast"] or L["By market"])
+        modeBtn.hint = L["Switch between cheapest market plan and fast guide-style plan"]
+        modeBtn:SetWidth(math.max(82, modeBtn.label:GetStringWidth() + 16))
+        modeBtn:SetActive(fast)
+        stockBtn.label:SetText(L["Use stock"])
+        stockBtn.hint = L["Use reagents already in bags and bank first"]
+        stockBtn:SetWidth(math.max(82, stockBtn.label:GetStringWidth() + 16))
+        stockBtn:SetActive(Core.Option("planUseStock") == true)
+        infoBtn:Refresh()
         shopBtn.label:SetText(L["All materials"])
         shopBtn.hint = L["Open compact shopping window for merchant, bank or auction"]
         shopBtn:SetWidth(math.max(116, shopBtn.label:GetStringWidth() + 18))
-        UI.Toggle(shopBtn, #plan > 0 and line ~= UI.FAVOURITES)
+        UI.Toggle(modeBtn, hasPlan)
+        UI.Toggle(stockBtn, hasPlan)
+        UI.Toggle(infoBtn, hasPlan)
+        UI.Toggle(shopBtn, hasPlan)
 
         routeTitle:SetText(L["Levelling path"])
         -- The key from the right: green names when there are prices, then the marks.

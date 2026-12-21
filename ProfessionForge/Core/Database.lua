@@ -13,6 +13,8 @@ local OPTIONS = {
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     merchantButton = true, -- a button in the merchant window buys what the queue needs
     auctionPrices = true,  -- the levelling plan takes prices from TradeSkillMaster or Auctionator when one is installed
+    planMode = "cheap",    -- levelling strategy: "cheap" (by auction/market) or "fast" (minimal crafts, no green tails)
+    planUseStock = false,  -- prioritize reagents already in bags and bank before buying
     autoQueue = true,      -- the queue panel opens for a queue and closes at merchants, the bank, the mail and so on
     autoBuy = false,       -- spends money without a click
     autoTake = false,      -- takes items from the bank without a click

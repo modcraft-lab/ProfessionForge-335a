@@ -3,12 +3,36 @@ local Recipes = PF.Engine.Recipes
 PF.Engine.Levelling = {}
 local Levelling = PF.Engine.Levelling
 
-local RANK_SIZE = 75         -- each rank of a profession raises the maximum skill by this much
-local EFFORT = 100           -- copper a craft costs in time, so a sure point wins over a cheaper gamble
-local SWITCH_EFFORT = 500    -- small hysteresis (5s) to avoid hopping recipes for 1-2 points on negligible savings
-local GUESS_PENALTY = 100000 -- virtual 10g penalty per craft when auction data exists but a reagent is absent from the AH
+local RANK_SIZE = 75          -- each rank of a profession raises the maximum skill by this much
+local EFFORT = 1500           -- copper (15s) a craft costs in time & AH liquidity, stopping 100-craft green gambles
+local GREEN_GUARD = 15000     -- quadratic penalty past 4 crafts/point (<25% chance) so cheap mode never grinds deep green
+local FAST_CRAFT = 25000      -- copper/craft in Fast mode so orange/yellow certainty beats multi-craft gambles
+local FAST_GREEN = 150000     -- heavy penalty in Fast mode when chance < 50% (green zone)
+local RARE_PENALTY = 120000   -- penalty per scarce reagent (rare pearls, 1-2 recipe mob drops) in Fast mode
+local SWITCH_EFFORT = 500     -- small hysteresis (5s) in Cheap mode to avoid 1-point hopping
+local FAST_SWITCH = 35000     -- stronger hysteresis (3.5g) in Fast mode for clean guide-style bands
+local GUESS_PENALTY = 100000  -- virtual 10g penalty per craft when auction data exists but a reagent is absent from the AH
 local SPECIAL_PENALTY = 5000000 -- virtual copper penalty (500g) so trainer/gold recipes beat token/shard ones whenever available
-local SELL_FIELD = 8         -- field of PF.Data.items: merchant sell price in copper
+local SELL_FIELD = 8          -- field of PF.Data.items: merchant sell price in copper
+
+-- How many active recipes use each reagent across all professions (built once from PF.Data.recipes).
+-- Items used by <= 2 recipes, not sold by merchants and not crafted (e.g. Jaggal/Shadow Pearls, obscure drops) are scarce.
+local reagentUses
+local function isScarce(item)
+    if PF.Data.goods and PF.Data.goods[item] then return false end
+    if Recipes.Maker(item) then return false end
+    if not reagentUses then
+        reagentUses = {}
+        for id in pairs(PF.Data.recipes) do
+            for reagent in Recipes.Reagents(id) do
+                reagentUses[reagent] = (reagentUses[reagent] or 0) + 1
+            end
+        end
+    end
+    local info = PF.Data.items[item]
+    if info and info[3] == 12 then return true end -- quest-class drops (Black Diamond, etc.)
+    return (reagentUses[item] or 0) <= 2
+end
 
 local function avgMade(id)
     local min, max = Recipes.Made(id)
@@ -143,7 +167,9 @@ function Levelling.Plan(line, from, to, how)
         end
     end
 
-    local ranks, plan, learned, carry, haveTool = Levelling.Ranks(line), {}, {}, {}, {}
+    local ranks, plan, learned, carry, stock, haveTool = Levelling.Ranks(line), {}, {}, {}, {}, {}
+    local fast = how.mode == "fast"
+    local useStock = how.Stock ~= nil
     local priceCache, guessCache = {}, {}
     local itemPrice = how.ItemPrice and function(item)
         local p = priceCache[item]
@@ -154,6 +180,15 @@ function Levelling.Plan(line, from, to, how)
         end
         return p, guessCache[item]
     end or nil
+    local function ownStock(item)
+        if not useStock then return 0 end
+        local s = stock[item]
+        if s == nil then
+            s = math.max(0, math.floor(how.Stock(item) or 0))
+            stock[item] = s
+        end
+        return s
+    end
     if how.HasTool then
         for cat in pairs(PF.Data.tools or {}) do
             if how.HasTool(cat) then haveTool[cat] = true end
@@ -162,11 +197,16 @@ function Levelling.Plan(line, from, to, how)
 
     local function consumeAndProduce(id, crafts)
         for item, count in Recipes.Reagents(id) do
-            local need = count * crafts
-            local have = carry[item] or 0
-            if have > 0 then
-                local left = have - need
-                carry[item] = left > 0 and left or nil
+            local left = count * crafts
+            local fromCarry = math.min(carry[item] or 0, left)
+            if fromCarry > 0 then
+                carry[item] = carry[item] - fromCarry
+                if carry[item] <= 0 then carry[item] = nil end
+                left = left - fromCarry
+            end
+            if left > 0 and useStock then
+                local fromOwn = math.min(ownStock(item), left)
+                if fromOwn > 0 then stock[item] = stock[item] - fromOwn end
             end
         end
         local prod = not Recipes.IsEnchant(id) and Recipes.Product(id)
@@ -177,28 +217,29 @@ function Levelling.Plan(line, from, to, how)
     end
 
     local function effectiveCost(c, craftsNeeded, holdItem)
-        if not itemPrice or not next(carry) then return c.cost * craftsNeeded, c.guessed end
-        local usesCarry = false
-        for item in Recipes.Reagents(c.id) do
-            if item ~= holdItem and carry[item] then usesCarry = true; break end
-        end
-        if not usesCarry then return c.cost * craftsNeeded, c.guessed end
-        local total, guessed = 0, false
+        if not itemPrice then return c.cost * craftsNeeded, c.guessed, 0, 0, 0 end
+        local total, grossBuy, scarceBuy, ownUsed, guessed = 0, 0, 0, 0, false
         for item, count in Recipes.Reagents(c.id) do
             local need = count * craftsNeeded
-            local avail = item == holdItem and 0 or (carry[item] or 0)
-            local reused = math.min(avail, need)
+            local availCarry = item == holdItem and 0 or (carry[item] or 0)
+            local fromCarry = math.min(availCarry, need)
+            local rem = need - fromCarry
+            local fromOwn = rem > 0 and math.min(ownStock(item), rem) or 0
+            local reused = fromCarry + fromOwn
             local buy = need - reused
+            ownUsed = ownUsed + fromOwn
             if reused > 0 then total = total + reused * sellPrice(item, how.Sell) end
             if buy > 0 then
                 local price, g = itemPrice(item)
                 total = total + buy * price
+                grossBuy = grossBuy + buy * price
                 if g then guessed = true end
+                if isScarce(item) then scarceBuy = scarceBuy + buy end
             end
         end
         local prod = not Recipes.IsEnchant(c.id) and Recipes.Product(c.id)
         if prod then total = total - sellPrice(prod, how.Sell) * avgMade(c.id) * craftsNeeded end
-        return total, guessed
+        return total, guessed, grossBuy, scarceBuy, ownUsed
     end
 
     -- Recursively inserts any missing craftable tool required by a recipe (either via TotemCategory or as a reagent
@@ -268,12 +309,26 @@ function Levelling.Plan(line, from, to, how)
                 local chance = skill < c.yellow and 1 or (c.grey - skill) / (c.grey - c.yellow)
                 local craftsNeeded = 1 / chance
                 local hold = activeProd and c.id ~= step.recipe and activeProd or nil
-                local netCost, guessed = effectiveCost(c, craftsNeeded, hold)
+                local netCost, guessed, grossBuy, scarceBuy, ownUsed = effectiveCost(c, craftsNeeded, hold)
                 local learnCost = c.price + (c.special and SPECIAL_PENALTY or 0)
                 local learn = learned[c.id] and 0 or learnCost / (c.grey - skill)
-                local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
-                local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
-                table.insert(scored, { c = c, chance = chance, score = math.max(netCost, 0) + extra + EFFORT * craftsNeeded + switchCost + learn })
+                local ownedCraft = useStock and ownUsed > 0 and grossBuy == 0
+                local score
+                if fast then
+                    local greenPen = chance < 0.5 and FAST_GREEN * (craftsNeeded - 2) or 0
+                    local switchCost = (step and step.recipe and c.id ~= step.recipe) and (ownedCraft and SWITCH_EFFORT or FAST_SWITCH) or 0
+                    local buyPen = useStock and not ownedCraft and 60000 * craftsNeeded or 0
+                    score = FAST_CRAFT * craftsNeeded + greenPen + scarceBuy * RARE_PENALTY
+                        + math.max(grossBuy, 0) * 0.25 + buyPen + switchCost + learn
+                else
+                    local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
+                    local greenGuard = craftsNeeded > 4 and GREEN_GUARD * (craftsNeeded - 4) * (craftsNeeded - 4) or 0
+                    local scarceTie = (not how.auction or guessed) and scarceBuy * 15000 or 0
+                    local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
+                    local buyPen = useStock and not ownedCraft and 30000 * craftsNeeded or 0
+                    score = math.max(netCost, 0) + extra + greenGuard + scarceTie + buyPen + EFFORT * craftsNeeded + switchCost + learn
+                end
+                table.insert(scored, { c = c, chance = chance, score = score })
             end
         end
         table.sort(scored, function(a, b)

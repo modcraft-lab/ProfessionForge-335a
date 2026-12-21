@@ -32,6 +32,30 @@ function Prices.HasAuctionData()
     return PF.Core.Option("auctionPrices") and (_G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil)
 end
 
+local STALE_SCAN = 3 * 86400 -- 3 days: AuctionDB market value degrades quickly when older
+
+-- Returns (ageSeconds, sourceName) for the active auction price source when known.
+function Prices.ScanAge()
+    if not PF.Core.Option("auctionPrices") then return nil, nil end
+    local tsm = _G["TSMAPI"]
+    if tsm then
+        if tsm.ModuleAPI then
+            local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
+            if ok and type(ts) == "number" and ts > 0 then
+                return math.max(0, time() - ts), "TSM"
+            end
+        end
+        return nil, "TSM"
+    end
+    if _G["Atr_GetAuctionBuyout"] then return nil, "Auctionator" end
+    return nil, nil
+end
+
+function Prices.IsScanStale()
+    local age = Prices.ScanAge()
+    return age ~= nil and age > STALE_SCAN
+end
+
 function Prices.MerchantPays(item)
     local data = PF.Data.items[item]
     return data and data[SELL] or 0
@@ -102,6 +126,40 @@ function Prices.Craft(id)
     local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
     local cost, guessed = Prices.Reagents(id)
     return cost - (product and Prices.MerchantPays(product) * made(id) or 0), guessed
+end
+
+-- Same as Prices.Item, ignoring auction addons (for Fast / offline-guide mode).
+function Prices.BaseItem(item, depth, seen, line)
+    local goods = PF.Game.Bags.Sold(item)
+    local price, kind = goods and goods[1] / goods[2], "merchant"
+    seen = seen or {}
+    if not seen[item] and (depth or 0) < 2 then
+        local maker = Recipes.Maker(item, canCraft, true)
+            or (not price and line and Recipes.Maker(item, function(id)
+                return Recipes.Profession(id) == line and not Recipes.Cooldown(id)
+            end, true))
+        if maker then
+            seen[item] = true
+            local craft, prof = 0, line or Recipes.Profession(maker)
+            for reagent, count in Recipes.Reagents(maker) do
+                craft = craft + Prices.BaseItem(reagent, (depth or 0) + 1, seen, prof) * count
+            end
+            seen[item] = nil
+            craft = craft / made(maker)
+            if not price or craft < price then price, kind = craft, "craft" end
+        end
+    end
+    if price then return price, kind end
+    return estimate(item), "guess"
+end
+
+function Prices.BaseCraft(id)
+    local cost, prof = 0, Recipes.Profession(id)
+    for item, count in Recipes.Reagents(id) do
+        cost = cost + Prices.BaseItem(item, 0, nil, prof) * count
+    end
+    local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
+    return cost - (product and Prices.MerchantPays(product) * made(id) or 0), false
 end
 
 -- Net money one craft earns when its products sell at the auction (after the 5 % auction cut), negative for a loss;

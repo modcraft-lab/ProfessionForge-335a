@@ -2247,5 +2247,79 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     click(window.modes.craft)
 end)
 
+test("levelling modes, own-stock priority, TSM scan freshness tooltip and CraftBar outline contrast", function()
+    local Plan, Prices, Core = PF.Game.Plan, PF.Game.Prices, PF.Core
+    wipe(Client.bags)
+    wipe(Client.bank)
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 300, max = 375, known = {} }
+
+    -- 1. Fast mode reaches 450 in every profession (matching known game holes) with fewer crafts on JC 300-450.
+    local knownHoles = { [129] = "410-450", [SMELTING] = "340-350 375-450" }
+    Core.SetOption("planMode", "cheap")
+    Plan.Forget()
+    local cheapCrafts = 0
+    for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then cheapCrafts = cheapCrafts + s.crafts end end
+    Core.SetOption("planMode", "fast")
+    for line in pairs(PF.Data.professions) do
+        ProfessionForgeCharDB.trades[line] = ProfessionForgeCharDB.trades[line] or { rank = 1, max = 75, known = {} }
+        local steps, gaps = Plan.For(line), {}
+        for _, s in ipairs(steps) do
+            if s.gap then table.insert(gaps, s.from .. "-" .. s.to) end
+        end
+        equal(table.concat(gaps, " "), knownHoles[line] or "", "fast mode holes in " .. line)
+    end
+    local fastCrafts = 0
+    for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then fastCrafts = fastCrafts + s.crafts end end
+    assert(fastCrafts < cheapCrafts, "fast mode uses fewer crafts than cheap mode: " .. fastCrafts .. " vs " .. cheapCrafts)
+
+    -- 2. Use stock spends reagents already in bags first (without double-counting).
+    Client.bags[23079] = 15 -- Deep Peridot
+    Core.SetOption("planMode", "cheap")
+    Core.SetOption("planUseStock", true)
+    Plan.Forget()
+    local firstWithStock = Plan.For(JEWELCRAFTING)[1]
+    assert(firstWithStock and firstWithStock.recipe, "has first step with stock")
+    local usesPeridot = false
+    for item in Recipes.Reagents(firstWithStock.recipe) do if item == 23079 then usesPeridot = true end end
+    assert(usesPeridot, "Use stock puts owned Deep Peridot first: " .. Locales.Name("recipes", firstWithStock.recipe))
+    wipe(Client.bags)
+    Core.SetOption("planUseStock", false)
+
+    -- 3. TSM AuctionDB scan age detection and "?" info button tooltip.
+    local window = ProfessionForgeWindow
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    click(window.modes.plan)
+    local now = time()
+    _G.TSMAPI = {
+        GetItemValue = function() return nil end,
+        ModuleAPI = function(_, mod, key)
+            if mod == "AuctionDB" and key == "lastCompleteScanTime" then return now - 10 * 86400 end
+        end,
+    }
+    local age, src = Prices.ScanAge()
+    equal(src, "TSM", "detects TSM source")
+    assert(age >= 10 * 86400 - 5 and Prices.IsScanStale(), "10-day scan is marked stale")
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    local infoBtn = assert(Client.Visible("?"), "info button visible in Levelling header").parent
+    infoBtn.scripts.OnEnter(infoBtn)
+    equal(GameTooltip.text, PF.L["How the levelling plan works"], "info tooltip title explains algorithm")
+    local tip = table.concat(Client.tooltip.lines, "\n")
+    assert(tip:find(PF.L["stale!"], 1, true), "info tooltip warns when TSM scan is stale")
+    assert(Client.Visible(PF.L["By market"]) and Client.Visible(PF.L["Use stock"]), "mode and stock toggles shown")
+    press("By market")
+    equal(Core.Option("planMode"), "fast", "clicking By market switches to Fast")
+    assert(Client.Visible(PF.L["Fast"]), "button updates to Fast")
+    press("Fast")
+    equal(Core.Option("planMode"), "cheap", "clicking Fast returns to By market")
+    _G.TSMAPI = nil
+    click(window.modes.craft)
+
+    -- 4. CraftBar count & timer labels use crisp OUTLINE font for readability on bright gold fill.
+    local foundBar
+    for _, f in ipairs(Client.frames) do if rawget(f, "spark") then foundBar = f; break end end
+    assert(foundBar and foundBar.count.fontFlags == "OUTLINE" and foundBar.time.fontFlags == "OUTLINE",
+        "CraftBar count and timer use OUTLINE font")
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end
