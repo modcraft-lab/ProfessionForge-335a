@@ -121,10 +121,11 @@ function Queue.CraftByHand(recipe, count)
     start({ recipe = recipe, left = count, byHand = true })
 end
 
--- Lets the current craft finish and cancels the rest of the batch.
+-- Cancels remaining repeats and flags the batch as stopping; clicking Stop also triggers secure /stopcasting.
 function Queue.Stop()
     if not batch then return end
     StopTradeSkillRepeat()
+    batch.stopping = true
     batch.total = batch.total - batch.left + 1
     batch.left = 1
     if batch.to then batch.finish = batch.to end
@@ -163,7 +164,7 @@ Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
 end)
 
 local function failed(unit, name, _, cast)
-    if matches(unit, name, cast) then stop(gameError() or "interrupted") end
+    if matches(unit, name, cast) then stop(batch.stopping and "stopped" or gameError() or "interrupted") end
 end
 Core.OnEvent("UNIT_SPELLCAST_FAILED", failed)
 Core.OnEvent("UNIT_SPELLCAST_INTERRUPTED", failed)

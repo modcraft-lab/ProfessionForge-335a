@@ -20,10 +20,10 @@ local function new(kind, parent)
     table.insert(Client.frames, w)
     return w
 end
-function CreateFrame(kind, name, parent)
+function CreateFrame(kind, name, parent, template)
     local f = new(kind, parent)
     if name then _G[name] = f end
-    f.name = name
+    f.name, f.template, f.attributes = name, template, {}
     return f
 end
 function Widget:CreateTexture(_, layer)
@@ -64,6 +64,8 @@ end
 function Widget:GetWidth() return self.width or 1365 end
 function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:SetFrameLevel(level) self.level = level end
+function Widget:SetAttribute(key, value) self.attributes = self.attributes or {}; self.attributes[key] = value end
+function Widget:GetAttribute(key) return self.attributes and self.attributes[key] end
 function Widget:GetMinMaxValues() return self.min or 0, self.max or 0 end
 function Widget:SetHeight(height) self.height = height end
 function Widget:SetWidth(width) self.width = width end

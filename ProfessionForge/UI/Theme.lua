@@ -136,6 +136,45 @@ function UI.Button(parent, width, onClick, name)
     return b
 end
 
+-- Secure overlay placed over a Stop button while crafting: PreClick cancels remaining repeats (StopTradeSkillRepeat)
+-- and the secure "/stopcasting" macro aborts the active cast immediately without ADDON_ACTION_BLOCKED.
+local stopOverlays = {}
+function UI.StopOverlay(button, onStop)
+    local stop = CreateFrame("Button", nil, button:GetParent(), "SecureActionButtonTemplate")
+    stop:SetPoint("TOPLEFT", button)
+    stop:SetPoint("BOTTOMRIGHT", button)
+    stop:SetFrameLevel(button:GetFrameLevel() + 2)
+    stop:RegisterForClicks("LeftButtonUp")
+    stop:SetAttribute("type", "macro")
+    stop:SetAttribute("macrotext", "/stopcasting")
+    stop:SetScript("PreClick", function() onStop() end)
+    stop:SetScript("OnEnter", function()
+        button.hovered = true
+        paint(button)
+        if button.hint then
+            GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+            GameTooltip:SetText(button.hint)
+            GameTooltip:Show()
+        end
+    end)
+    stop:SetScript("OnLeave", function()
+        button.hovered = false
+        paint(button)
+        GameTooltip:Hide()
+    end)
+    stop:Hide()
+    local wanted = false
+    function stop:SetShownSafe(shown)
+        wanted = shown and true or false
+        if not InCombatLockdown() then UI.Toggle(self, wanted) end
+    end
+    stopOverlays[stop] = function() UI.Toggle(stop, wanted) end
+    return stop
+end
+PF.Core.OnEvent("PLAYER_REGEN_ENABLED", function()
+    for _, sync in pairs(stopOverlays) do sync() end
+end)
+
 -- Shift-click: a link into the chat or the auction search, Ctrl-click: the dressing room, as in the game's own windows.
 -- Returns true when the click was such a click and nothing else should happen.
 function UI.LinkItem(item)

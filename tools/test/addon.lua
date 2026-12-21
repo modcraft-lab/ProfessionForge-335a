@@ -2116,10 +2116,23 @@ test("performance & smooth CraftBar: combat deferral, quest log filter and 60 FP
     for _, f in ipairs(Client.frames) do if rawget(f, "spark") and f:IsVisible() then bar = f end end
     assert(bar and not bar.itemFill:IsShown(), "single craft shows unified bar without bottom batch strip")
     Client.Wait(0.5)
-    equal(bar.fill.value, 0.25, "smooth per-frame progress updates on 0.5 s step")
-    cast("SUCCEEDED", BRONZE, 91)
-    cast("STOP", BRONZE, 91)
-    assert(not bar:IsVisible(), "CraftBar hides immediately after craft ends")
+    assert(math.abs(bar.fill.value - 0.25) < 0.001, "smooth per-frame progress updates on 0.5 s step")
+
+    -- 4. Secure StopOverlay sits over Stop button with /stopcasting macro and cancels a 1-of-1 cast cleanly.
+    local stopOverlay
+    for _, f in ipairs(Client.frames) do
+        if f.template == "SecureActionButtonTemplate" and f:IsVisible() then stopOverlay = f end
+    end
+    assert(stopOverlay, "secure Stop overlay appears while crafting")
+    equal(stopOverlay:GetAttribute("type"), "macro", "secure macro action")
+    equal(stopOverlay:GetAttribute("macrotext"), "/stopcasting", "aborts active cast via /stopcasting")
+    calls()
+    stopOverlay.scripts.PreClick(stopOverlay)
+    equal(calls(), "stop", "PreClick cancels repeats")
+    cast("INTERRUPTED", BRONZE, 91)
+    assert(not Queue.IsCrafting() and not stopOverlay:IsVisible(), "batch stopped and overlay hidden")
+    assert(Client.Visible(PF.L["Stopped"]), "shows Stopped rather than Interrupted")
+    assert(not bar:IsVisible(), "CraftBar hides immediately after stop")
     Client.Wait(0.1) -- tick sees no visible bar and stops the OnFrame callback
 end)
 

@@ -73,6 +73,10 @@ local function CraftBar(view, onAmount)
         end
     end)
     create:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
+    local stopOverlay = UI.StopOverlay(create, function()
+        amount:ClearFocus()
+        Queue.Stop()
+    end)
     slider = UI.Slider(view, G.inner, set)
     slider:SetPoint("BOTTOMLEFT", G.margin, G.slider)
     -- While crafting by hand the progress takes the place of the slider.
@@ -117,6 +121,7 @@ local function CraftBar(view, onAmount)
         if another then amount:SetText("1") end
         follow()
         create:SetUsable(byHand or not why)
+        stopOverlay:SetShownSafe(byHand)
         max.label:SetText(L["Max: %d"]:format(math.min(sources.total, 999)))
         toQueue.label:SetText(L["To queue"])
         for _, part in ipairs({ less, more, max, toQueue }) do part:SetUsable(knows) end

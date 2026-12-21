@@ -117,6 +117,7 @@ function UI.QueuePanel(parent, onOpen, onTab)
         if Queue.IsCrafting() then Queue.Stop() else Queue.Next() end
     end, "ProfessionForgeNext")
     go:SetPoint("BOTTOMLEFT", G.margin, G.lower)
+    local stopOverlay = UI.StopOverlay(go, Queue.Stop)
 
     function refresh()
         local entries = Queue.Entries()
@@ -156,6 +157,7 @@ function UI.QueuePanel(parent, onOpen, onTab)
             or line and line ~= TradeSkill.Current() and L["Open: %s"]:format((Locales.Name("professions", line)))
             or L["Craft next"])
         go:SetUsable(not byHand and (crafting or nextRow ~= nil))
+        stopOverlay:SetShownSafe(crafting and not byHand)
         secondary["Shopping list"].label:SetText(L["Shopping list"])
         secondary.Skip.label:SetText(L["Skip"])
         secondary.Skip.hint = L["Move this craft to the end of the queue"]
