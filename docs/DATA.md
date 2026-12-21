@@ -12,8 +12,8 @@
 | Іконки | `SpellIcon.dbc`, `ItemDisplayInfo.dbc` | Прочитано |
 | Горно, ковадло, інструменти | `SpellFocusObject.dbc`, `TotemCategory.dbc` | Прочитано |
 | Предмети: якість, рівень, тип | `item_template` (AzerothCore) | Прочитано |
-| Назви предметів ruRU | `item_template_locale` (AzerothCore), частково `Spell.dbc` | 5 919 із 5 919 |
-| Квести й умови | `quest_template`, `quest_template_addon`, `conditions` | Файли є |
+| Назви предметів ruRU | `item_template_locale` (AzerothCore), частково `Spell.dbc` | 5 926 із 5 926 |
+| Квести й умови | `quest_template`, `quest_template_addon`, `conditions`, `disables` | Прочитано (включно з 34 квестами спеціалізацій) |
 | Учителі, торговці, здобич, завдання, відкриття | AzerothCore, список нижче | Прочитано |
 | Зони й координати | `World\Maps\*.adt`, `WorldMapArea.dbc`, `DungeonMap.dbc`, `AreaTable.dbc` | Прочитано |
 
@@ -65,10 +65,11 @@
 | Файл | Вміст |
 | :--- | :--- |
 | `Data/Recipes.lua` | 3 556 рецептів: професія, пороги, виріб, кількість, інструменти, реагенти |
-| `Data/Items.lua` | 5 919 предметів: іконка, якість, тип, рівень, ціна продажу торговцю (`SellPrice`), прив'язка |
+| `Data/Items.lua` | 5 926 предметів: іконка, якість, тип, рівень, ціна продажу торговцю (`SellPrice`), прив'язка |
 | `Data/Sources.lua` | Джерела рецептів: учителі, торговці, розмови, завдання, здобич, сезонні події, фракції |
+| `Data/Specs.lua` | 16 спеціалізацій 5 професій і 34 квести з 12 умовами доступності AzerothCore, проки, ціни та NPC/об'єкти зміни |
 | `Data/Professions.lua` | 11 професій: закляття, іконка, шість рангів (ціна, навичка, рівень персонажа) |
-| `Locales/enUS_Names.lua`, `Locales/ruRU_Names.lua` | Назви. Російські завантажуються лише в російському клієнті |
+| `Locales/enUS_Names.lua`, `Locales/ruRU_Names.lua` | Назви й описи (включно з `specs` і `specDesc` зі `Spell.dbc`). Російські завантажуються лише в російському клієнті |
 
 ## Групи рецептів
 
