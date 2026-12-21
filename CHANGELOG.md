@@ -27,6 +27,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Long names are no longer cut: the name of a recipe takes more lines beside its icon, reagent names take two lines, the crafting status names the recipe.
 - A golden bar shows the running batch: it fills smoothly over all its crafts, says which craft of how many runs and counts down the time. By hand it stands in place of the slider, for the queue under its status. In the lists of what is missing a long name is shortened so that the number stays whole.
 - A second drag of the gap no longer jumps to another width: the width follows the cursor from where the drag began.
+- The skill bar links only the profession the client has open; another profession shown in the window, learned or not, no longer links the last one opened.
 - The list of recipes can be made wider by dragging the gap after it; a right click gives back the first width.
 - Shift-click puts into the auction search also items the game has not seen yet, such as a reagent of a profession the character does not have.
 - "Prices from the auction addon" in the settings: the levelling plan can use merchant prices only.

@@ -931,6 +931,18 @@ test("links into the chat and the auction search", function()
     bar.scripts.OnMouseUp(bar)
     equal(calls(), "insert trade:" .. SMELTING)
     Client.chatOpen = nil
+    -- Another profession shown here, learned or not, while the client still has this one open: no link.
+    for line in pairs(PF.Data.professions) do
+        if line ~= SMELTING then
+            PF.UI.OpenProfession(line)
+            if PF.Core.char.profession == line then
+                bar.scripts.OnMouseUp(bar)
+                equal(calls(), "", "no link to another profession")
+            end
+        end
+    end
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    calls()
     -- An enchantment links its spell.
     Client.modifier = "CHATLINK"
     for id in pairs(data) do
