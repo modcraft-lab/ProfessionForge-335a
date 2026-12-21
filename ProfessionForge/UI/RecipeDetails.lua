@@ -75,6 +75,9 @@ local function CraftBar(view, onAmount)
     create:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
     slider = UI.Slider(view, G.inner, set)
     slider:SetPoint("BOTTOMLEFT", G.margin, G.slider)
+    -- While crafting by hand the progress takes the place of the slider.
+    local progress = UI.CraftBar(view, true)
+    progress:SetPoint("BOTTOMLEFT", G.margin, G.slider - 1)
     local status = UI.Status(view, G.raise)
 
     function bar:Amount() return math.max(1, get()) end
@@ -105,6 +108,7 @@ local function CraftBar(view, onAmount)
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
         end
         local text, color = UI.CraftStatus(true)
+        UI.Toggle(slider, not progress:Refresh())
         status:SetText(text or why or "")
         status:SetTextColor(unpack(color or C.short))
         createName = byHand and L["Stop"] or opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"]

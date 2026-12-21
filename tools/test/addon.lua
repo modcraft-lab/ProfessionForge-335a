@@ -725,9 +725,18 @@ test("queue runs different recipes of two professions, one click each", function
     equal(planText(), BRONZE .. "x1 " .. BRONZE_TUBE .. "x2/2")
     local status
     for _, f in ipairs(Client.frames) do
-        if type(f.text) == "string" and f.text:find(PF.L["Crafting: %s"]:format(Locales.Name("recipes", BRONZE)) .. "\n", 1, true) then status = f.text end
+        if type(f.text) == "string" and f.text == PF.L["Crafting: %s"]:format(Locales.Name("recipes", BRONZE)) and f:IsVisible() then status = f.text end
     end
-    assert(status and status:find("\n" .. PF.L["%d left"]:format(1), 1, true), "the count stands on its own line: " .. tostring(status))
+    assert(status, "the status names the recipe")
+    -- The bar fills over the whole batch: the second craft of two, half of a cast of 2 s gone.
+    local bar
+    for _, f in ipairs(Client.frames) do if rawget(f, "spark") and f:IsVisible() then bar = f end end
+    assert(bar, "a bar while the queue crafts")
+    equal(bar.count.text, PF.L["%d of %d"]:format(2, 2))
+    cast("START", BRONZE, 32) -- a cast of 2 s
+    Client.Wait(1)
+    equal(bar.time.text, "0:01", "the time runs down by itself")
+    equal(bar.fill.value, 0.75, "one craft done and half of the second")
     craftOne(BRONZE, 32, smelted, { [BRONZE_BAR] = 2 })
     assert(not Queue.IsCrafting(), "the batch is over")
     equal(planText(), BRONZE_TUBE .. "x2/2")

@@ -7,7 +7,8 @@ local Queue = PF.Game.Queue
 -- The batch the client is crafting now, for the queue or by hand:
 --   { recipe, name, left, at = time of the last sign of life, byHand,
 --     entry = entry of the queue, wanted = it is the entry itself and not a reagent for it,
---     started = the client accepted it, cast = number of the current cast, finish = expected end }
+--     started = the client accepted it, cast = number of the current cast, finish = expected end,
+--     total = crafts of the whole batch, from and to = start and end of the current cast in GetTime() }
 -- nil while nothing runs. Other casts of the player, also by other addons, do not match it and change nothing.
 local batch
 -- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent" or { text = the game's own error }.
@@ -89,6 +90,7 @@ local function start(new)
     batch.name, batch.at = GetSpellInfo(batch.recipe), GetTime()
     local enchant = Recipes.IsEnchant(batch.recipe) -- goes to one item the player picks
     if enchant then batch.left = 1 end
+    batch.total = batch.left
     explain(enchant and "target" or nil)
     changed()
     if TradeSkill.Craft(batch.recipe, batch.left) then watch() else stop("absent") end
@@ -118,6 +120,7 @@ end
 function Queue.Stop()
     if not batch then return end
     StopTradeSkillRepeat()
+    batch.total = batch.total - batch.left + 1
     batch.left = 1
     changed()
 end
@@ -131,12 +134,14 @@ Core.OnEvent("UNIT_SPELLCAST_START", function(unit, name, _, cast)
     local _, _, _, _, from, to = UnitCastingInfo("player")
     batch.started, batch.cast, batch.at, reason = true, cast, GetTime(), nil
     batch.finish = from and batch.at + (to - from) / 1000 * batch.left
+    batch.from, batch.to = from and batch.at, from and batch.at + (to - from) / 1000
     changed()
 end)
 
 Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
     if not matches(unit, name, cast) then return end
     batch.started, batch.cast, batch.at, batch.left = true, nil, GetTime(), batch.left - 1
+    batch.from, batch.to = nil, nil
     if batch.wanted then
         batch.entry.left = batch.entry.left - 1
         if batch.entry.left <= 0 then Plan.Remove(Core.char.queue, batch.entry) end

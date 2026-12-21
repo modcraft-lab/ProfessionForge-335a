@@ -106,6 +106,8 @@ function UI.QueuePanel(parent, onOpen, onTab)
     missingList:SetPoint("TOPLEFT", missingTitle, "BOTTOMLEFT", 0, -4)
 
     local status = UI.Status(panel)
+    local progress = UI.CraftBar(panel, false) -- under the status while the queue crafts
+    progress:SetPoint("BOTTOMLEFT", G.margin, G.status)
     local secondary = UI.ButtonRow(panel, G.upper, {
         { "Shopping list", function() UI.ToggleShopping() end },
         { "Skip", function() Queue.Move(nextRow.entry, "last") end },
@@ -140,6 +142,9 @@ function UI.QueuePanel(parent, onOpen, onTab)
         missingList:SetText(missingText(missing, take))
 
         local text, color = UI.CraftStatus(false)
+        local busy = progress:Refresh()
+        status:ClearAllPoints()
+        status:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + (busy and 24 or 0))
         if not text and nextRow then
             text = L["Next: %s, %d"]:format((Locales.Name("recipes", nextRow.recipe)), nextRow.count)
         elseif not text and #entries > 0 then

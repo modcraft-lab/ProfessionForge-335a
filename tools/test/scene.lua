@@ -102,6 +102,16 @@ local scenes = {
         ProfessionForgeWindow:ClearAllPoints() -- the whole window on the screen of the picture
         ProfessionForgeWindow:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -60)
     end,
+    crafting = function() -- five crafts by hand, two done, the third half way
+        for item, need in PF.Engine.Recipes.Reagents(known[4]) do Client.bags[item] = need * 5 end
+        PF.UI.OpenProfession(JEWELCRAFTING, known[4])
+        PF.Game.Queue.CraftByHand(known[4], 5)
+        for i = 1, 3 do
+            Client.Fire("UNIT_SPELLCAST_START", "player", "spell" .. known[4], "", i)
+            if i < 3 then Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "spell" .. known[4], "", i) end
+        end
+        Client.Wait(1)
+    end,
     compact = function() -- at the bank the queue makes room
         Client.Fire("BANKFRAME_OPENED")
     end,

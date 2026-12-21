@@ -245,6 +245,7 @@ function UI.Bar(parent, width, height)
     bar:SetPoint("BOTTOMRIGHT", -1, 1)
     bar:SetStatusBarTexture(FLAT)
     bar:SetStatusBarColor(unpack(C.active))
+    frame.fill = bar
     frame.text = UI.Text(bar, nil, nil, "CENTER")
     frame.text:SetPoint("CENTER", 0, 0)
     function frame:SetMinMaxValues(low, high) bar:SetMinMaxValues(low, high) end
