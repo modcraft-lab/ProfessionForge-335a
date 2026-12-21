@@ -139,12 +139,20 @@ end
 
 -- Secure overlay placed over a Stop button while crafting: PreClick cancels remaining repeats (StopTradeSkillRepeat)
 -- and the secure "/stopcasting" macro aborts the active cast immediately without ADDON_ACTION_BLOCKED.
+-- Parented and anchored strictly to UIParent (never to window/recipes/queue) so ProfessionForgeWindow has zero
+-- protected descendants or anchor dependencies and can open, close and switch tabs freely during raid combat.
 local stopOverlays = {}
+function UI.SyncStopOverlays(hideAll)
+    if InCombatLockdown() then return end
+    for stop, sync in pairs(stopOverlays) do
+        if hideAll then stop:Hide() else sync() end
+    end
+end
+
 function UI.StopOverlay(button, onStop)
-    local stop = CreateFrame("Button", nil, button:GetParent(), "SecureActionButtonTemplate")
-    stop:SetPoint("TOPLEFT", button)
-    stop:SetPoint("BOTTOMRIGHT", button)
-    stop:SetFrameLevel(button:GetFrameLevel() + 2)
+    local stop = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    stop:SetFrameStrata("DIALOG")
+    stop:SetFrameLevel(100)
     stop:RegisterForClicks("LeftButtonUp")
     stop:SetAttribute("type", "macro")
     stop:SetAttribute("macrotext", "/stopcasting")
@@ -165,16 +173,36 @@ function UI.StopOverlay(button, onStop)
     end)
     stop:Hide()
     local wanted = false
+    local function sync()
+        if InCombatLockdown() then return end
+        if not (wanted and button:IsVisible()) then
+            stop:Hide()
+            return
+        end
+        local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local left, bottom, w, h = button:GetLeft(), button:GetBottom(), button:GetWidth(), button:GetHeight()
+        if not (left and bottom and w and h and w > 0 and h > 0) then
+            stop:Hide()
+            return
+        end
+        stop:ClearAllPoints()
+        stop:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, bottom * scale)
+        stop:SetWidth(w * scale)
+        stop:SetHeight(h * scale)
+        stop:Show()
+    end
+    button:HookScript("OnHide", function()
+        if not InCombatLockdown() then stop:Hide() end
+    end)
+    button:HookScript("OnShow", sync)
     function stop:SetShownSafe(shown)
         wanted = shown and true or false
-        if not InCombatLockdown() then UI.Toggle(self, wanted) end
+        sync()
     end
-    stopOverlays[stop] = function() UI.Toggle(stop, wanted) end
+    stopOverlays[stop] = sync
     return stop
 end
-PF.Core.OnEvent("PLAYER_REGEN_ENABLED", function()
-    for _, sync in pairs(stopOverlays) do sync() end
-end)
+PF.Core.OnEvent("PLAYER_REGEN_ENABLED", function() UI.SyncStopOverlays() end)
 
 -- Shift-click: a link into the chat or the auction search, Ctrl-click: the dressing room, as in the game's own windows.
 -- Returns true when the click was such a click and nothing else should happen.
@@ -375,6 +403,7 @@ function UI.Rescale(window, key, scale)
     p[3], p[4] = p[3] * ratio, p[4] * ratio
     window:ClearAllPoints()
     window:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    UI.SyncStopOverlays()
 end
 
 -- The size and the scale of the window must be set before.
@@ -384,10 +413,14 @@ function UI.Movable(window, key, default)
     window:SetMovable(true)
     window:SetClampedToScreen(true)
     window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
+    window:SetScript("OnDragStart", function(self)
+        UI.SyncStopOverlays(true)
+        self:StartMoving()
+    end)
     window:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         pin(self, key)
+        UI.SyncStopOverlays()
     end)
     local p = PF.Core.char[key] or default
     window:SetPoint(p[1], UIParent, p[2], p[3], p[4])

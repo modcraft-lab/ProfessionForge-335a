@@ -125,6 +125,7 @@ function Client.Rect(w)
     return left, bottom, right, top
 end
 function Widget:GetLeft() return (Client.Rect(self)) end
+function Widget:GetBottom() return (select(2, Client.Rect(self))) end
 function Widget:GetTop() return (select(4, Client.Rect(self))) end
 function Widget:GetStringWidth() return (textSize(self)) end
 function Widget:GetWidth()

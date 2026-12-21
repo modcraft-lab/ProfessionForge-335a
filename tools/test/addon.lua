@@ -2319,6 +2319,20 @@ test("levelling modes, own-stock priority, TSM scan freshness tooltip and CraftB
     for _, f in ipairs(Client.frames) do if rawget(f, "spark") then foundBar = f; break end end
     assert(foundBar and foundBar.count.fontFlags == "OUTLINE" and foundBar.time.fontFlags == "OUTLINE",
         "CraftBar count and timer use OUTLINE font")
+
+    -- 5. SecureActionButtonTemplate StopOverlays are parented and anchored strictly to UIParent
+    -- so ProfessionForgeWindow/recipes/queue never become combat-protected in raids.
+    local secureCount = 0
+    for _, f in ipairs(Client.frames) do
+        if f.template == "SecureActionButtonTemplate" then
+            secureCount = secureCount + 1
+            equal(f.parent, UIParent, "secure stop overlay parented directly to UIParent")
+            for _, pt in pairs(f.points or {}) do
+                equal(pt[1], UIParent, "secure stop overlay anchored strictly to UIParent")
+            end
+        end
+    end
+    equal(secureCount, 2, "both manual and queue StopOverlays detached from window hierarchy")
 end)
 
 function ListTests() return table.concat(order, "\n") end

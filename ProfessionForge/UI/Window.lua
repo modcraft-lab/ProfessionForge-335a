@@ -69,6 +69,7 @@ local function arrange(settings)
     UI.Toggle(window.queue, isCraft and Core.char.queueShown)
     UI.Toggle(window.plan, not settings and mode == "plan")
     UI.Toggle(window.specs, not settings and mode == "specs")
+    UI.SyncStopOverlays()
     return wide
 end
 
@@ -215,6 +216,7 @@ local function create()
     window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
         drag = nil
+        UI.SyncStopOverlays(true)
         if not self:IsShown() then TradeSkill.Close() end
     end)
 
