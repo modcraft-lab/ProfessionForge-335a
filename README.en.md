@@ -42,7 +42,7 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 - **One cross-profession queue per character**, saved across logins (`ProfessionForgeCharDB`).
 - **Skillet-style shared reagent reservation**: adding recipes to the queue reserves their reagents immediately — craftable counts in the recipe list, reagent table, and `Max` button reflect the remaining free stock, and reagent tooltips display how many units are reserved by the queue.
 - **Automatic intermediate steps**: missing craftable reagents are queued ahead of their parent recipe directly from live bag counts, preventing counter drift from disenchanting or other addons.
-- **Smooth golden batch progress bar with countdown**, key binding (`Key Bindings → ProfessionForge`), inline error reporting (`UIErrorsFrame`), and full respect for 3.3.5a protected action rules (one click per batch).
+- **Smooth 60+ FPS dual-layer crafting progress bar** (ElvUI-smooth warm-gold per-item castbar with spark on top + emerald overall-batch strip with section dividers below, zero idle overhead), key binding (`Key Bindings → ProfessionForge`), inline error reporting (`UIErrorsFrame`), and full respect for 3.3.5a protected action rules (one click per batch).
 
 ### 3. Missing Recipe Tracker
 
