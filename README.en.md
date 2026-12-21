@@ -11,7 +11,7 @@
 
 Standalone profession crafting, multi-profession queue, missing recipe tracker, shopping list, and 1–450 leveling planner for **WoW: Wrath of the Lich King 3.3.5a (build 12340)**. Built for **Warmane (Lordaeron / Icecrown)** on `enUS` and `ruRU` clients (compatible with **ElvUI**), running without `Skillet`, `Ackis Recipe List`, `Ace`, or any external libraries.
 
-Bundles complete 3.3.5a data for all **11 professions**: **3,556 recipes**, **5,926 items**, **1,187 NPCs**, **59 objects**, **127 quests**, **16 specializations**, **121 zones and instances**, **57 factions**, and **5 seasonal holidays** in both `enUS` and `ruRU`. All data tables are reproducibly generated from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** database commit.
+Bundles complete 3.3.5a data for all **11 professions**: **3,556 recipes**, **5,927 items**, **1,187 NPCs**, **59 objects**, **127 quests**, **16 specializations**, **121 zones and instances**, **57 factions**, and **5 seasonal holidays** in both `enUS` and `ruRU`. All data tables are reproducibly generated from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** database commit.
 
 ---
 
@@ -53,7 +53,7 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 
 ### 4. 1–450 Leveling Planner & Pricing
 
-- **Dynamic 1–450 plan** for all 11 professions with trainer rank reminders (supporting +5/+10/+15 racial skill caps for Draenei, Blood Elf, and Gnome), alternatives in tooltips, per-profession recipe exclusions, one-click _Step to the queue_, and missing material summaries.
+- **Dynamic 1–450 plan** for all 11 professions with cross-step intermediate reuse (net gold and net material counts without double-counting plus _"Keep N for later steps"_ tooltips), automatic insertion of missing craftable tools (`TotemCategory.dbc`: all 9 Runed Rods, Engineering tools), trainer rank reminders with faction NPCs and coordinates (plus +5/+10/+15 racial skill caps), exclusions, one-click _Step to the queue_, and an **All materials** button opening the full 1–450 materials list in the Shopping window.
 - **Robust offline & auction pricing**: permanent non-holiday merchants → `TSM 2.8.3` (`DBMarket` / `DBMinBuyout` / `DBHistorical`) → `Auctionator` → known non-cooldown crafts → fallback tier estimate (items with `SellPrice = 0` such as enchanting dusts/essences/shards/crystals, `Dragon's Eye`, `Black Diamond`, and `Northern Spices` are tiered by item level, quality, and class instead of costing 0 copper).
 - Special-currency recipes (Dalaran tokens, Dream Shards) carry a high virtual penalty so trainer/gold recipes win whenever available; auction profit deducts the **5% AH cut** and never highlights recipes with guessed reagent costs as profitable.
 
