@@ -5,6 +5,7 @@
 [![Interface](https://img.shields.io/badge/Interface-30300-2D8A4E.svg?style=for-the-badge)](#встановлення)
 [![Locales](https://img.shields.io/badge/Locales-enUS_%7C_enGB_%7C_ruRU-C4932E.svg?style=for-the-badge)](#7-локалізація-та-автономність)
 [![Dependencies](https://img.shields.io/badge/Dependencies-None_(Standalone)-6F42C1.svg?style=for-the-badge)](#архітектура-й-безпека-на-warmane)
+[![License](https://img.shields.io/badge/License-MIT-555555.svg?style=for-the-badge)](LICENSE)
 
 > [English version (README.en.md)](README.en.md) · [Історія змін (CHANGELOG.md)](CHANGELOG.md) · [Архітектура та обмеження (ARCHITECTURE.md)](ARCHITECTURE.md) · [Поточний стан (docs/STATUS.md)](docs/STATUS.md)
 
@@ -112,6 +113,7 @@ ProfessionForge-335a/
 ├── README.md / README.en.md          # Опис українською та англійською
 ├── CHANGELOG.md                      # Історія змін
 ├── ARCHITECTURE.md                   # Архітектура та обмеження 3.3.5a
+├── LICENSE                           # Ліцензія MIT
 ├── AGENTS.md                         # Правила роботи з проєктом
 ├── docs/                             # STATUS, ROADMAP, FEATURES, DATA, UI, DECISIONS, IDEAS, HANDOFF, sessions/
 ├── tools/                            # Генератори даних (MPQ/DBC + AzerothCore), лінтер, прев'ю, офлайн-тести
@@ -136,3 +138,9 @@ node tools/fetch_sources.mjs
 node tools/check.mjs
 node --test "tools/test/*.test.mjs"
 ```
+
+---
+
+## Ліцензія
+
+Код поширюється за ліцензією [MIT](LICENSE). Дані генеруються з відкритої бази AzerothCore WotLK та файлів клієнта 3.3.5a без копіювання коду чи баз сторонніх аддонів.

@@ -10,7 +10,7 @@
 
 - **GitHub і документація (стиль `DungeonJourney`):**
   - Підключено `origin` → `http<localPath>` (`credential.usehttppath=true`).
-  - Написано двомовні `README.md` і `README.en.md` із бейджами, таблицею джерел, точними числами бази, описом безпеки Warmane, командами й структурою.
+  - Написано двомовні `README.md` і `README.en.md` із бейджами, таблицею джерел, точними числами бази, описом безпеки Warmane, командами й структурою; додано `LICENSE` (MIT, Р-34).
   - Детально оновлено `CHANGELOG.md`, `ARCHITECTURE.md`, `docs/DATA.md`, `docs/DECISIONS.md` (Р-31, Р-32, Р-33), `docs/ROADMAP.md`, `docs/STATUS.md`, `docs/HANDOFF.md`.
 - **Генератори й дані (`tools/sources.json`, `tools/lib/*.mjs`, `tools/build_data.mjs`, `ProfessionForge/Data/*`, `Locales/*_Names.lua`):**
   - Додано й закріплено SHA-256 7 таблиць AzerothCore (коміт `ea4963623764`): `disables.sql`, `game_event.sql`, `game_event_creature.sql`, `game_event_gameobject.sql`, `game_event_quest_condition.sql`, `gossip_menu_option.sql`, `instance_encounters.sql`.
@@ -45,7 +45,6 @@
 
 ## Відкриті питання
 
-- Ліцензія проєкту (`docs/DECISIONS.md`): чи ставимо MIT, як у `DungeonJourney`?
 - Потрібно виконати одноразовий `git push -u origin main` із термінала власника (Git Credential Manager чекає інтерактивної авторизації для нового шляху `ProfessionForge-335a.git`).
 
 ## Наступний крок

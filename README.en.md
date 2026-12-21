@@ -5,6 +5,7 @@
 [![Interface](https://img.shields.io/badge/Interface-30300-2D8A4E.svg?style=for-the-badge)](#installation)
 [![Locales](https://img.shields.io/badge/Locales-enUS_%7C_enGB_%7C_ruRU-C4932E.svg?style=for-the-badge)](#7-localization--standalone-design)
 [![Dependencies](https://img.shields.io/badge/Dependencies-None_(Standalone)-6F42C1.svg?style=for-the-badge)](#architecture--warmane-safety)
+[![License](https://img.shields.io/badge/License-MIT-555555.svg?style=for-the-badge)](LICENSE)
 
 > [Українська версія (README.md)](README.md) · [Changelog (CHANGELOG.md)](CHANGELOG.md) · [Architecture & Constraints (ARCHITECTURE.md)](ARCHITECTURE.md) · [Current Status (docs/STATUS.md)](docs/STATUS.md)
 
@@ -112,6 +113,7 @@ ProfessionForge-335a/
 ├── README.md / README.en.md          # Ukrainian and English overview
 ├── CHANGELOG.md                      # Version history
 ├── ARCHITECTURE.md                   # Technical architecture & 3.3.5a constraints
+├── LICENSE                           # MIT License
 ├── AGENTS.md                         # Contributor and agent rules
 ├── docs/                             # STATUS, ROADMAP, FEATURES, DATA, UI, DECISIONS, IDEAS, HANDOFF, sessions/
 ├── tools/                            # Data generators (MPQ/DBC + AzerothCore), linter, preview, offline tests
@@ -136,3 +138,9 @@ node tools/fetch_sources.mjs
 node tools/check.mjs
 node --test "tools/test/*.test.mjs"
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Data tables are reproducibly generated from AzerothCore WotLK and stock 3.3.5a client files without copying third-party addon code or databases.
