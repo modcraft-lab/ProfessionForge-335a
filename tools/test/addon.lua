@@ -1469,6 +1469,17 @@ test("the levelling tab next to the queue", function()
     Client.mouse = left + 1 + (later.from + 0.5 - 1) / 449 * (right - left - 2)
     ruler.scripts.OnMouseUp(ruler)
     assert(Client.Visible(PF.L["Step to the queue: %d"]:format(later.crafts)), "the step of the piece is selected")
+    -- The selected step opens in the list with its reagents, the count for all its crafts.
+    local reagents, shown = {}, {}
+    for item, count in PF.Engine.Recipes.Reagents(later.recipe) do reagents[item] = count * later.crafts end
+    for _, f in ipairs(Client.frames) do
+        local value = rawget(f, "value")
+        if type(value) == "table" and value.detail == later and value.item and f:IsVisible() then
+            equal(value.need, reagents[value.item])
+            shown[value.item] = true
+        end
+    end
+    for item in pairs(reagents) do assert(shown[item], "a reagent of the opened step is in the list") end
     Client.mouse = 0
     -- An excluded recipe stays at the end in grey and returns alone.
     PF.Game.Plan.Exclude(202, later.recipe)

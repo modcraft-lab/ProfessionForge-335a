@@ -11,13 +11,7 @@ local LEFT_W = 592 -- left progression timeline pane; right materials checklist 
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H = 68                      -- the summary in one line, under it the skill ruler across the whole width
-local RULER_H, RULER_Y = 12, -36
-local TOP_SKILL = 450
--- Colors of the steps on the ruler: dimmer than the names, so the marks of the ranks stand out.
-local SEGMENT = {
-    learn = { 0.54, 0.48, 0.11 }, profit = { 0.18, 0.48, 0.20 }, tool = { 0.60, 0.38, 0.12 },
-    gap = { 0.55, 0.20, 0.16 }, plain = { 0.42, 0.35, 0.23 },
-}
+local RULER_Y = -36
 local AHEAD = { 0.29, 0.235, 0.13 } -- the line of the route past what the bags already cover
 
 local money = UI.Money
@@ -63,6 +57,10 @@ end
 local function showStepTooltip(row)
     local step = row.value
     if not step or step.heading then return end
+    if step.detail then
+        if step.item then UI.ShowReagentTooltip(row, step.item) end
+        return
+    end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if step.excluded then
         GameTooltip:SetText((Locales.Name("recipes", step.excluded)), unpack(C.muted))
@@ -123,99 +121,6 @@ local function showStepTooltip(row)
     GameTooltip:Show()
 end
 
--- The skill from 1 to 450 as one bar: a colored piece for each step, a mark at each rank, the current skill
--- and a frame around the selected step. onPick(step) is called when a piece is clicked.
-local function SkillRuler(parent, onPick)
-    local ruler = CreateFrame("Frame", nil, parent)
-    ruler:SetHeight(RULER_H)
-    for i, color in ipairs({ C.buttonEdge, C.button }) do
-        local t = ruler:CreateTexture(nil, "BACKGROUND")
-        t:SetTexture(FLAT)
-        t:SetPoint("TOPLEFT", i - 1, 1 - i)
-        t:SetPoint("BOTTOMRIGHT", 1 - i, i - 1)
-        t:SetVertexColor(unpack(color))
-    end
-    local pieces, steps, width = {}, {}, 1
-    local function flat(layer, color)
-        local t = ruler:CreateTexture(nil, layer)
-        t:SetTexture(FLAT)
-        t:SetVertexColor(unpack(color))
-        return t
-    end
-    local function x(skill) return math.floor((skill - 1) / (TOP_SKILL - 1) * (width - 2) + 0.5) + 1 end
-    local ticks, labels = {}, {}
-    for i = 1, #RANKS do
-        ticks[i] = flat("OVERLAY", C.title)
-        ticks[i]:SetWidth(2)
-        labels[i] = UI.Text(ruler, "GameFontHighlightSmall", C.muted)
-    end
-    local now = flat("OVERLAY", { 1, 1, 1 })
-    now:SetWidth(2)
-    local frame = {}
-    for i = 1, 4 do frame[i] = flat("OVERLAY", C.activeEdge) end
-
-    -- plan: the steps; skill: the current one; selected: the step to frame.
-    function ruler:Set(plan, skill, selected)
-        width = math.max(10, self:GetWidth())
-        wipe(steps)
-        local n = 0
-        for _, step in ipairs(plan) do
-            if step.from and step.to and step.to > step.from then
-                n = n + 1
-                local piece = pieces[n] or flat("ARTWORK", C.button)
-                pieces[n] = piece
-                local left, right = x(step.from), x(step.to)
-                piece:ClearAllPoints()
-                piece:SetPoint("TOPLEFT", left, -1)
-                piece:SetPoint("BOTTOMLEFT", left, 1)
-                piece:SetWidth(math.max(1, right - left - 1)) -- a dark line between two steps
-                piece:SetVertexColor(unpack(SEGMENT[kindOf(step)]))
-                piece:Show()
-                table.insert(steps, step)
-            end
-        end
-        for i = n + 1, #pieces do pieces[i]:Hide() end
-        for i, rank in ipairs(RANKS) do
-            local from = i == 1 and 1 or (i - 1) * 75
-            ticks[i]:ClearAllPoints()
-            ticks[i]:SetPoint("TOPLEFT", x(from) - 1, 3)
-            ticks[i]:SetPoint("BOTTOMLEFT", x(from) - 1, -3)
-            UI.Toggle(ticks[i], i > 1)
-            labels[i]:ClearAllPoints()
-            labels[i]:SetPoint("TOPLEFT", ruler, "BOTTOMLEFT", x(from) + 3, -3)
-            labels[i]:SetText(L[rank] .. " " .. from)
-        end
-        now:ClearAllPoints()
-        now:SetPoint("TOPLEFT", x(math.max(1, skill)) - 1, 4)
-        now:SetPoint("BOTTOMLEFT", x(math.max(1, skill)) - 1, -4)
-        local framed = selected and selected.from and selected.to and selected.to > selected.from
-        for _, t in ipairs(frame) do UI.Toggle(t, framed) end
-        if framed then
-            local left, right = x(selected.from) - 2, x(selected.to) + 1
-            frame[1]:SetPoint("TOPLEFT", left, 3); frame[1]:SetPoint("TOPRIGHT", ruler, "TOPLEFT", right, 3); frame[1]:SetHeight(2)
-            frame[2]:SetPoint("BOTTOMLEFT", left, -3); frame[2]:SetPoint("BOTTOMRIGHT", ruler, "BOTTOMLEFT", right, -3); frame[2]:SetHeight(2)
-            frame[3]:SetPoint("TOPLEFT", left, 3); frame[3]:SetPoint("BOTTOMLEFT", left, -3); frame[3]:SetWidth(2)
-            frame[4]:SetPoint("TOPLEFT", right - 2, 3); frame[4]:SetPoint("BOTTOMLEFT", right - 2, -3); frame[4]:SetWidth(2)
-        end
-    end
-
-    ruler:EnableMouse(true)
-    ruler:SetScript("OnMouseUp", function(self)
-        local at = GetCursorPosition() / self:GetEffectiveScale() - (self:GetLeft() or 0)
-        local skill = 1 + (at - 1) / math.max(1, width - 2) * (TOP_SKILL - 1)
-        for _, step in ipairs(steps) do
-            if skill >= step.from and skill < step.to then return onPick(step) end
-        end
-    end)
-    ruler:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText(L["Click a piece: its step in the list"])
-        GameTooltip:Show()
-    end)
-    ruler:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    return ruler
-end
-
 -- Full-window Levelling workspace:
 --   Top: the cost, the skill ruler and the readiness of the materials.
 --   Left: the route as a line with a square for each step and a diamond for each rank. The line is gold as far as
@@ -241,7 +146,7 @@ function UI.PlanPanel(parent, onOpen)
     shopBtn:SetPoint("TOPRIGHT", -8, -5)
     local readiness = UI.Text(topBar, "GameFontNormal", C.title, "RIGHT")
     readiness:SetPoint("RIGHT", shopBtn, "LEFT", -12, 0)
-    local ruler = SkillRuler(topBar, function(step)
+    local ruler = UI.SkillRuler(topBar, kindOf, function(step)
         selected = step
         refresh()
         list:Reveal(step)
@@ -300,12 +205,39 @@ function UI.PlanPanel(parent, onOpen)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, step)
         local idx, last = step._index, list.last or 0
-        UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil)
+        UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil or step.item ~= nil)
+        row.icon:ClearAllPoints()
+        row.icon:SetPoint("LEFT", step.detail and 52 or 32, 0)
+        row.icon:SetDesaturated(false)
         row.name:ClearAllPoints()
         row.range:SetWidth(70)
         row.count:SetText("")
         row.range:SetText("")
         badge(row)
+        if step.detail then
+            -- The opened step: its line goes on through these rows to the next step.
+            local opened, covered = step.detail._index, list.covered or 0
+            local down = opened < last and (opened < covered and C.title or AHEAD) or nil
+            row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
+            row.mark:SetVertexColor(1, 0.75, 0.25, 0.10)
+            row.name:SetPoint("RIGHT", -60, 0)
+            if step.item then
+                UI.SetIcon(row.icon, PF.Data.items[step.item][1])
+                row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+                row.name:SetText(UI.ItemName(step.item))
+                row.name:SetTextColor(unpack(C.text))
+                local p = PF.Game.Bags.PhysicalAmounts(step.item)
+                local near, all = p.bags + p.bank, p.bags + p.bank + p.others
+                row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
+                row.count:SetTextColor(unpack(near >= step.need and C.enough or all >= step.need and C.others or C.short))
+            else
+                row.name:SetPoint("LEFT", 52, 0)
+                row.name:SetPoint("RIGHT", -6, 0)
+                row.name:SetText(step.text)
+                row.name:SetTextColor(unpack(C.muted))
+            end
+            return
+        end
         if idx then
             -- Gold up to the first step whose materials are not all there yet.
             local covered = list.covered or 0
@@ -384,6 +316,13 @@ function UI.PlanPanel(parent, onOpen)
         if step == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.20) end
     end, function(step)
         if step.heading then return end
+        if step.detail then -- a reagent of the opened step: a link, or its own recipe
+            if step.item and not UI.LinkItem(step.item) then
+                local maker = Recipes.Maker(step.item)
+                if maker then onOpen(maker) end
+            end
+            return
+        end
         if step.recipe and UI.LinkRecipe(step.recipe) then return end
         selected = step
         refresh()
@@ -413,10 +352,20 @@ function UI.PlanPanel(parent, onOpen)
     matHint:SetPoint("TOPRIGHT", -12, -11)
 
     local matList = UI.List(rightPane, function(row)
-        row.prog = row:CreateTexture(nil, "BORDER")
-        row.prog:SetTexture(FLAT)
-        row.prog:SetHeight(2)
-        row.prog:SetPoint("BOTTOMLEFT", 2, 1)
+        -- A thin bar under the name: what the bags, the bank and the other characters hold of what the plan needs.
+        row.track = row:CreateTexture(nil, "BORDER")
+        row.track:SetTexture(FLAT)
+        row.track:SetVertexColor(0.16, 0.13, 0.09, 1)
+        row.track:SetHeight(2)
+        row.track:SetPoint("BOTTOMLEFT", 28, 2)
+        row.parts = {}
+        for i, key in ipairs({ "enough", "bank", "others" }) do
+            local part = row:CreateTexture(nil, "ARTWORK")
+            part:SetTexture(FLAT)
+            part:SetVertexColor(unpack(C[key]))
+            part:SetHeight(2)
+            row.parts[i] = part
+        end
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetWidth(18)
         row.icon:SetHeight(18)
@@ -433,15 +382,18 @@ function UI.PlanPanel(parent, onOpen)
         row.name:SetTextColor(unpack(entry.ready and C.muted or C.text))
         local used = row.cells:Set(entry, 6)
         row.name:SetPoint("RIGHT", -used - 6, 0)
-        local ratio = entry.need > 0 and math.min(1, entry.have / entry.need) or 1
-        local rowW = math.max(100, rightPane:GetWidth() - 2 * G.margin - 16)
-        if ratio > 0 then
-            row.prog:SetWidth(math.max(2, math.floor(rowW * ratio)))
-            local pc = entry.ready and C.enough or C.title
-            row.prog:SetVertexColor(pc[1], pc[2], pc[3], entry.ready and 0.45 or 0.65)
-            row.prog:Show()
-        else
-            row.prog:Hide()
+        local width = math.max(40, row:GetWidth() - 28 - 6)
+        row.track:SetWidth(width)
+        local x, left = 28, entry.need
+        for i, count in ipairs({ entry.bags, entry.bank, entry.others }) do
+            local part = math.min(count, left)
+            left = left - part
+            local w = entry.need > 0 and math.floor(part / entry.need * width + 0.5) or 0
+            row.parts[i]:ClearAllPoints()
+            row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
+            row.parts[i]:SetWidth(math.max(1, w))
+            UI.Toggle(row.parts[i], w > 0)
+            x = x + w
         end
         if stepReagents[entry.item] then
             row.mark:SetVertexColor(1, 0.78, 0.28, 0.15)
@@ -491,6 +443,22 @@ function UI.PlanPanel(parent, onOpen)
             first = first or step.recipe and step
         end
         if not found then selected = first end
+
+        -- The selected step opens in the list: what it costs and asks for, then its reagents with what there is.
+        if selected and selected.recipe then
+            local at
+            for i, step in ipairs(values) do if step == selected then at = i end end
+            local parts = {}
+            if selected.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(selected.learn)), C.vendor)) end
+            if selected.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
+            table.insert(parts, L["Costs: %s"]:format(money(selected.cost or 0)))
+            if selected.save and selected.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(selected.save)) end
+            local rows = { { detail = selected, text = table.concat(parts, "   ") } }
+            for item, count in Recipes.Reagents(selected.recipe) do
+                table.insert(rows, { detail = selected, item = item, need = count * (selected.crafts or 1) })
+            end
+            for i, entry in ipairs(rows) do table.insert(values, at + i, entry) end
+        end
 
         wipe(stepReagents)
         if selected and selected.recipe then
