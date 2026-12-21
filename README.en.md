@@ -1,10 +1,10 @@
 # ProfessionForge (3.3.5a)
 
 [![Version](https://img.shields.io/badge/Version-0.1.0-D49B35.svg?style=for-the-badge)](CHANGELOG.md)
-[![WoW](https://img.shields.io/badge/WoW-3.3.5a_(12340)-1E6FA8.svg?style=for-the-badge)](https://www.warmane.com/)
+[![WoW](https://img.shields.io/badge/WoW-3.3.5a_%2812340%29-1E6FA8.svg?style=for-the-badge)](https://www.warmane.com/)
 [![Interface](https://img.shields.io/badge/Interface-30300-2D8A4E.svg?style=for-the-badge)](#installation)
 [![Locales](https://img.shields.io/badge/Locales-enUS_%7C_enGB_%7C_ruRU-C4932E.svg?style=for-the-badge)](#7-localization--standalone-design)
-[![Dependencies](https://img.shields.io/badge/Dependencies-None_(Standalone)-6F42C1.svg?style=for-the-badge)](#architecture--warmane-safety)
+[![Dependencies](https://img.shields.io/badge/Dependencies-None_%28Standalone%29-6F42C1.svg?style=for-the-badge)](#architecture--warmane-safety)
 [![License](https://img.shields.io/badge/License-MIT-555555.svg?style=for-the-badge)](LICENSE)
 
 > [Українська версія (README.md)](README.md) · [Changelog (CHANGELOG.md)](CHANGELOG.md) · [Architecture & Constraints (ARCHITECTURE.md)](ARCHITECTURE.md) · [Current Status (docs/STATUS.md)](docs/STATUS.md)
@@ -19,17 +19,18 @@ Bundles complete 3.3.5a data for all **11 professions**: **3,556 recipes**, **5,
 
 Designed in the same visual language and engineering discipline as **[DungeonJourney (3.3.5a)](https://github.com/modcraft-lab/DungeonJourney-335a)** to replace the legacy `Skillet` + `Ackis Recipe List` pairing. Written from scratch for `Interface 30300` (Lua 5.1) — zero code copied from Skillet (GPL v3) and zero code or data copied from Ackis Recipe List (All Rights Reserved).
 
-| Source | Used For | Notes |
-| :--- | :--- | :--- |
-| **WoW 3.3.5a Client (build 12340)** | `Spell.dbc`, `SkillLineAbility.dbc`, `SkillLine.dbc`, `SpellIcon.dbc`, `ItemDisplayInfo.dbc`, `ItemExtendedCost.dbc`, `FactionTemplate.dbc`, `Faction.dbc`, `Holidays.dbc`, `HolidayNames.dbc`, `DungeonEncounter.dbc`, `AreaTable.dbc`, `Map.dbc`, `WorldMapArea.dbc`, `DungeonMap.dbc`, `World\Maps\*.adt` | Bilingual names, icons, reagents, skill thresholds, recipe groups, ADT terrain-based zone coordinates, and holiday names |
-| **AzerothCore WotLK** *(commit `ea4963623764`)* | `item_template*`, `trainer*`, `npc_vendor`, `game_event*`, `*_loot_template`, `creature*`, `gameobject*`, `quest_template*`, `conditions`, `gossip_menu_option`, `instance_encounters`, `disables`, `skill_discovery_template` | Recipe acquisition sources, vendors, seasonal events, drop chances, trainers, and pricing |
-| **TradeSkillMaster 2.8.3 / Auctionator** *(optional at runtime)* | Public price APIs (`TSMAPI:GetItemValue` → `DBMarket` / `DBMinBuyout` / `DBHistorical`; `Atr_GetAuctionBuyout`) via `pcall` | Completely optional; toggleable in Settings |
+| Source                                                           | Used For                                                                                                                                                                                                                                                                                                     | Notes                                                                                                                    |
+| :--------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| **WoW 3.3.5a Client (build 12340)**                              | `Spell.dbc`, `SkillLineAbility.dbc`, `SkillLine.dbc`, `SpellIcon.dbc`, `ItemDisplayInfo.dbc`, `ItemExtendedCost.dbc`, `FactionTemplate.dbc`, `Faction.dbc`, `Holidays.dbc`, `HolidayNames.dbc`, `DungeonEncounter.dbc`, `AreaTable.dbc`, `Map.dbc`, `WorldMapArea.dbc`, `DungeonMap.dbc`, `World\Maps\*.adt` | Bilingual names, icons, reagents, skill thresholds, recipe groups, ADT terrain-based zone coordinates, and holiday names |
+| **AzerothCore WotLK** _(commit `ea4963623764`)_                  | `item_template*`, `trainer*`, `npc_vendor`, `game_event*`, `*_loot_template`, `creature*`, `gameobject*`, `quest_template*`, `conditions`, `gossip_menu_option`, `instance_encounters`, `disables`, `skill_discovery_template`                                                                               | Recipe acquisition sources, vendors, seasonal events, drop chances, trainers, and pricing                                |
+| **TradeSkillMaster 2.8.3 / Auctionator** _(optional at runtime)_ | Public price APIs (`TSMAPI:GetItemValue` → `DBMarket` / `DBMinBuyout` / `DBHistorical`; `Atr_GetAuctionBuyout`) via `pcall`                                                                                                                                                                                  | Completely optional; toggleable in Settings                                                                              |
 
 ---
 
 ## Features
 
 ### 1. Recipe Window (11 Professions, 3,556 Recipes)
+
 - **Standard window replacement**: opens in place of Blizzard's `TradeSkillFrame` for your own professions (Alchemy, Blacksmithing including `Socket Bracer` and `Socket Gloves`, Enchanting, Engineering, Inscription, Jewelcrafting, Leatherworking, Tailoring, Smelting, Cooking, First Aid). Linked professions from other players and Runeforging use the standard window; a **Standard window** button switches back anytime.
 - **Instant open without rescan loops**: recipe names, icons, reagents, and groups live in `Data/`, so the list renders immediately on `TRADE_SKILL_SHOW` without waiting on server item cache queries.
 - **Search, filters & sorting**: multi-word search across recipe and reagent names (with Cyrillic case folding), filters (`Known / Unknown / All`, `Can make / Can learn`, `Gives skill`, `Favourites`), sorting (`By group / By skill / By source`), and configurable left-hand badge (required character level, recipe skill, or hidden).
@@ -37,32 +38,38 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 - **5-tier craftable forecast**: Bags (green), Bank (blue), Mail & same-realm/faction Alts (violet), permanent Merchants (yellow), and crafting intermediate reagents via known non-cooldown recipes (orange).
 
 ### 2. Multi-Profession Queue with Reagent Reservation
+
 - **One cross-profession queue per character**, saved across logins (`ProfessionForgeCharDB`).
 - **Skillet-style shared reagent reservation**: adding recipes to the queue reserves their reagents immediately — craftable counts in the recipe list, reagent table, and `Max` button reflect the remaining free stock, and reagent tooltips display how many units are reserved by the queue.
 - **Automatic intermediate steps**: missing craftable reagents are queued ahead of their parent recipe directly from live bag counts, preventing counter drift from disenchanting or other addons.
 - **Smooth golden batch progress bar with countdown**, key binding (`Key Bindings → ProfessionForge`), inline error reporting (`UIErrorsFrame`), and full respect for 3.3.5a protected action rules (one click per batch).
 
 ### 3. Missing Recipe Tracker
+
 - **3,493 recipes with known sources** (trainers, vendors, conversations, readable objects, quests, player-crafted patterns, discoveries, mob/chest/container drops, world drops) + 45 unused client spells + 18 unknown-source recipes (mostly removed Classic Naxxramas 60).
 - **Character requirement checks**: skill, character level, specialization spell, item reputation, NPC talkability faction standing (e.g. Aldor / Scryers, The Mag'har, Timbermaw Hold), prerequisite quest completion (`GetQuestsCompleted`), achievements, and **seasonal holiday tags** (`Feast of Winter Veil`, `Pilgrim's Bounty`, etc.).
 - **Terrain-accurate coordinates (ADT)** plus dungeon/raid locations for scripted bosses (Trial of the Crusader, Karazhan, Violet Hold, Black Morass, Stratholme) via `instance_encounters` + `DungeonEncounter.dbc`.
-- `Shift+Click` on pattern items or quest starters in *Where to learn* links them to chat or fills the auction search.
+- `Shift+Click` on pattern items or quest starters in _Where to learn_ links them to chat or fills the auction search.
 
 ### 4. 1–450 Leveling Planner & Pricing
-- **Dynamic 1–450 plan** for all 11 professions with trainer rank reminders (supporting +5/+10/+15 racial skill caps for Draenei, Blood Elf, and Gnome), alternatives in tooltips, per-profession recipe exclusions, one-click *Step to the queue*, and missing material summaries.
+
+- **Dynamic 1–450 plan** for all 11 professions with trainer rank reminders (supporting +5/+10/+15 racial skill caps for Draenei, Blood Elf, and Gnome), alternatives in tooltips, per-profession recipe exclusions, one-click _Step to the queue_, and missing material summaries.
 - **Robust offline & auction pricing**: permanent non-holiday merchants → `TSM 2.8.3` (`DBMarket` / `DBMinBuyout` / `DBHistorical`) → `Auctionator` → known non-cooldown crafts → fallback tier estimate (items with `SellPrice = 0` such as enchanting dusts/essences/shards/crystals, `Dragon's Eye`, `Black Diamond`, and `Northern Spices` are tiered by item level, quality, and class instead of costing 0 copper).
 - Special-currency recipes (Dalaran tokens, Dream Shards) carry a high virtual penalty so trainer/gold recipes win whenever available; auction profit deducts the **5% AH cut** and never highlights recipes with guessed reagent costs as profitable.
 
 ### 5. Shopping List, Bank, Mail & Alts
+
 - Separate **Shopping list** window opening at banks, auction houses, and **only at merchants** that actually sell items missing for your queue.
 - **Buy reagents** button above `MerchantFrame` with 1.5 s double-click guard and `isUsable` filtering.
 - Exact-amount bank withdrawal with **profession bag support** (`GetItemFamily`) and bag/bank persistence on `PLAYER_LOGOUT`.
 
 ### 6. Passive Warmane Data Auditor (`/pf audit`)
+
 - Runs passively with zero extra server requests: compares live `TRADE_SKILL_SHOW`, `TRAINER_SHOW`, and `MERCHANT_SHOW` data against `Data/`, and logs empirical non-grey skill-up rates (`skillups`) during normal crafting.
 - `/pf audit` prints a summary in chat; detailed discrepancies are stored in `ProfessionForgeDB.audit` for offline verification against Warmane.
 
 ### 7. Localization & Standalone Design
+
 - Full **English (`enUS` / `enGB`)** and **Russian (`ruRU`)** interface and database, switchable live without `/reload` (`/pf en`, `/pf ru`, `/pf auto`, or Settings).
 - English clients skip loading `ruRU*.lua` to minimize memory usage. Auction searches always send client-language item names even when the addon UI language differs.
 
@@ -84,7 +91,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), [docs/DATA.md](docs/DATA.md), [docs/UI.m
    ```text
    <WoW 3.3.5a>\Interface\AddOns\ProfessionForge
    ```
-   *(Ensure `ProfessionForge.toc` sits directly inside `Interface\AddOns\ProfessionForge\`.)*
+   _(Ensure `ProfessionForge.toc` sits directly inside `Interface\AddOns\ProfessionForge\`.)_
 2. Enable **ProfessionForge (3.3.5a)** in the character screen **AddOns** menu.
 3. Open any profession or type `/pf`.
 
@@ -96,13 +103,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), [docs/DATA.md](docs/DATA.md), [docs/UI.m
 - **Skill bar**: click to link the currently open profession into chat.
 - **Column splitter**: `Left-drag` widens the recipe list, `Right-click` resets width.
 
-| Command | Action |
-| :--- | :--- |
-| `/pf` (`/professionforge`) | Toggle the main window |
-| `/pf auto` \| `/pf en` \| `/pf ru` | Switch UI language live without `/reload` |
-| `/pf forget <Name>` | Remove a deleted character from reagent tracking |
-| `/pf audit` | Show passive Warmane discrepancy & skill-up summary |
-| `/pf audit clear` | Clear the audit log |
+| Command                            | Action                                              |
+| :--------------------------------- | :-------------------------------------------------- |
+| `/pf` (`/professionforge`)         | Toggle the main window                              |
+| `/pf auto` \| `/pf en` \| `/pf ru` | Switch UI language live without `/reload`           |
+| `/pf forget <Name>`                | Remove a deleted character from reagent tracking    |
+| `/pf audit`                        | Show passive Warmane discrepancy & skill-up summary |
+| `/pf audit clear`                  | Clear the audit log                                 |
 
 ---
 

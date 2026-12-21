@@ -19,9 +19,9 @@ end
 -- Text and color of what is being crafted now or why nothing is; nil when there is nothing to say.
 -- byHand: for the "Create" button, otherwise for the queue. While crafting, UI.CraftBar shows the count and the time.
 local function crafting(byHand) return Queue.IsCrafting() and Queue.Batch().byHand == byHand end
-function UI.CraftStatus(byHand)
+function UI.CraftStatus(byHand, recipe)
     if crafting(byHand) then return L["Crafting: %s"]:format((Locales.Name("recipes", Queue.Batch().recipe))), C.enough end
-    local reason = Queue.Reason(byHand)
+    local reason = Queue.Reason(byHand, recipe)
     if reason then return reasonText(reason), reason == "target" and C.title or C.short end
 end
 

@@ -108,10 +108,10 @@ local function CraftBar(view, onAmount)
                 or sources.vendor > 0 and L["Buy the rest from merchants"]
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
         end
-        local text, color = UI.CraftStatus(true)
+        local text, color = UI.CraftStatus(true, id)
         UI.Toggle(slider, not progress:Refresh())
-        status:SetText(text or why or "")
-        status:SetTextColor(unpack(color or C.short))
+        status:SetText(byHand and text or why or text or "")
+        status:SetTextColor(unpack((byHand or not why) and color or C.short))
         createName = byHand and L["Stop"] or opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"]
         if byHand or opens or Recipes.IsEnchant(id) then limit = 0 end -- these names stay as they are
         if another then amount:SetText("1") end

@@ -12,7 +12,7 @@ local Queue = PF.Game.Queue
 -- nil while nothing runs. Other casts of the player, also by other addons, do not match it and change nothing.
 local batch
 -- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent" or { text = the game's own error }.
-local reason, reasonByHand
+local reason, reasonByHand, reasonRecipe
 local lastError, lastErrorAt = nil, 0
 
 -- How long after a click or a finished craft the client may take to start the next one or to refuse.
@@ -21,7 +21,7 @@ local ANSWER = 3
 local function changed() Core.Emit("QUEUE_CHANGED") end
 
 local function explain(why)
-    reason, reasonByHand = why, batch and batch.byHand or false
+    reason, reasonByHand, reasonRecipe = why, batch and batch.byHand or false, batch and batch.recipe or nil
 end
 
 local function stop(why)
@@ -44,8 +44,10 @@ end
 function Queue.Batch() return batch end
 function Queue.IsCrafting() return batch ~= nil and batch.started == true end
 
--- byHand: for the "Create" button, otherwise for the queue.
-function Queue.Reason(byHand) return reasonByHand == byHand and reason or nil end
+-- byHand: for the "Create" button, otherwise for the queue. recipe limits a by-hand error to that recipe.
+function Queue.Reason(byHand, recipe)
+    return reasonByHand == byHand and (not recipe or reasonRecipe == recipe) and reason or nil
+end
 
 function Queue.Add(recipe, count)
     local entry = Plan.Add(Core.char.queue, recipe, count)
