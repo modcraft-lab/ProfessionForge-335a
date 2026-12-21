@@ -21,7 +21,7 @@ local function refresh()
     local hint, action, usable = L["Open a merchant, the bank or the auction house, and the list will help there."], nil, false
     if place == "merchant" then
         hint = next(offers) and L["The merchant sells what is priced in the list."] or L["This merchant sells nothing from the list."]
-        action = next(offers) and L["Buy: %s"]:format(GetCoinTextureString(cost)) or L["Buy"]
+        action = next(offers) and L["Buy: %s"]:format(UI.Money(cost)) or L["Buy"]
         usable = next(offers) ~= nil and Shopping.CanPay(cost)
         if next(offers) and not usable then hint = L["Not enough money"] end
     elseif place == "bank" then
@@ -68,7 +68,7 @@ local function create()
         UI.SetIcon(row.icon, PF.Data.items[item][1])
         row.name:SetText(UI.ItemName(item))
         row.count:SetText(UI.ShoppingAmounts(item, window.missing[item], window.take[item])
-            .. (offer and "  " .. GetCoinTextureString(offer.cost) or ""))
+            .. (offer and "  " .. UI.Money(offer.cost) or ""))
     end, function(item)
         if UI.LinkItem(item) then return end
         Shopping.Search(GetItemInfo(item) or UI.ItemName(item))
@@ -116,7 +116,7 @@ local function createBuyButton()
     buyButton:SetClampedToScreen(true)
     buyButton:HookScript("OnEnter", function(self)
         for item, offer in pairs(self.offers) do
-            GameTooltip:AddDoubleLine(UI.ItemName(item) .. " x" .. offer.count, GetCoinTextureString(offer.cost), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine(UI.ItemName(item) .. " x" .. offer.count, UI.Money(offer.cost), 1, 1, 1, 1, 1, 1)
         end
         GameTooltip:Show()
     end)
@@ -133,7 +133,7 @@ local function updateBuyButton()
     local canPay = Shopping.CanPay(cost)
     buyButton.offers = offers
     buyButton.hint = L["For the ProfessionForge queue"]
-    buyButton.label:SetText((canPay and L["Buy reagents: %s"] or L["Not enough money: %s"]):format(GetCoinTextureString(cost)))
+    buyButton.label:SetText((canPay and L["Buy reagents: %s"] or L["Not enough money: %s"]):format(UI.Money(cost)))
     buyButton:SetUsable(canPay and not Shopping.IsBusy())
     UI.Toggle(buyButton, next(offers) ~= nil)
 end

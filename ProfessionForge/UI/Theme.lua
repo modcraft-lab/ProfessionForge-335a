@@ -197,7 +197,21 @@ function UI.FitName(fs, width, pattern, name, ...)
 end
 
 -- Copper as gold, silver and copper with their coins; nothing below zero.
-function UI.Money(copper) return GetCoinTextureString(math.max(0, math.floor(copper + 0.5))) end
+-- Money with coin icons as high as the line. GetCoinTextureString of the client draws 14 px icons shifted
+-- to the right, so in smaller text they run into the next number.
+local COINS = { { 10000, "Gold" }, { 100, "Silver" }, { 1, "Copper" } }
+function UI.Money(copper)
+    copper = math.max(0, math.floor(copper + 0.5))
+    local parts = {}
+    for _, coin in ipairs(COINS) do
+        local count = math.floor(copper / coin[1])
+        copper = copper - count * coin[1]
+        if count > 0 or coin[1] == 1 and #parts == 0 then
+            table.insert(parts, count .. "|TInterface\\MoneyFrame\\UI-" .. coin[2] .. "Icon:0:0:1:0|t")
+        end
+    end
+    return table.concat(parts, "  ")
+end
 
 function UI.ButtonRow(parent, y, buttons)
     local out, width = {}, (G.inner - (#buttons - 1) * G.space) / #buttons

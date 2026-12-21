@@ -28,6 +28,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - A golden bar shows the running batch: it fills smoothly over all its crafts, says which craft of how many runs and counts down the time. By hand it stands in place of the slider, for the queue under its status. In the lists of what is missing a long name is shortened so that the number stays whole.
 - A second drag of the gap no longer jumps to another width: the width follows the cursor from where the drag began.
 - The skill bar links only the profession the client has open; another profession shown in the window, learned or not, no longer links the last one opened.
+- Coins no longer run into the next number: the addon draws them itself, as high as the line and with room between them. The amount cells of the list are as wide as the widest amount ("999+"), so it no longer covers the bag count.
 - The list of recipes can be made wider by dragging the gap after it; a right click gives back the first width.
 - Shift-click puts into the auction search also items the game has not seen yet, such as a reagent of a profession the character does not have.
 - "Prices from the auction addon" in the settings: the levelling plan can use merchant prices only.

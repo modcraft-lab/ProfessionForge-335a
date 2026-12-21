@@ -851,7 +851,7 @@ test("shopping at a merchant", function()
     Client.money = 1000
     Client.Fire("MERCHANT_UPDATE")
     calls()
-    local buy = assert(Client.Visible(PF.L["Buy: %s"]:format("330c"))).parent
+    local buy = assert(Client.Visible(PF.L["Buy: %s"]:format(PF.UI.Money(330)))).parent
     click(buy)
     local bought = calls()
     equal(select(2, bought:gsub("buy 2", "")), 3, "bundles one by one")
@@ -1036,18 +1036,18 @@ test("the button in the merchant window", function()
     local function button(text, money) return Client.Visible(PF.L[text]:format(money)) end
     Client.goods, Client.money = { { 9999, 1, 1 } }, 1000
     Client.Fire("MERCHANT_SHOW")
-    assert(not button("Buy reagents: %s", "0c"), "nothing to buy here")
+    assert(not button("Buy reagents: %s", PF.UI.Money(0)), "nothing to buy here")
     Client.Fire("MERCHANT_CLOSED")
 
     PF.Core.SetOption("shopAtMerchant", false)
     Client.goods = { { FLUX, 100, 5 }, { TIN_ORE, 10, 1, 3 } }
     Client.Fire("MERCHANT_SHOW")
     assert(not ProfessionForgeShopping:IsShown())
-    local buy = assert(button("Buy reagents: %s", "330c"), "works without the shopping list").parent
+    local buy = assert(button("Buy reagents: %s", PF.UI.Money(330)), "works without the shopping list").parent
     equal(buy.parent, MerchantFrame)
     buy.scripts.OnEnter(buy)
     local tooltip = table.concat(Client.tooltip, "; ")
-    assert(tooltip:find("x15 = 300c", 1, true) and tooltip:find("x3 = 30c", 1, true), tooltip)
+    assert(tooltip:find("x15 = " .. PF.UI.Money(300), 1, true) and tooltip:find("x3 = " .. PF.UI.Money(30), 1, true), tooltip)
     calls()
     click(buy)
     equal(select(2, calls():gsub("buy", "")), 4, "three bundles and one stack")
@@ -1057,7 +1057,7 @@ test("the button in the merchant window", function()
 
     Client.money = 100
     Client.Fire("MERCHANT_UPDATE")
-    assert(button("Not enough money: %s", "330c").parent.disabled)
+    assert(button("Not enough money: %s", PF.UI.Money(330)).parent.disabled)
     Client.money = 1000
     PF.Core.SetOption("merchantButton", false)
     assert(not buy:IsShown(), "switched off")
@@ -1439,6 +1439,15 @@ test("the levelling tab next to the queue", function()
     click(window.plan.tabs.queue) -- the header button with the same word shows and hides the whole panel
     equal(char.tab, "queue")
     assert(Client.Visible(PF.L["Clear"]))
+end)
+
+test("money: coins as high as the line, with room between them", function()
+    local function coin(count, name) return count .. "|TInterface\\MoneyFrame\\UI-" .. name .. "Icon:0:0:1:0|t" end
+    equal(PF.UI.Money(123456), coin(12, "Gold") .. "  " .. coin(34, "Silver") .. "  " .. coin(56, "Copper"))
+    equal(PF.UI.Money(10000), coin(1, "Gold"), "no empty coins")
+    equal(PF.UI.Money(20.6), coin(21, "Copper"))
+    equal(PF.UI.Money(0), coin(0, "Copper"))
+    equal(PF.UI.Money(-5), coin(0, "Copper"))
 end)
 
 test("long names are cut, numbers stay whole", function()

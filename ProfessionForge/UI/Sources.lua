@@ -3,7 +3,8 @@ local UI, L, Locales = PF.UI, PF.L, PF.Locales
 local C = UI.colors
 
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
-local CELL, ICON = 36, 12
+local ICON = 12
+local CELL -- width of one cell: the widest amount ("999+", "+999", "+99k"), its icon and a gap
 
 -- The places reagents come from, the nearest first. Each has the same color and icon everywhere in the window.
 UI.sources = {
@@ -42,6 +43,14 @@ function UI.SourceCells(row)
     end
     -- amounts: from Bags.Sources, or nil to hide all. Returns the width in use.
     function cells:Set(amounts, right)
+        if not CELL then
+            local widest = 0
+            for _, text in ipairs({ "999+", "+999", "+99k" }) do
+                self[1].text:SetText(text)
+                widest = math.max(widest, self[1].text:GetStringWidth())
+            end
+            CELL = math.ceil(widest) + 2 + ICON + 6
+        end
         local used = 0
         for i = #UI.sources, 1, -1 do
             local source, cell = UI.sources[i], self[i]
@@ -101,7 +110,7 @@ function UI.ShowReagentTooltip(owner, item)
     local r, g, b = unpack(C.others)
     local goods = PF.Game.Bags.Sold(item)
     if goods then
-        local price = GetCoinTextureString(goods[1], 11)
+        local price = UI.Money(goods[1])
         if goods[2] > 1 then price = price .. " / " .. goods[2] end
         local red, green, blue = unpack(C.vendor)
         GameTooltip:AddDoubleLine(L["Sold by merchants"], price, red, green, blue, 1, 1, 1)

@@ -22,7 +22,7 @@ UI.kinds = {
     none = { name = "Source unknown", short = "Unknown source", color = C.muted },
 }
 
-local function money(copper) return GetCoinTextureString(copper, 11) end
+local money = UI.Money
 
 -- What a vendor asks: coins, honor, arena points, items.
 local function price(source)
