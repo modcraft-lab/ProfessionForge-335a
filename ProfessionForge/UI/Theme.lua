@@ -145,6 +145,9 @@ function UI.LinkItem(item)
         link = ITEM_QUALITY_COLORS[quality].hex .. "|Hitem:" .. item .. ":0:0:0:0:0:0:0:0|h[" .. name .. "]|h|r"
     end
     if link then HandleModifiedItemClick(link) end
+    -- The game fills the auction search only for an item from its cache, so a reagent never seen stayed out.
+    -- Our own name does the same for it.
+    if name and IsModifiedClick("CHATLINK") and not ChatEdit_GetActiveWindow() then PF.Game.Shopping.FillSearch(name) end
     return true
 end
 

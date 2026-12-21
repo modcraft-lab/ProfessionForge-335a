@@ -102,10 +102,15 @@ function Shopping.Take(take)
 end
 
 -- name: as the server knows the item.
-function Shopping.Search(name)
-    if place ~= "auction" or not AuctionFrameBrowse or not AuctionFrameBrowse:IsVisible() then return end
+-- Puts a name into the search field of the auction house; false when the field is not on the screen.
+function Shopping.FillSearch(name)
+    if place ~= "auction" or not AuctionFrameBrowse or not AuctionFrameBrowse:IsVisible() then return false end
     BrowseName:SetText(name)
-    AuctionFrameBrowse_Search()
+    return true
+end
+
+function Shopping.Search(name)
+    if Shopping.FillSearch(name) then AuctionFrameBrowse_Search() end
 end
 
 local function moved(to, from)

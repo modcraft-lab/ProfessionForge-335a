@@ -256,6 +256,7 @@ function ChatEdit_InsertLink(link)
     table.insert(Client.calls, "insert " .. tostring(link))
     return Client.chatOpen == true
 end
+function ChatEdit_GetActiveWindow() return Client.chatOpen end
 function GetSpellLink(spell) return "spell:" .. spell end
 function GetTradeSkillListLink() return "trade:" .. Client.trade.line end
 ITEM_QUALITY_COLORS = {}

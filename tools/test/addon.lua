@@ -896,6 +896,22 @@ test("links into the chat and the auction search", function()
     PF.UI.LinkItem(COPPER_BAR)
     local built = calls()
     assert(built:find("item link |cff", 1, true) and built:find("|Hitem:" .. COPPER_BAR .. ":", 1, true), built)
+    -- At the auction house the game puts only items from its cache into the search; ours does the rest.
+    AuctionFrameBrowse, BrowseName = CreateFrame("Frame"), CreateFrame("EditBox")
+    Client.Fire("AUCTION_HOUSE_SHOW")
+    PF.UI.LinkItem(COPPER_BAR)
+    calls()
+    equal(BrowseName:GetText(), Locales.Name("items", COPPER_BAR), "the auction search")
+    BrowseName:SetText("")
+    Client.chatOpen = true -- an open chat takes the link instead
+    PF.UI.LinkItem(COPPER_BAR)
+    calls()
+    equal(BrowseName:GetText(), "", "the chat")
+    Client.chatOpen = nil
+    Client.Fire("AUCTION_HOUSE_CLOSED")
+    AuctionFrameBrowse:Hide()
+    BrowseName:Hide()
+    AuctionFrameBrowse, BrowseName = nil, nil
     Client.cached[COPPER_BAR] = cached
     Client.modifier = nil
     -- The bar links the profession; with no chat open it opens one.
