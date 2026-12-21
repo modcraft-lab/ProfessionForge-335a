@@ -16,6 +16,7 @@
 | [docs/UI.md](docs/UI.md) | Вікно, вкладки, стиль |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Прийняті рішення та причини |
 | [docs/IDEAS.md](docs/IDEAS.md) | Ідеї |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Промт для передачі роботи іншому агенту |
 
 ## Перевірка проєкту
 
