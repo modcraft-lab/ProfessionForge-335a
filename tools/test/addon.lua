@@ -1742,10 +1742,15 @@ test("Warmane passive auditor records discrepancies and empirical skill-up rates
         },
     }
     Client.Fire("TRADE_SKILL_SHOW")
-    -- Trainer audit.
+    -- Trainer audit: delayed TRAINER_UPDATE with a rank, plus a city trainer with no visible ranks (already learned).
+    Client.trainer = { name = "Timofey Oshenko", guid = "0xF130007019000001", services = {} }
+    Client.Fire("TRAINER_SHOW")
+    Client.trainer.services = { { name = "Jewelcrafting", subtext = "Grand Master", step = true, cost = 350000, skill = 350, level = 65 } }
+    Client.Fire("TRAINER_UPDATE")
+    Client.Wait(0.2)
     Client.trainer = {
-        name = "Timofey Oshenko", guid = "0xF130007019000001",
-        services = { { name = "Jewelcrafting", subtext = "Grand Master", cost = 350000, skill = 350, level = 65 } },
+        name = "Danwe", guid = "0xF13000411B000001",
+        services = { { name = "Spellpower Goggles Xtreme", subtext = "", cost = 50000, skill = 350, level = 0 } },
     }
     Client.Fire("TRAINER_SHOW")
     -- Merchant audit: goods item with limited stock.
@@ -1759,8 +1764,11 @@ test("Warmane passive auditor records discrepancies and empirical skill-up rates
     Client.Wait(0.2)
 
     local s = Audit.Summary()
+    equal(s.recipesChecked, 2, "counted all checked recipes")
     equal(s.recipes, 2, "recorded missing + mismatched recipes")
-    equal(s.trainers, 1, "recorded trainer ranks")
+    equal(s.trainersChecked, 2, "counted both visited trainers even without visible ranks")
+    equal(s.trainers, 1, "recorded trainer ranks from delayed TRAINER_UPDATE")
+    equal(s.merchantsChecked, 1, "counted checked merchant goods")
     equal(s.merchants, 1, "recorded limited merchant good")
     equal(s.attempts, 1, "recorded 1 non-grey craft")
     equal(s.gains, 1, "recorded 1 skill-up")
@@ -1768,6 +1776,7 @@ test("Warmane passive auditor records discrepancies and empirical skill-up rates
     slash("audit")
     slash("audit clear")
     equal(Audit.Summary().recipes, 0, "cleared by /pf audit clear")
+    equal(Audit.Summary().trainersChecked, 0, "checked counters cleared too")
     Client.trainer = nil
 end)
 

@@ -9,7 +9,15 @@ local Audit = PF.Game.Audit
 
 local GAME_COLOR = { optimal = "orange", medium = "yellow", easy = "green", trivial = "grey" }
 
-local function db() return Core.account and Core.account.audit end
+local function db()
+    local store = Core.account and Core.account.audit
+    if not store then return end
+    store.checked = store.checked or { recipes = {}, trainers = {}, merchants = {} }
+    store.checked.recipes = store.checked.recipes or {}
+    store.checked.trainers = store.checked.trainers or {}
+    store.checked.merchants = store.checked.merchants or {}
+    return store
+end
 
 local function npcId(unit)
     local guid = UnitGUID(unit)
@@ -18,13 +26,14 @@ end
 
 local function auditTradeSkill()
     local store = db()
-    if not store or IsTradeSkillLinked() then return end
+    if not store or not TradeSkill.Current() or IsTradeSkillLinked() then return end
     local _, rank = GetTradeSkillLine()
     for i = 1, GetNumTradeSkills() do
         local name, kind = GetTradeSkillInfo(i)
         local link = kind ~= "header" and GetTradeSkillRecipeLink(i)
         local id = link and tonumber(link:match("enchant:(%d+)"))
         if id then
+            store.checked.recipes[id] = true
             if not PF.Data.recipes[id] then
                 store.recipes[id] = { missing = true, name = name }
             else
@@ -79,32 +88,46 @@ end
 
 local function auditTrainer()
     local store = db()
-    if not store or not IsTradeskillTrainer() then return end
+    local total = store and IsTradeskillTrainer() and GetNumTrainerServices() or 0
+    if total == 0 then return end
     local id = npcId("npc") or UnitName("npc") or "unknown"
-    local entry = { name = UnitName("npc"), ranks = {}, seen = time() }
-    for i = 1, GetNumTrainerServices() do
+    local npcName = UnitName("npc")
+    store.checked.trainers[id] = npcName or true
+    local prev = store.trainers[id]
+    local ranks = prev and prev.ranks or {}
+    local found, services = false, 0
+    for i = 1, total do
         local name, subtext, category = GetTrainerServiceInfo(i)
-        if category ~= "header" and subtext and subtext ~= "" then
-            local cost = GetTrainerServiceCost(i)
-            local reqSkillName, reqSkill = GetTrainerServiceSkillReq(i)
-            local reqLevel = GetTrainerServiceLevelReq(i)
-            table.insert(entry.ranks, {
-                name = name, subtext = subtext, cost = cost,
-                skillName = reqSkillName, skill = reqSkill, level = reqLevel,
-            })
+        if category ~= "header" then
+            services = services + 1
+            if IsTrainerServiceSkillStep(i) or (subtext and subtext ~= "") then
+                local cost = GetTrainerServiceCost(i)
+                local reqSkillName, reqSkill = GetTrainerServiceSkillReq(i)
+                local reqLevel = GetTrainerServiceLevelReq(i)
+                local key = (name or "") .. "|" .. (subtext or "")
+                ranks[key] = {
+                    name = name, subtext = subtext, cost = cost,
+                    skillName = reqSkillName, skill = reqSkill, level = reqLevel,
+                }
+                found = true
+            end
         end
     end
-    if #entry.ranks > 0 then store.trainers[id] = entry end
+    if found or prev then
+        store.trainers[id] = { name = npcName, ranks = ranks, services = services, seen = time() }
+    end
 end
 
 local function auditMerchant()
     local store = db()
-    if not store then return end
-    for i = 1, GetMerchantNumItems() do
+    local total = store and GetMerchantNumItems() or 0
+    if total == 0 then return end
+    for i = 1, total do
         local link = GetMerchantItemLink(i)
         local item = link and tonumber(link:match("item:(%d+)"))
         local goods = item and PF.Data.goods[item]
         if goods then
+            store.checked.merchants[item] = true
             local _, _, price, bundle, available, _, otherCurrency = GetMerchantItemInfo(i)
             if otherCurrency or (available and available > 0) or bundle ~= goods[2] or (price and price > goods[1]) then
                 store.merchants[item] = {
@@ -157,15 +180,25 @@ local function countKeys(t)
     return n
 end
 
+function Audit.ScanNow()
+    auditTradeSkill()
+    auditTrainer()
+    auditMerchant()
+end
+
 function Audit.Summary()
     local store = db() or {}
+    local checked = store.checked or {}
     local attempts, gains, points = 0, 0, 0
     for _, b in pairs(store.skillups or {}) do
         attempts, gains, points = attempts + b.attempts, gains + b.gains, points + b.points
     end
     return {
+        recipesChecked = countKeys(checked.recipes),
         recipes = countKeys(store.recipes),
+        trainersChecked = countKeys(checked.trainers),
         trainers = countKeys(store.trainers),
+        merchantsChecked = countKeys(checked.merchants),
         merchants = countKeys(store.merchants),
         attempts = attempts, gains = gains, points = points,
     }
@@ -178,9 +211,15 @@ function Audit.Clear()
     wipe(store.trainers)
     wipe(store.merchants)
     wipe(store.skillups)
+    wipe(store.checked.recipes)
+    wipe(store.checked.trainers)
+    wipe(store.checked.merchants)
 end
 
 Core.On("TRADE_OPENED", auditTradeSkill)
+Core.OnEvent("TRADE_SKILL_UPDATE", function() Core.Debounce("auditTrade", 0.2, auditTradeSkill) end)
 Core.OnEvent("TRAINER_SHOW", auditTrainer)
+Core.OnEvent("TRAINER_UPDATE", function() Core.Debounce("auditTrainer", 0.15, auditTrainer) end)
 Core.OnEvent("MERCHANT_SHOW", auditMerchant)
+Core.OnEvent("MERCHANT_UPDATE", function() Core.Debounce("auditMerchant", 0.15, auditMerchant) end)
 Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", recordCraft)

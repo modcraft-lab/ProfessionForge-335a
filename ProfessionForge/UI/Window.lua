@@ -329,9 +329,11 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
         PF.Game.Audit.Clear()
         print("ProfessionForge: " .. L["Audit log cleared"])
     elseif lower == "audit" then
+        PF.Game.Audit.ScanNow()
         local s = PF.Game.Audit.Summary()
-        print("ProfessionForge: " .. L["Audit: %d recipes, %d trainers, %d merchants; skill-ups %d/%d (%d pts)"]:format(
-            s.recipes, s.trainers, s.merchants, s.gains, s.attempts, s.points))
+        print("ProfessionForge: " .. L["Audit: recipes %d (%d diffs), trainers %d (%d with ranks), goods %d (%d diffs); skill-ups %d/%d (+%d)"]:format(
+            s.recipesChecked, s.recipes, s.trainersChecked, s.trainers, s.merchantsChecked, s.merchants,
+            s.gains, s.attempts, s.points))
     else
         toggle()
     end

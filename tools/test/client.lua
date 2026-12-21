@@ -280,6 +280,7 @@ function GetTrainerServiceSkillReq(i)
     return s.skillName, s.skill or 0
 end
 function GetTrainerServiceLevelReq(i) return Client.trainer.services[i].level or 0 end
+function IsTrainerServiceSkillStep(i) return Client.trainer.services[i].step or false end
 function UnitGUID(unit) return unit == "npc" and Client.trainer and Client.trainer.guid or nil end
 
 MerchantFrame = new("Frame", UIParent)
