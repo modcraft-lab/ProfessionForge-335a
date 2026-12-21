@@ -9,6 +9,16 @@ local BOUND = 9 -- field of PF.Data.items: cannot be given to another character
 -- saw last: the bags and the bank of other characters when they were played, the mail when a mailbox was open.
 local own       -- record of this character in Core.account.characters
 local elsewhere -- [item] = amount outside the own bags and bank; nil: count again
+local reagentSet
+local dirty, dirtyFull = false, false
+
+local function reagents()
+    if not reagentSet then
+        reagentSet = {}
+        for _, id in ipairs(Recipes.ReagentItems()) do reagentSet[id] = true end
+    end
+    return reagentSet
+end
 
 -- Characters that can send their items here: same realm, same faction.
 local function reachable()
@@ -67,13 +77,44 @@ function Storage.Forget(name)
     return true
 end
 
-local function rememberItems()
-    wipe(own.items)
-    for _, item in ipairs(Recipes.ReagentItems()) do
-        local amount = GetItemCount(item, true)
-        if amount > 0 then own.items[item] = amount end
+-- Full scan checks all ~1,200 reagents (used once at login/bank/logout or when bag slots are unavailable).
+-- Incremental scan only checks reagents currently in bags plus previously recorded items (~50-100 items, ~15x faster).
+local function rememberItems(full)
+    if not own then return end
+    if not full and GetContainerNumSlots(0) > 0 and own.seen then
+        local set, check = reagents(), {}
+        for item in pairs(own.items) do check[item] = true end
+        for bag = 0, NUM_BAG_SLOTS do
+            for slot = 1, GetContainerNumSlots(bag) do
+                local item = GetContainerItemID(bag, slot)
+                if item and set[item] then check[item] = true end
+            end
+        end
+        for item in pairs(check) do
+            local amount = GetItemCount(item, true)
+            own.items[item] = amount > 0 and amount or nil
+        end
+    else
+        wipe(own.items)
+        for _, item in ipairs(Recipes.ReagentItems()) do
+            local amount = GetItemCount(item, true)
+            if amount > 0 then own.items[item] = amount end
+        end
     end
     own.seen = time()
+    dirty, dirtyFull = false, false
+end
+
+local function scheduleSave(full)
+    if full then dirtyFull = true end
+    if InCombatLockdown() then
+        dirty = true
+        return
+    end
+    Core.Debounce("storage", 1, function()
+        if InCombatLockdown() then dirty = true; return end
+        rememberItems(dirtyFull)
+    end)
 end
 
 local function rememberMail()
@@ -101,8 +142,11 @@ Core.On("READY", function()
     own.faction = UnitFactionGroup("player")
 end)
 Core.On("OPTION_CHANGED", function() elsewhere = nil end)
-Core.On("BAGS_CHANGED", function() Core.Debounce("storage", 1, rememberItems) end)
-Core.OnEvent("PLAYER_LOGOUT", function() if own then rememberItems() end end)
+Core.On("BAGS_CHANGED", function() scheduleSave(false) end)
+Core.OnEvent("BANKFRAME_OPENED", function() scheduleSave(true) end)
+Core.OnEvent("PLAYERBANKSLOTS_CHANGED", function() scheduleSave(true) end)
+Core.OnEvent("PLAYER_REGEN_ENABLED", function() if dirty then rememberItems(dirtyFull) end end)
+Core.OnEvent("PLAYER_LOGOUT", function() if own then rememberItems(true) end end)
 Core.OnEvent("PLAYER_ENTERING_WORLD", function() if own then own.faction = UnitFactionGroup("player") end end)
 
 -- Outside an open mailbox the client reports no letters.

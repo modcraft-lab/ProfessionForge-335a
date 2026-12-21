@@ -62,6 +62,8 @@ function Widget:IsVisible()
     return true
 end
 function Widget:GetWidth() return self.width or 1365 end
+function Widget:GetFrameLevel() return self.level or 1 end
+function Widget:SetFrameLevel(level) self.level = level end
 function Widget:GetMinMaxValues() return self.min or 0, self.max or 0 end
 function Widget:SetHeight(height) self.height = height end
 function Widget:SetWidth(width) self.width = width end
@@ -403,8 +405,9 @@ function GetInboxItemLink(i, j)
 end
 
 -- Client.level, Client.standings = { [faction] = 1 hated ... 8 exalted }, Client.zone
-Client.level, Client.standings, Client.zone = 80, {}, ""
+Client.level, Client.standings, Client.zone, Client.inCombat = 80, {}, "", false
 function UnitLevel() return Client.level end
+function InCombatLockdown() return Client.inCombat == true end
 function GetFactionInfoByID(faction)
     if Client.standings[faction] then return "faction", "", Client.standings[faction] end
 end

@@ -737,6 +737,8 @@ test("queue runs different recipes of two professions, one click each", function
     Client.Wait(1)
     equal(bar.time.text, "0:01", "the time runs down by itself")
     equal(bar.fill.value, 0.75, "one craft done and half of the second")
+    equal(bar.itemFill.value, 0.5, "per-item bar is halfway through the second craft")
+    assert(bar.itemFill:IsShown(), "dual-layer item bar is shown for multi-item batches")
     craftOne(BRONZE, 32, smelted, { [BRONZE_BAR] = 2 })
     assert(not Queue.IsCrafting(), "the batch is over")
     equal(planText(), BRONZE_TUBE .. "x2/2")
@@ -2070,6 +2072,55 @@ test("M6+ levelling plan: net intermediates, keep hints, crafted tools, rank tra
     assert(titleShown, "ShoppingWindow title names the profession plan")
     ProfessionForgeShopping:Hide()
     ProfessionForgeCharDB.tab = "queue"
+end)
+
+test("performance & smooth CraftBar: combat deferral, quest log filter and 60 FPS frame stop", function()
+    -- 1. Storage defers bag persistence while in combat and flushes incremental bag scan on PLAYER_REGEN_ENABLED.
+    local own = ProfessionForgeDB.characters.Realm.Hero
+    local prevSlots = Client.slots[0]
+    Client.bags[COPPER_ORE] = 11
+    Client.slots[0] = { { COPPER_ORE, 11 } }
+    Client.inCombat = true
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(2)
+    assert(own.items[COPPER_ORE] ~= 11, "storage does not scan bags during combat lockdown")
+    Client.inCombat = false
+    Client.Fire("PLAYER_REGEN_ENABLED")
+    equal(own.items[COPPER_ORE], 11, "storage flushes deferred incremental scan right after combat ends")
+    Client.slots[0] = prevSlots
+
+    -- 2. QUEST_LOG_UPDATE with unchanged quest IDs does not emit redundant CHARACTER_CHANGED events.
+    Client.questLog = { 3643 }
+    Client.Fire("QUEST_LOG_UPDATE")
+    Client.Wait(0.5)
+    local fires = 0
+    PF.Core.On("CHARACTER_CHANGED", function() fires = fires + 1 end)
+    Client.Fire("QUEST_LOG_UPDATE")
+    Client.Wait(0.5)
+    equal(fires, 0, "unchanged quest IDs emit zero CHARACTER_CHANGED events")
+    Client.questLog = { 3643, 5284 }
+    Client.Fire("QUEST_LOG_UPDATE")
+    Client.Wait(0.5)
+    equal(fires, 1, "adding a quest emits CHARACTER_CHANGED once")
+    Client.questLog = {}
+    Client.Fire("QUEST_LOG_UPDATE")
+    Client.Wait(0.5)
+
+    -- 3. Single-craft CraftBar hides the dual itemFill layer, animates per frame, and stops OnUpdate when done.
+    Client.learned["spell" .. PF.Data.professions[SMELTING][1]] = "smelting"
+    startQueue({ [COPPER_BAR] = 5, [TIN_BAR] = 5 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    PF.Game.Queue.CraftByHand(BRONZE, 1)
+    cast("START", BRONZE, 91)
+    local bar
+    for _, f in ipairs(Client.frames) do if rawget(f, "spark") and f:IsVisible() then bar = f end end
+    assert(bar and not bar.itemFill:IsShown(), "single craft shows unified bar without bottom batch strip")
+    Client.Wait(0.5)
+    equal(bar.fill.value, 0.25, "smooth per-frame progress updates on 0.5 s step")
+    cast("SUCCEEDED", BRONZE, 91)
+    cast("STOP", BRONZE, 91)
+    assert(not bar:IsVisible(), "CraftBar hides immediately after craft ends")
+    Client.Wait(0.1) -- tick sees no visible bar and stops the OnFrame callback
 end)
 
 function ListTests() return table.concat(order, "\n") end

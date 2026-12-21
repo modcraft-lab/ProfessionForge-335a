@@ -262,8 +262,14 @@ function UI.OpenProfession(line, recipe)
     Core.char.profession = line
     window:Show()
     refreshHeader()
-    window.recipes:SetProfession(line, recipe)
-    refresh()
+    if window.settings:IsShown() then
+        window.settings:Refresh()
+    else
+        window.recipes:SetProfession(line, recipe)
+        if window.queue:IsShown() then window.queue:Refresh() end
+        if window.plan:IsShown() then window.plan:Refresh() end
+        if window.specs:IsShown() then window.specs:Refresh(window.recipes:SpecFilter() or false) end
+    end
 end
 
 local function toggle()

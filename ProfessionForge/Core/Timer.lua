@@ -1,20 +1,32 @@
 local _, PF = ...
 local Core = PF.Core
 
--- The only OnUpdate in the addon. The frame is hidden while nothing is scheduled, so idle cost is zero.
-local frame, jobs = CreateFrame("Frame"), {}
+-- The only OnUpdate in the addon. The frame is hidden while nothing is scheduled or animating, so idle cost is zero.
+local frame, jobs, frames = CreateFrame("Frame"), {}, {}
 frame:Hide()
-frame:SetScript("OnUpdate", function(self)
+frame:SetScript("OnUpdate", function(self, elapsed)
+    for _, run in pairs(frames) do run(elapsed) end
     local now = GetTime()
     for i = #jobs, 1, -1 do
         if jobs[i].at <= now then table.remove(jobs, i).run() end
     end
-    if #jobs == 0 then self:Hide() end
+    if #jobs == 0 and not next(frames) then self:Hide() end
 end)
 
 function Core.After(seconds, run)
     table.insert(jobs, { at = GetTime() + seconds, run = run })
     frame:Show()
+end
+
+-- Per-frame callback (e.g. 60+ FPS bar animation) with zero table allocations per frame.
+function Core.OnFrame(key, run)
+    frames[key] = run
+    frame:Show()
+end
+
+function Core.StopFrame(key)
+    frames[key] = nil
+    if #jobs == 0 and not next(frames) then frame:Hide() end
 end
 
 -- Runs once after a burst of calls with the same key.

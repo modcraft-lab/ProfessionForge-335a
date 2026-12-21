@@ -4,8 +4,11 @@ local C = UI.colors
 local Queue = PF.Game.Queue
 local G = UI.grid
 
-local TICK = 0.1                               -- seconds between two updates of a running bar
+local FLAT = "Interface\\Buttons\\WHITE8X8"
 local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
+local MAX_TICKS = 24     -- subtle batch segment dividers shown when crafting 2..25 items
+local BAR_H = 20         -- total bar height: single 18 px bar when total == 1, or 13 px item + 1 px divider + 4 px batch
+local BATCH_H = 4
 
 -- Words for PF.Game.Queue.Reason(); an error of the game comes with its own text.
 local function reasonText(reason)
@@ -25,42 +28,127 @@ function UI.CraftStatus(byHand, recipe)
     if reason then return reasonText(reason), reason == "target" and C.title or C.short end
 end
 
--- A bar for the running batch: it fills smoothly over all its crafts, tells which craft of how many runs
--- and how long the rest takes. Hidden while nothing of its kind (by hand or the queue) is crafted.
-local bars, ticking = {}, false
+-- Smooth 60+ FPS frame-synced dual progress bar for the running batch:
+--   total == 1: single warm-gold bar for the craft (ElvUI castbar style).
+--   total >  1: top 13 px warm-gold bar glides 0->100% per item with a spark; bottom 4 px emerald strip
+--               tracks overall batch progress (with subtle per-item segment dividers for 2..25 items).
+local bars, animating = {}, false
 local function clock(seconds)
     seconds = math.max(0, math.ceil(seconds))
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 local function tick()
-    ticking = false
-    local running
+    local running = false
     for bar in pairs(bars) do
         if bar:IsVisible() and crafting(bar.byHand) then
             bar:Update()
             running = true
         end
     end
-    if running then
-        ticking = true
-        Core.After(TICK, tick)
+    if not running then
+        animating = false
+        Core.StopFrame("craftbar")
     end
 end
 
 function UI.CraftBar(parent, byHand)
-    local bar = UI.Bar(parent, G.inner, 18)
+    local bar = UI.Bar(parent, G.inner, BAR_H)
     bar.byHand = byHand
     bar:SetMinMaxValues(0, 1)
-    bar.fill:SetStatusBarColor(C.title[1] * 0.75, C.title[2] * 0.75, C.title[3] * 0.75) -- brighter than the skill bar: something happens
-    bar.count = UI.Text(bar.fill, "GameFontHighlightSmall")
+    bar.fill:SetStatusBarColor(C.title[1] * 0.78, C.title[2] * 0.78, C.title[3] * 0.78)
+
+    -- Upper per-item castbar (shown when total > 1).
+    local itemFill = CreateFrame("StatusBar", nil, bar)
+    itemFill:SetStatusBarTexture(FLAT)
+    itemFill:SetMinMaxValues(0, 1)
+    itemFill:SetStatusBarColor(C.title[1] * 0.80, C.title[2] * 0.80, C.title[3] * 0.80)
+    itemFill:SetPoint("TOPLEFT", 1, -1)
+    itemFill:SetPoint("BOTTOMRIGHT", -1, BATCH_H + 2)
+    itemFill:Hide()
+    bar.itemFill = itemFill
+
+    -- 1 px dark divider between per-item bar and bottom batch strip.
+    local divider = bar:CreateTexture(nil, "ARTWORK")
+    divider:SetTexture(FLAT)
+    divider:SetVertexColor(0.03, 0.025, 0.02, 0.95)
+    divider:SetHeight(1)
+    divider:SetPoint("BOTTOMLEFT", 1, BATCH_H + 1)
+    divider:SetPoint("BOTTOMRIGHT", -1, BATCH_H + 1)
+    divider:Hide()
+
+    -- Dedicated overlay frame so count/time labels and spark sit cleanly above both StatusBars.
+    local overlay = CreateFrame("Frame", nil, bar)
+    overlay:SetPoint("TOPLEFT", 1, -1)
+    overlay:SetPoint("BOTTOMRIGHT", -1, 1)
+    overlay:SetFrameLevel(bar.fill:GetFrameLevel() + 2)
+    bar.count = UI.Text(overlay, "GameFontHighlightSmall")
     bar.count:SetPoint("LEFT", 6, 0)
-    bar.time = UI.Text(bar.fill, "GameFontHighlightSmall", nil, "RIGHT")
+    bar.time = UI.Text(overlay, "GameFontHighlightSmall", nil, "RIGHT")
     bar.time:SetPoint("RIGHT", -6, 0)
-    bar.spark = bar.fill:CreateTexture(nil, "OVERLAY")
+    bar.spark = overlay:CreateTexture(nil, "OVERLAY")
     bar.spark:SetTexture(SPARK)
     bar.spark:SetBlendMode("ADD")
     bar.spark:SetWidth(16)
-    bar.spark:SetHeight(32)
+    bar.spark:SetHeight(24)
+
+    -- Subtle segment ticks inside the bottom batch strip (reused, zero GC allocations).
+    local ticksFrame = CreateFrame("Frame", nil, bar)
+    ticksFrame:SetPoint("BOTTOMLEFT", 1, 1)
+    ticksFrame:SetPoint("BOTTOMRIGHT", -1, 1)
+    ticksFrame:SetHeight(BATCH_H)
+    ticksFrame:SetFrameLevel(bar.fill:GetFrameLevel() + 2)
+    local ticks, lastMode, lastTotal, lastTimeText, lastCountText = {}, nil, nil, nil, nil
+    local function layoutMode(total)
+        local multi = total > 1
+        if multi ~= lastMode then
+            lastMode = multi
+            bar.fill:ClearAllPoints()
+            overlay:ClearAllPoints()
+            if multi then
+                bar.fill:SetPoint("BOTTOMLEFT", 1, 1)
+                bar.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+                bar.fill:SetHeight(BATCH_H)
+                bar.fill:SetStatusBarColor(C.enough[1] * 0.85, C.enough[2] * 0.85, C.enough[3] * 0.85)
+                overlay:SetPoint("TOPLEFT", 1, -1)
+                overlay:SetPoint("BOTTOMRIGHT", -1, BATCH_H + 2)
+                bar.spark:SetHeight(24)
+            else
+                bar.fill:SetPoint("TOPLEFT", 1, -1)
+                bar.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+                bar.fill:SetStatusBarColor(C.title[1] * 0.78, C.title[2] * 0.78, C.title[3] * 0.78)
+                overlay:SetPoint("TOPLEFT", 1, -1)
+                overlay:SetPoint("BOTTOMRIGHT", -1, 1)
+                bar.spark:SetHeight(32)
+            end
+            UI.Toggle(itemFill, multi)
+            UI.Toggle(divider, multi)
+            UI.Toggle(ticksFrame, multi)
+        end
+        if total ~= lastTotal then
+            lastTotal = total
+            local count = multi and total <= MAX_TICKS + 1 and total - 1 or 0
+            local innerW = G.inner - 2
+            for i = 1, MAX_TICKS do
+                if i <= count then
+                    local t = ticks[i]
+                    if not t then
+                        t = ticksFrame:CreateTexture(nil, "OVERLAY")
+                        t:SetTexture(FLAT)
+                        t:SetVertexColor(0.03, 0.025, 0.02, 0.85)
+                        t:SetWidth(1)
+                        t:SetPoint("TOP")
+                        t:SetPoint("BOTTOM")
+                        ticks[i] = t
+                    end
+                    t:SetPoint("LEFT", math.floor(innerW * i / total + 0.5), 0)
+                    t:Show()
+                elseif ticks[i] then
+                    ticks[i]:Hide()
+                end
+            end
+        end
+    end
+
     bars[bar] = true
 
     function bar:Update()
@@ -70,12 +158,23 @@ function UI.CraftBar(parent, byHand)
         local each = batch.from and batch.to and batch.to > batch.from and (batch.to - batch.from) or batch.each or 0
         local part = batch.from and each > 0 and math.max(0, math.min(1, (now - batch.from) / each)) or 0
         local share = math.min(1, (done + part) / total)
+        layoutMode(total)
         self:SetValue(share)
-        self.spark:SetPoint("CENTER", self.fill, "LEFT", share * (G.inner - 2), 0)
-        UI.Toggle(self.spark, share > 0 and share < 1)
-        self.count:SetText(L["%d of %d"]:format(math.min(done + 1, total), total))
+        itemFill:SetValue(part)
+        local sparkPos = total > 1 and part or share
+        self.spark:SetPoint("CENTER", overlay, "LEFT", sparkPos * (G.inner - 2), 0)
+        UI.Toggle(self.spark, sparkPos > 0 and sparkPos < 1)
+        local countText = L["%d of %d"]:format(math.min(done + 1, total), total)
+        if countText ~= lastCountText then
+            lastCountText = countText
+            self.count:SetText(countText)
+        end
         local rest = batch.to and (batch.to - now + (batch.left - 1) * each) or (batch.left * each)
-        self.time:SetText(each > 0 and clock(rest) or "")
+        local timeText = each > 0 and clock(rest) or ""
+        if timeText ~= lastTimeText then
+            lastTimeText = timeText
+            self.time:SetText(timeText)
+        end
     end
 
     -- Shows or hides the bar; true while it is shown.
@@ -84,7 +183,10 @@ function UI.CraftBar(parent, byHand)
         UI.Toggle(self, shown)
         if shown then
             self:Update()
-            if not ticking then tick() end
+            if not animating then
+                animating = true
+                Core.OnFrame("craftbar", tick)
+            end
         end
         return shown
     end

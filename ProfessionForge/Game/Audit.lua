@@ -141,18 +141,26 @@ local function auditMerchant()
 end
 
 -- Empirical skill-up rate tracker: records attempts and skill gains per difficulty bucket on non-grey crafts.
-local lastCraft
+local lastCraft, spellNames, spellNamesLine
+local function recipeBySpellName(line, spellName)
+    if spellNamesLine ~= line then
+        spellNames, spellNamesLine = {}, line
+        for _, id in ipairs(Recipes.List(line)) do
+            local name = GetSpellInfo(id)
+            if name and not spellNames[name] then spellNames[name] = id end
+        end
+    end
+    return spellNames[spellName]
+end
+
 local function recordCraft(unit, spellName)
-    local store = db()
-    if not store or unit ~= "player" then return end
+    if unit ~= "player" then return end
     local line = TradeSkill.Current()
     local state = line and TradeSkill.State(line)
-    if not state then return end
-    local matched
-    for id in pairs(state.known) do
-        if PF.Data.recipes[id] and GetSpellInfo(id) == spellName then matched = id; break end
-    end
-    if not matched then return end
+    local store = state and db()
+    if not store then return end
+    local matched = recipeBySpellName(line, spellName)
+    if not matched or not state.known[matched] then return end
     local color = Recipes.Color(matched, state.rank)
     if color == "grey" then return end
     local yellow, _, grey = Recipes.Thresholds(matched)
