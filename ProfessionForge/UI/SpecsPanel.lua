@@ -176,12 +176,23 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
     local summary = UI.Lines(leftPane, LEFT_W - 24, "GameFontNormal")
     summary:SetPoint("TOPLEFT", 12, -12)
 
+    -- Continuous 1 px tree lines drawn on leftPane connecting Blacksmithing parent -> indented sub-spec cards.
+    local treeTrunk = leftPane:CreateTexture(nil, "ARTWORK")
+    treeTrunk:SetTexture("Interface\\Buttons\\WHITE8X8")
+    treeTrunk:SetWidth(1)
+    local treeBranches = {}
+    for i = 1, 5 do
+        local b = leftPane:CreateTexture(nil, "ARTWORK")
+        b:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b:SetHeight(1)
+        b:Hide()
+        treeBranches[i] = b
+    end
+
     local specCards = {}
     for i = 1, 5 do
         local card = CreateFrame("Button", nil, leftPane)
         card:SetHeight(CARD_H)
-        card:SetPoint("TOPLEFT", G.margin, -42 - (i - 1) * (CARD_H + 6))
-        card:SetPoint("TOPRIGHT", -G.margin, -42 - (i - 1) * (CARD_H + 6))
         card.edge = card:CreateTexture(nil, "BACKGROUND")
         card.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
         card.edge:SetAllPoints()
@@ -191,15 +202,18 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
         card.fill:SetPoint("BOTTOMRIGHT", -1, 1)
         card:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
         card:GetHighlightTexture():SetVertexColor(1, 0.8, 0.3, 0.08)
-        card.tl = UI.TimelineNode(card)
         card.icon = card:CreateTexture(nil, "ARTWORK")
         card.icon:SetWidth(28)
         card.icon:SetHeight(28)
+        card.icon:SetPoint("TOPLEFT", 10, -10)
         card.badge = UI.Text(card, "GameFontNormalSmall", C.muted, "RIGHT")
         card.badge:SetPoint("TOPRIGHT", -10, -10)
         card.name = UI.Text(card, "GameFontNormal")
         card.name:SetHeight(15)
+        card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -1)
+        card.name:SetPoint("RIGHT", card.badge, "LEFT", -8, 0)
         card.desc = UI.Lines(card, LEFT_W - 88, nil, C.muted)
+        card.desc:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -19)
         card:SetScript("OnClick", function(self)
             if not self.spec then return end
             selectedId = self.spec.id
@@ -246,14 +260,14 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
         row.left:ClearAllPoints()
         if value.tlNode then
             row.tl:Set({
-                top = value.tlTop, bottom = value.tlBot, branch = false, size = 11,
+                top = value.tlTop, bottom = value.tlBot, branch = false, size = 9,
                 color = value.tlNode.color, hollow = value.tlNode.hollow,
                 checked = value.tlNode.checked, lineColor = value.tlNode.lineColor,
             })
-            row.left:SetPoint("LEFT", 28, 0)
+            row.left:SetPoint("LEFT", 26, 0)
         elseif value.tlSub then
-            row.tl:Set({ top = value.tlTop, bottom = value.tlBot, branch = true, size = 6, color = C.panelEdge })
-            row.left:SetPoint("LEFT", 36, 0)
+            row.tl:Set({ top = value.tlTop, bottom = value.tlBot, branch = true, node = false })
+            row.left:SetPoint("LEFT", 32, 0)
         else
             row.tl:Set(nil)
             row.left:SetPoint("LEFT", value.indent and 14 or 4, 0)
@@ -340,44 +354,64 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
             selectedId = valid.id
         end
 
-        local hasSubTree = false
-        for _, s in ipairs(currentSpecs) do if s.parent then hasSubTree = true; break end end
+        local parentIdx, lastChildIdx, parentSpec
+        for i, s in ipairs(currentSpecs) do
+            if s.parent then lastChildIdx = i end
+        end
+        if lastChildIdx then
+            local pId = currentSpecs[lastChildIdx].parent
+            for i, s in ipairs(currentSpecs) do
+                if s.id == pId then parentIdx, parentSpec = i, s; break end
+            end
+        end
+
+        local trunkX, childIndent = G.margin + 11, 24
+        local lineColor = parentSpec and who.Knows(parentSpec.id) and C.enough or C.buttonEdge
+        if parentIdx and lastChildIdx then
+            local startY = -42 - (parentIdx - 1) * (CARD_H + 6) - CARD_H
+            local endY = -42 - (lastChildIdx - 1) * (CARD_H + 6) - math.floor(CARD_H / 2)
+            treeTrunk:ClearAllPoints()
+            treeTrunk:SetPoint("TOPLEFT", trunkX, startY)
+            treeTrunk:SetHeight(startY - endY + 1)
+            treeTrunk:SetVertexColor(lineColor[1], lineColor[2], lineColor[3], 0.85)
+            treeTrunk:Show()
+        else
+            treeTrunk:Hide()
+        end
+
         for i = 1, 5 do
-            local spec, card = currentSpecs[i], specCards[i]
+            local spec, card, br = currentSpecs[i], specCards[i], treeBranches[i]
             UI.Toggle(card, spec ~= nil)
             if spec then
                 card.spec = spec
                 local sel = spec.id == selectedId
                 local isChild = spec.parent ~= nil
+                local topY = -42 - (i - 1) * (CARD_H + 6)
+                card:ClearAllPoints()
+                card:SetPoint("TOPLEFT", G.margin + (isChild and childIndent or 0), topY)
+                card:SetPoint("TOPRIGHT", -G.margin, topY)
                 card.edge:SetVertexColor(unpack(sel and C.activeEdge or C.panelEdge))
                 card.fill:SetVertexColor(unpack(sel and C.active or C.button))
-                if hasSubTree and (isChild or spec.id == 9787) then
-                    local nextIsChild = currentSpecs[i + 1] and currentSpecs[i + 1].parent ~= nil
-                    card.tl:Set({
-                        top = isChild, bottom = nextIsChild, branch = isChild,
-                        size = isChild and 8 or 10,
-                        color = who.Knows(spec.id) and C.enough or C.title,
-                        hollow = not who.Knows(spec.id),
-                    })
+                if isChild then
+                    br:ClearAllPoints()
+                    br:SetPoint("TOPLEFT", leftPane, "TOPLEFT", trunkX, topY - math.floor(CARD_H / 2))
+                    br:SetWidth(G.margin + childIndent - trunkX)
+                    local bc = who.Knows(spec.id) and C.enough or lineColor
+                    br:SetVertexColor(bc[1], bc[2], bc[3], 0.85)
+                    br:Show()
                 else
-                    card.tl:Set(nil)
+                    br:Hide()
                 end
-                local leftPad = isChild and 38 or (hasSubTree and spec.id == 9787 and 26 or 10)
-                card.icon:ClearAllPoints()
-                card.icon:SetPoint("TOPLEFT", leftPad, -10)
                 UI.SetIcon(card.icon, spec.icon)
-                card.name:ClearAllPoints()
-                card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 8, -1)
-                card.name:SetPoint("RIGHT", card.badge, "LEFT", -8, 0)
                 card.name:SetText((Locales.Name("specs", spec.id)))
                 card.name:SetTextColor(unpack(sel and C.title or C.text))
                 local badge, color = specBadge(line, spec, who)
                 card.badge:SetText(badge)
                 card.badge:SetTextColor(unpack(color))
-                card.desc:ClearAllPoints()
-                card.desc:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 8, -18)
-                card.desc:SetWidth(LEFT_W - leftPad - 58)
+                card.desc:SetWidth(LEFT_W - (isChild and childIndent or 0) - 68)
                 card.desc:SetText((Locales.Name("specDesc", spec.id)))
+            else
+                br:Hide()
             end
         end
 

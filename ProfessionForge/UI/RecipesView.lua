@@ -42,7 +42,7 @@ local CONDITIONS = {
     Favourite = function(id) return Core.char.favourites[id] == true end,
 }
 
--- The list is sorted by one of these. Groups are named by nameOf(key).
+-- The list is sorted by one of these in turn. Groups are named by nameOf(key).
 local ORDERS = { "group", "skill", "source" }
 local ORDER_NAMES = { group = "By group", skill = "By skill", source = "By source" }
 local function kindOf(id) return Sources.Kind(id, Character.Side()) end
@@ -192,9 +192,7 @@ function UI.RecipesView(parent)
     local conditions = {} -- [key of CONDITIONS] = true
     local qualities = {}  -- [1..4] = true; empty shows every quality including enchants
     local query = ""
-    local list, details, search, clearSearch, back, empty, reset, count, legend
-    local filterBtn, filterMenu, specChip, scopes, sortButtons, narrowChecks, qualityButtons, menuReset
-    local sortTitle, showTitle, qualityTitle
+    local list, details, search, clearSearch, back, empty, reset, count, legend, order, scopes, narrow, qualityButtons, specChip
     local specFilter -- optional specialization spell ID filter set from SpecsPanel
     local shown, groups = {}, {} -- recipes that passed the filters, also those inside collapsed groups
 
@@ -202,17 +200,6 @@ function UI.RecipesView(parent)
     left:SetPoint("TOPLEFT", 0, 0)
     left:SetPoint("BOTTOMLEFT", 0, 0)
     left:SetWidth(G.column)
-
-    local function activeFilterCount(favourites)
-        local n = 0
-        for key in pairs(conditions) do
-            if not (favourites and key == "Favourite") then n = n + 1 end
-        end
-        for _ in pairs(qualities) do n = n + 1 end
-        if not favourites and Core.char.order ~= "group" then n = n + 1 end
-        if specFilter then n = n + 1 end
-        return n
-    end
 
     local function emptyText(active)
         if profession == UI.FAVOURITES then
@@ -252,50 +239,36 @@ function UI.RecipesView(parent)
             group.name, group.key = (grouping or GROUPING.group)[2](group.id), orderBy .. group.id
         end
 
-        -- Clean 2-row header (or slim chip below row 2 only when filtered to one specialization).
         UI.Toggle(specChip, specFilter ~= nil)
         if specFilter then
             specChip.label:SetText(L["Spec: %s  (click to clear)"]:format((Locales.Name("specs", specFilter))))
             specChip:SetActive(true)
         end
         list:ClearAllPoints()
-        list:SetPoint("TOPLEFT", G.margin, specFilter and -88 or -62)
+        list:SetPoint("TOPLEFT", G.margin, specFilter and -138 or -116)
         list:SetPoint("BOTTOMRIGHT", -G.margin, 30)
         list:SetValues(grouping and rowsByGroup(groups, query ~= "") or shown, keep)
 
         count:SetText(#shown)
-        local fCount = activeFilterCount(favourites)
-        filterBtn.label:SetText(fCount > 0 and L["Filters (%d)"]:format(fCount) or L["Filters"])
-        filterBtn.hint = L["Sort, filters and item quality"]
-        filterBtn:SetActive(filterMenu:IsShown() or fCount > 0)
+        order.label:SetText(L[ORDER_NAMES[favourites and "group" or orderBy]])
+        order.hint = L["Show by group, by skill level or by source"]
+        order:SetUsable(not favourites)
 
         scopes.Known.label:SetText(L["Known"])
         scopes.Unknown.label:SetText(L["Unknown"])
         scopes.All.label:SetText(L["All"])
         for key, button in pairs(scopes) do button:SetActive(key == active) end
-
-        -- Update controls inside the Filter popover.
-        sortTitle:SetText(L["Sort"])
-        showTitle:SetText(L["Show"])
-        qualityTitle:SetText(L["Quality"])
-        for _, key in ipairs(ORDERS) do
-            sortButtons[key].label:SetText(L[ORDER_NAMES[key]])
-            sortButtons[key]:SetActive(orderBy == key)
-            sortButtons[key]:SetUsable(not favourites)
-        end
-        narrowChecks.Makeable.label:SetText(active == "Unknown" and L["Can learn"] or L["Can make"])
-        narrowChecks.Skill.label:SetText(L["Gives skill"])
-        narrowChecks.Favourite.label:SetText(L["Favourites"])
-        for key, check in pairs(narrowChecks) do check:SetActive(conditions[key] or favourites and key == "Favourite") end
-        narrowChecks.Favourite:SetUsable(not favourites)
+        narrow.Makeable.label:SetText(active == "Unknown" and L["Can learn"] or L["Can make"])
+        narrow.Skill.label:SetText(L["Gives skill"])
+        narrow.Favourite.label:SetText(L["Favourites"])
+        for key, button in pairs(narrow) do button:SetActive(conditions[key] or favourites and key == "Favourite") end
+        narrow.Favourite:SetUsable(not favourites)
         for _, q in ipairs(QUALITIES) do
             local button = qualityButtons[q[1]]
             button.label:SetText(L[q[2]])
             button.hint = L["Filter by item quality"]
             button:SetActive(qualities[q[1]] == true)
         end
-        menuReset.label:SetText(L["Reset filters"])
-        menuReset:SetUsable(fCount > 0 or query ~= "")
 
         legend()
         back.label:SetText(L["Back"])
@@ -311,7 +284,7 @@ function UI.RecipesView(parent)
         empty:SetText(emptyText(active))
         UI.Toggle(empty, #shown == 0)
         reset.label:SetText(L["Reset search"])
-        UI.Toggle(reset, #shown == 0 and (query ~= "" or fCount > 0))
+        UI.Toggle(reset, #shown == 0 and (query ~= "" or next(conditions) ~= nil or next(qualities) ~= nil or specFilter ~= nil))
     end
 
     local function select(id)
@@ -336,7 +309,6 @@ function UI.RecipesView(parent)
         wipe(conditions)
         wipe(qualities)
         specFilter = nil
-        Core.char.order = "group"
         search:SetText("")
         refresh()
         selectFirst()
@@ -363,7 +335,7 @@ function UI.RecipesView(parent)
         refresh(true)
     end)
     activeList = list
-    list:SetPoint("TOPLEFT", G.margin, -62)
+    list:SetPoint("TOPLEFT", G.margin, -116)
     list:SetPoint("BOTTOMRIGHT", -G.margin, 30)
 
     details = UI.RecipeDetails(view, function(id) view:Follow(id) end, function(id)
@@ -374,7 +346,7 @@ function UI.RecipesView(parent)
     details:SetPoint("TOPLEFT", left, "TOPRIGHT", G.gap, 0)
     details:SetPoint("BOTTOMRIGHT", 0, 0)
 
-    -- Clean 2-row control bar: Row 1 = Search (with X) + Filters popover; Row 2 = Known / Unknown / All.
+    -- Four direct rows on one shared grid: Search + Sort, Scope, Narrow filters, Quality toggles.
     search = UI.EditBox(left, 2 * G.third + G.space, function(text)
         query = text
         if profession then refresh() end
@@ -408,19 +380,16 @@ function UI.RecipesView(parent)
     clearSearch:Hide()
     search:SetPoint("BOTTOMRIGHT", -34, 2)
 
-    filterBtn = UI.Button(left, G.third, function()
-        UI.Toggle(filterMenu, not filterMenu:IsShown())
-        refresh(true)
+    order = UI.Button(left, G.third, function()
+        for i, key in ipairs(ORDERS) do
+            if key == Core.char.order then
+                Core.char.order = ORDERS[i % #ORDERS + 1]
+                break
+            end
+        end
+        refresh()
     end)
-    filterBtn:SetPoint("TOPRIGHT", -G.margin, -G.margin)
-    local arrow = filterBtn:CreateTexture(nil, "OVERLAY")
-    arrow:SetTexture(UI.SORT_ARROW)
-    arrow:SetTexCoord(0, 0.5625, 0, 1)
-    arrow:SetWidth(9)
-    arrow:SetHeight(8)
-    arrow:SetPoint("RIGHT", -6, 0)
-    arrow:SetVertexColor(unpack(C.title))
-    filterBtn.label:SetPoint("RIGHT", -16, 0)
+    order:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
     local function choose(key)
         return { key, function()
@@ -429,7 +398,27 @@ function UI.RecipesView(parent)
             selectFirst()
         end }
     end
+    local function toggle(key)
+        return { key, function()
+            conditions[key] = not conditions[key] or nil
+            if key == "Favourite" and conditions[key] then scope = "All" end -- it may be a recipe still to learn
+            refresh()
+            selectFirst()
+        end }
+    end
     scopes = UI.ButtonRow(left, -G.margin - 26, { choose("Known"), choose("Unknown"), choose("All") })
+    narrow = UI.ButtonRow(left, -G.margin - 52, { toggle("Makeable"), toggle("Skill"), toggle("Favourite") })
+    local qualitySpecs = {}
+    for _, q in ipairs(QUALITIES) do
+        local level = q[1]
+        table.insert(qualitySpecs, { level, function()
+            qualities[level] = not qualities[level] or nil
+            refresh()
+            selectFirst()
+        end })
+    end
+    qualityButtons = UI.ButtonRow(left, -G.margin - 78, qualitySpecs)
+    for _, q in ipairs(QUALITIES) do qualityButtons[q[1]].textColor = q[3] end
 
     specChip = UI.Button(left, G.inner, function()
         specFilter = nil
@@ -437,65 +426,8 @@ function UI.RecipesView(parent)
         selectFirst()
     end)
     specChip:SetHeight(20)
-    specChip:SetPoint("TOPLEFT", G.margin, -G.margin - 52)
+    specChip:SetPoint("TOPLEFT", G.margin, -G.margin - 104)
     specChip:Hide()
-
-    -- Sleek floating Filter popover aligned pixel-for-pixel with the column controls (Sort + Show + Quality + Reset).
-    local POP_W = G.inner
-    filterMenu = UI.Panel(view, nil, true)
-    filterMenu:SetWidth(POP_W)
-    filterMenu:SetHeight(262)
-    filterMenu:SetFrameStrata("DIALOG")
-    filterMenu:SetPoint("TOPRIGHT", filterBtn, "BOTTOMRIGHT", 0, -4)
-    filterMenu:EnableMouse(true)
-    filterMenu:Hide()
-
-    sortTitle = UI.Text(filterMenu, "GameFontNormalSmall", C.title)
-    sortTitle:SetPoint("TOPLEFT", 12, -12)
-    sortButtons = {}
-    local sw = (POP_W - 24 - 2 * G.space) / 3
-    for i, key in ipairs(ORDERS) do
-        local b = UI.Button(filterMenu, sw, function()
-            Core.char.order = key
-            refresh()
-        end)
-        b:SetPoint("TOPLEFT", 12 + (i - 1) * (sw + G.space), -28)
-        sortButtons[key] = b
-    end
-
-    showTitle = UI.Text(filterMenu, "GameFontNormalSmall", C.title)
-    showTitle:SetPoint("TOPLEFT", 12, -62)
-    narrowChecks = {}
-    for i, key in ipairs({ "Makeable", "Skill", "Favourite" }) do
-        local c = UI.Check(filterMenu, POP_W - 28, function()
-            conditions[key] = not conditions[key] or nil
-            if key == "Favourite" and conditions[key] then scope = "All" end
-            refresh()
-            selectFirst()
-        end)
-        c:SetPoint("TOPLEFT", 12, -80 - (i - 1) * 24)
-        narrowChecks[key] = c
-    end
-
-    qualityTitle = UI.Text(filterMenu, "GameFontNormalSmall", C.title)
-    qualityTitle:SetPoint("TOPLEFT", 12, -158)
-    qualityButtons = {}
-    local qw = (POP_W - 24 - G.space) / 2
-    for i, q in ipairs(QUALITIES) do
-        local level = q[1]
-        local b = UI.Button(filterMenu, qw, function()
-            qualities[level] = not qualities[level] or nil
-            refresh()
-            selectFirst()
-        end)
-        b.textColor = q[3]
-        local col, rowIdx = (i - 1) % 2, math.floor((i - 1) / 2)
-        b:SetPoint("TOPLEFT", 12 + col * (qw + G.space), -174 - rowIdx * 26)
-        qualityButtons[level] = b
-    end
-
-    menuReset = UI.Button(filterMenu, POP_W - 24, resetAll)
-    menuReset:SetPoint("BOTTOMLEFT", 12, 10)
 
     back = UI.Button(details, 68, function() follow(table.remove(history)) end)
     back:SetHeight(24)
@@ -508,11 +440,22 @@ function UI.RecipesView(parent)
         extraWidth = extra
         left:SetWidth(G.column + extra)
         local third = (G.inner + extra - 2 * G.space) / 3
+        local quarter = (G.inner + extra - 3 * G.space) / 4
         search.panel:SetWidth(2 * third + G.space)
-        filterBtn:SetWidth(third)
-        for i, button in ipairs({ scopes.Known, scopes.Unknown, scopes.All }) do
-            button:SetWidth(third)
-            button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), -G.margin - 26)
+        order:SetWidth(third)
+        for y, row in pairs({
+            [-G.margin - 26] = { scopes.Known, scopes.Unknown, scopes.All },
+            [-G.margin - 52] = { narrow.Makeable, narrow.Skill, narrow.Favourite },
+        }) do
+            for i, button in ipairs(row) do
+                button:SetWidth(third)
+                button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), y)
+            end
+        end
+        for i, q in ipairs(QUALITIES) do
+            local button = qualityButtons[q[1]]
+            button:SetWidth(quarter)
+            button:SetPoint("TOPLEFT", G.margin + (i - 1) * (quarter + G.space), -G.margin - 78)
         end
         specChip:SetWidth(G.inner + extra)
         legend(G.inner + extra)
@@ -523,14 +466,9 @@ function UI.RecipesView(parent)
     reset = UI.Button(list, G.half, resetAll)
     reset:SetPoint("TOP", empty, "BOTTOM", 0, -12)
 
-    view:SetScript("OnHide", function() filterMenu:Hide() end)
-
     -- line: a skill line or UI.FAVOURITES. recipe: set while following a reagent, so the way back is kept.
     function view:SetProfession(line, recipe)
-        if line ~= profession then
-            specFilter = nil
-            filterMenu:Hide()
-        end
+        if line ~= profession then specFilter = nil end
         profession = line
         if not recipe then wipe(history) end
         if recipe then select(recipe) end

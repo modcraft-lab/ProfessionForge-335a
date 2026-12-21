@@ -38,7 +38,6 @@ const html = vm.call('Scene', scene).split('\n').map((line) => {
   if (back) style += `background:${css(back)};box-shadow:inset 0 0 0 1px ${css(border)};border-radius:4px;`;
   if (kind === 'StatusBar') style += `background:${css(color)};`;
   if (kind === 'Texture') style += texture.includes('WHITE8X8') ? `background:${color ? css(color) : 'transparent'};`
-    : texture.includes('TempPortraitAlphaMask') ? `background:${color ? css(color) : '#fff'};border-radius:50%;`
     : texture.includes('ReadyCheck-Ready') ? 'background:#55e065;border-radius:50%;'
     : /Media/.test(texture) ? `background:${css(color)};-webkit-mask:${mask(texture.split('\\').pop())} 0 0/100% 100%;` : 'background:#667;';
   if (kind === 'EditBox') style += 'display:flex;align-items:center;color:#fff;justify-content:' + (justify === 'CENTER' ? 'center;' : 'flex-start;');
