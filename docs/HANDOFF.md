@@ -36,7 +36,7 @@
 | Код аддона                                                                      | `ProfessionForge/` у репозиторії: `Core`, `Locales`, `Data`, `Engine`, `Game`, `UI`, `Media`, `ProfessionForge.toc`                                                                                 |
 | Аддон у грі (копія коду)                                                        | `<wow335Dir>/Interface/AddOns/ProfessionForge` (`wow335Dir` у `tools/local.json`)                                                                                                                    |
 | Тестовий аддон M0                                                               | `tools/probe/ProfessionForgeProbe`, у грі `<wow335Dir>/Interface/AddOns/ProfessionForgeProbe`                                                                                                        |
-| Генератори даних                                                                | `tools/build_data.mjs`, `tools/lib/*.mjs` (`acquire.mjs` джерела й ранги, `specs.mjs` спеціалізації й квести, `recipes.mjs`, `loot.mjs`, `places.mjs`, `gossip.mjs`, `groups.mjs`) |
+| Генератори даних                                                                | `tools/build_data.mjs`, `tools/lib/*.mjs` (`acquire.mjs` джерела й ранги, `gather.mjs` збір/подрібнення/просіювання, `specs.mjs` спеціалізації й квести, `recipes.mjs`, `loot.mjs`, `places.mjs`, `gossip.mjs`, `groups.mjs`) |
 | Лінтер і перевірка безпеки                                                      | `tools/check.mjs` (та `--privacy`), правила `tools/rules.mjs`, `tools/lib/lint_addon.mjs`, `tools/lib/lint_docs.mjs`, `tools/lib/lint_privacy.mjs`, плюс `luacheck`, хук `tools/install_hooks.mjs`   |
 | Тести аддона поза грою                                                          | `tools/test/addon.lua` (самі тести), `tools/test/client.lua` (заглушка клієнта), `tools/test/scene.lua` (сцени для малюнків), запуск через `addon_ruRU.test.mjs` і `addon_enUS.test.mjs` на fengari |
 | Малюнок вікна поза грою                                                         | `node tools/preview.mjs <сцена> <файл.html>`, сцени в `tools/test/scene.lua`                                                                                                                        |
@@ -51,7 +51,7 @@
 - API крафту й сумок лише в `Game/`, SavedVariables лише в `Core/Database.lua`, `OnUpdate` лише в `Core/Timer.lua` (`Core.After`, `Core.Debounce`), `SetHyperlink` лише в `Core/ItemQuery.lua`.
 - Файл до 600 рядків. Новий файл у `.toc` вимагає повного перезапуску гри, зміна наявного лише `/reload`.
 
-## Що зроблено (стан на 2026-12-21)
+## Що зроблено (стан на 2026-12-22)
 
 - **M0–M2:** перевірка обмежень клієнта в грі (Р-12, Р-13), база всіх рецептів 11 професій з назвами двома мовами, аудит.
 - **M3 вікно (сесії 24–25):** окремі просторі робочі простори в шапці (`Крафт | Прокачка | Специализации`), у `Крафт` 4 прямі ряди кнопок (пошук із `X` і сортуванням, область, 3 прапорці й 4 перемикачі якості) + знімний чіп спеціалізації, позначки складності `+++`/`++`/`+`, перетягування ширини колонки, перенос довгих назв, єдина мова піктограм `UI.MaterialCells` без текстових приписок «в банке / у других / у торговца».
@@ -65,11 +65,12 @@
 - Сесія 28 (2026-12-21): режими прокачки, перемикач `Из запасов`, кнопка `?` із віком скану `TSM AuctionDB`, еталонні групи TSM 2.8.3 ([TSM_GROUPS.md](TSM_GROUPS.md)), висококонтрастний текст `OUTLINE` на `CraftBar` і винесення `UI.StopOverlay` у `UIParent` для роботи в рейдовому бою. Подробиці в `docs/sessions/2026-12-21-28-levelling-modes-info-craftbar-contrast.md`.
 - Сесія 29 (2026-12-22): триколонкова симетрична вкладка «Прокачка» (`1 + 3 + 5` із 6 картками рангів-етапів і фільтрацією за рангом), консолідація режимів `По рынку` / `Wowhead` для всіх 11 професій із прямим копійованим URL гайду конкретної професії, послідовний пул готовності `Plan.Coverage` та аудит доступності рецептів і станцій крафту. Подробиці в `docs/sessions/2026-12-22-29-rank-stages-wowhead-guides.md`.
 - Сесія 30 (2026-12-22): затверджено правила безпеки й конфіденційності ([SECURITY.md](SECURITY.md), Р-41), додано динамічний лінтер конфіденційності (`tools/lib/lint_privacy.mjs`), програмний бар'єр шляхів `assertWritablePath` у `tools/lib/client.mjs`, Git `pre-commit` хук (`tools/install_hooks.mjs`) та очищено локальні шляхи ПК із відстежуваних документів. Подробиці в `docs/sessions/2026-12-22-30-security-privacy-policy.md`.
-- Перевірка: `node tools/check.mjs` 0 помилок (43 Lua-файли, privacy-сканер активний), тести 153 зі 153.
+- Сесія 31 (2026-12-22): винесено й розширено `Engine/Guides.lua` групами взаємозамінних рецептів `Wowhead` по всіх 11 професіях та виправлено ширину рядка тренера (Р-42); додано 100% внутрішньоігрову mesh-синхронізацію акаунтів `Game/Sync.lua` на `SendAddonMessage` (персонажі, професії, компактні ціни аукціону, Р-43); реалізовано всі 3 рівні синергій зі збиральними професіями (`tools/lib/gather.mjs` → `Data/Gather.lua`, `Engine/Gather.lua`, `UI/GatherView.lua`, Кулінарія `+ Рыбалка`, подрібнення/просіювання й альти в тултипі реагентів, жили в розривах Гірництва, Р-44). Подробиці в `docs/sessions/2026-12-22-31-wowhead-groups-sync-gathering.md`.
+- Перевірка: `node tools/check.mjs` 0 помилок (48 Lua-файлів, privacy-сканер активний, `luacheck: ok`), тести **159 зі 159**, 10 офлайн-прев'ю (`ruRU`/`enUS`) — 0 перекриттів тексту.
 
 ## Що треба зробити
 
-1. Перевірити в грі (`/reload`) оновлену триколонкову вкладку «Прокачка» (сесія 29: 6 карток рангів, фільтр етапу, `По рынку` / `Wowhead`, кнопка `Ссылка`, `Из запасов`, `?`) та запустити свіжий скан аукціону TSM 2.8.3 (`Run GetAll Scan` + `/reload`).
+1. Після **повного перезапуску WoW** (додано 5 нових `.lua`-файлів у `.toc`) перевірити в грі на Warmane результати сесії 31: групи `Wowhead` у Ювелірці `350–395`, внутрішньоігрову синхронізацію (`/pf sync add <Нік>` і обмін між двома вікнами), Кулінарію `+ Рыбалка`, Гірництво `340–450`, режим `Сбор` і підказки збору/подрібнення/просіювання/альтів.
 2. Проаналізувати живий шанс очка навички з `ProfessionForgeDB.audit.skillups` після крафту на Warmane.
 3. **M8:** реліз 1.0 (скріншоти, тиждень гри без помилок Lua). Ліцензія затверджена: MIT (Р-34).
 
