@@ -166,6 +166,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.badge:SetWidth(14)
         row.badge:SetHeight(14)
         row.badgeText = UI.Text(row, nil, C.muted, "RIGHT")
+        row.altCells = UI.AltStockCells(row)
         row.name = UI.Text(row)
         row.name:SetHeight(14)
         row:SetScript("OnEnter", UI.ShowPlanStepTooltip)
@@ -183,6 +184,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.count:SetText("")
         row.range:SetText("")
         row.altTag:SetText("")
+        row.altCells:Hide()
         badge(row)
         if step.detail then
             UI.PaintPlanDetailRow(row, step, list.covered or 0, lastPos, AHEAD)
@@ -333,7 +335,10 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local matHint = UI.Text(rightPane, nil, C.muted, "RIGHT")
     matHint:SetPoint("TOPRIGHT", -12, -11)
 
-    local matList = UI.MaterialsChecklist(rightPane, function(item) return stepReagents[item] == true end, onOpen)
+    local matList = UI.MaterialsChecklist(rightPane, function(item) return stepReagents[item] == true end, onOpen, function(entry)
+        selectedFrom = entry.altFrom
+        Plan.Choose(line, entry.altFrom, entry.altTo, entry.altRecipe)
+    end)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
     local matEmpty = UI.Lines(matList, G.inner - 24, nil, C.muted, "CENTER")
@@ -418,7 +423,13 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         if hasPlan then
             local fullItems
             fullItems, fullReady, fullTotal = Plan.Checklist(line)
-            checklist = selectedStage and (Plan.Checklist(line, selectedStage)) or fullItems
+            local baseList = selectedStage and (Plan.Checklist(line, selectedStage)) or fullItems
+            for _, itemEntry in ipairs(baseList) do table.insert(checklist, itemEntry) end
+            local stepAlts = Plan.StepAltMaterials(line, selected)
+            if #stepAlts > 0 then
+                table.insert(checklist, { heading = L["Alternatives for step %d-%d"]:format(selected.from, selected.to) })
+                for _, ae in ipairs(stepAlts) do table.insert(checklist, ae) end
+            end
         end
         rankCards:Set(hasPlan, from, stages, selectedStage, fullReady, fullTotal)
 

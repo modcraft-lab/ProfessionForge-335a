@@ -2808,6 +2808,7 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     Client.bank[36917] = 18 -- 18 Bloodstone in bank
     Client.bank[36926] = 19 -- 19 Shadow Crystal in bank
     Client.Fire("BANKFRAME_OPENED")
+    Client.Fire("BANKFRAME_CLOSED")
     ProfessionForgeCharDB.trades[JC] = { rank = 346, max = 375, known = {} }
     Plan.Restore(JC)
     Plan.ClearChoice(JC)
@@ -2850,12 +2851,23 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     for _, alt in ipairs(step440.others or {}) do if alt == ICY_PRISM then hasPrism = true end end
     assert(hasPrism, "Icy Prism (20h CD) is offered as an optional alternative on 440-450")
 
-    -- Click the 350-375 step in the UI: alternatives header + Bloodstone row with "have 18" appear visibly!
+    -- Click the 350-375 step in the UI: alternatives header, legend bank icon + "18" (no prose),
+    -- AND right-hand Plan materials show step alternative materials + optional Shopping alternatives!
     local row350 = assert(Client.Visible("350–375"), "350-375 step visible").parent
     click(row350)
     assert(Client.Visible(PF.L["Alternatives (click to switch):"]), "Alternatives header is visible when step is expanded")
-    assert(Client.Visible(PF.L["have %d"]:format(18)), "Bloodstone alternative shows owned bank count (have 18)")
+    assert(Client.Visible(PF.L["Alternatives for step %d-%d"]:format(350, 375)), "Right-hand Plan materials show step alternatives section")
     local bloodAltRow = assert(Client.Visible(Locales.Name("recipes", BLOODSTONE_REC)), "Bloodstone alternative clickable row visible").parent
+    -- Verify Bloodstone alternative row uses legend bank icon + "18" (no "have 18" prose) on fixed column offset.
+    local foundBank18 = false
+    for _, f in ipairs(Client.frames) do
+        if f.parent == bloodAltRow and tostring(f.text) == "18" and Client.Visible(f.text) then foundBank18 = true; break end
+    end
+    assert(foundBank18, "Bloodstone alternative shows bank count 18 with legend icon")
+    -- Also check ShoppingWindow ("All materials") displays optional alternatives section without altering missing/take.
+    press("All materials")
+    assert(Client.Visible(PF.L["Alternative materials (optional)"]), "Plan ShoppingWindow lists optional alternative materials")
+    press("Close")
     click(bloodAltRow)
 
     -- Immediately switches 350-375 to Bloodstone (pinned), while 375-395 stays Shadow Crystal, and updates checklist!

@@ -234,11 +234,38 @@ function Plan.Coverage(plan)
     return covered, stages
 end
 
+-- Maps primary reagent itemID -> deduplicated list of alternative primary reagent itemIDs across `steps`.
+function Plan.Substitutes(steps)
+    local out, seen = {}, {}
+    for _, step in ipairs(steps or {}) do
+        if step.recipe and step.others and #step.others > 0 then
+            local mainSig = Levelling.PrimaryReagent(step.recipe)
+            if mainSig then
+                local ownRegs = {}
+                for item in Recipes.Reagents(step.recipe) do ownRegs[item] = true end
+                for _, altId in ipairs(step.others) do
+                    local sig = Levelling.PrimaryReagent(altId)
+                    if sig and not ownRegs[sig] then
+                        out[mainSig] = out[mainSig] or {}
+                        seen[mainSig] = seen[mainSig] or {}
+                        if not seen[mainSig][sig] then
+                            seen[mainSig][sig] = true
+                            table.insert(out[mainSig], sig)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- Full checklist of net materials + missing vendor tools for the plan (or one `stage` 1..6 when given).
 -- Returns items, readyCount, totalCount where each entry has:
---   { item, need, bags, bank, others, have, missing, take, sold, ready, tool }
+--   { item, need, bags, bank, others, have, missing, take, sold, ready, tool, altItems }
 function Plan.Checklist(line, stage)
     local steps = Plan.StageSteps(Plan.For(line), stage)
+    local subs = Plan.Substitutes(steps)
     local need = Levelling.Materials(steps)
     local toolNeed = Levelling.MissingTools(steps, hasTool, hasItem)
     for item, count in pairs(toolNeed) do
@@ -259,6 +286,7 @@ function Plan.Checklist(line, stage)
             have = have, missing = missing, take = take,
             sold = Bags.Sold(item) ~= nil,
             ready = ready, tool = toolNeed[item] ~= nil,
+            altItems = subs[item],
         })
     end
     table.sort(items, function(a, b)
@@ -269,6 +297,63 @@ function Plan.Checklist(line, stage)
         return a.item < b.item
     end)
     return items, readyCount, #items
+end
+
+-- Alternative primary materials for one selected step (shown below main materials in PlanPanel).
+function Plan.StepAltMaterials(line, step)
+    if not step or not step.recipe or not step.others or #step.others == 0 or not step.from or not step.to then
+        return {}
+    end
+    local ownRegs, seen, out = {}, {}, {}
+    for item in Recipes.Reagents(step.recipe) do ownRegs[item] = true end
+    for _, altId in ipairs(step.others) do
+        local sig = Levelling.PrimaryReagent(altId)
+        if sig and not ownRegs[sig] and not seen[sig] then
+            seen[sig] = true
+            local crafts = Plan.AltSummary(line, altId, step.from, step.to)
+            local per = 1
+            for item, cnt in Recipes.Reagents(altId) do if item == sig then per = cnt; break end end
+            local need = crafts * per
+            local p = Bags.PhysicalAmounts(sig)
+            local shortBags = math.max(0, need - p.bags)
+            local take = math.min(p.bank, shortBags)
+            local missing = math.max(0, shortBags - take)
+            local have = p.bags + p.bank + p.others
+            table.insert(out, {
+                item = sig, need = need,
+                bags = p.bags, bank = p.bank, others = p.others,
+                have = have, missing = missing, take = take,
+                sold = Bags.Sold(sig) ~= nil, ready = have >= need,
+                isAlt = true, altRecipe = altId, altFrom = step.from, altTo = step.to,
+            })
+        end
+    end
+    return out
+end
+
+-- Distinct optional substitute materials across a plan/stage not already present in `mainSet` (for ShoppingWindow).
+function Plan.PlanAltMaterials(line, stage, mainSet)
+    local steps = Plan.StageSteps(Plan.For(line), stage)
+    local subs = Plan.Substitutes(steps)
+    local seen, out = {}, {}
+    for _, list in pairs(subs) do
+        for _, sig in ipairs(list) do
+            if not (mainSet and mainSet[sig]) and not seen[sig] then
+                seen[sig] = true
+                local p = Bags.PhysicalAmounts(sig)
+                table.insert(out, {
+                    item = sig, bags = p.bags, bank = p.bank, others = p.others,
+                    have = p.bags + p.bank + p.others, take = p.bank,
+                    sold = Bags.Sold(sig) ~= nil, isAlt = true,
+                })
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.have ~= b.have then return a.have > b.have end
+        return a.item < b.item
+    end)
+    return out
 end
 
 -- True when the character already owns enough reagents (bags + bank) for one isolated step of the plan.
@@ -326,7 +411,7 @@ function Plan.ChosenCount(line)
     return list and #list or 0
 end
 
--- Estimates crafts, gold cost and owned-stock crafts if `altId` is used for skill range [from, to).
+-- Estimates crafts, gold cost and per-place owned crafts ({ bags, bank, others, near }) for skill range [from, to).
 function Plan.AltSummary(line, altId, from, to)
     local crafts, last = 0, from
     for s = from, to - 1 do
@@ -340,13 +425,17 @@ function Plan.AltSummary(line, altId, from, to)
     local useStock = Core.Option("planUseStock") == true
     local rawMode = Core.Option("planMode") or "cheap"
     local isFish = rawMode == "fish" and line == 185
-    local cost, stockCrafts = 0, nil
+    local cost, bagsCan, nearCan, allCan = 0, nil, nil, nil
     for item, count in Recipes.Reagents(altId) do
-        local own = Bags.CountWithBank(item)
-        local can = math.floor(own / count)
-        stockCrafts = stockCrafts and math.min(stockCrafts, can) or can
+        local p = Bags.PhysicalAmounts(item)
+        local b = math.floor(p.bags / count)
+        local n = math.floor((p.bags + p.bank) / count)
+        local a = math.floor((p.bags + p.bank + p.others) / count)
+        bagsCan = bagsCan and math.min(bagsCan, b) or b
+        nearCan = nearCan and math.min(nearCan, n) or n
+        allCan = allCan and math.min(allCan, a) or a
         local need = count * crafts
-        local buy = useStock and math.max(0, need - own) or need
+        local buy = useStock and math.max(0, need - (p.bags + p.bank)) or need
         local isRawFish = isFish and PF.Data.gather and PF.Data.gather[item] and PF.Data.gather[item].fish ~= nil
         if buy > 0 and not isRawFish then
             cost = cost + buy * (Prices.Item(item, 0, nil, line) or 0)
@@ -357,7 +446,9 @@ function Plan.AltSummary(line, altId, from, to)
         local minM, maxM = Recipes.Made(altId)
         cost = cost - (Prices.MerchantPays(prod) or 0) * ((minM + maxM) / 2) * crafts
     end
-    return crafts, cost, stockCrafts or 0, last
+    local bagsN, nearN, allN = bagsCan or 0, nearCan or 0, allCan or 0
+    local stock = { bags = bagsN, bank = math.max(0, nearN - bagsN), others = math.max(0, allN - nearN), near = nearN }
+    return crafts, cost, stock, last
 end
 
 -- Excluded recipes are left out of the plan of their profession.

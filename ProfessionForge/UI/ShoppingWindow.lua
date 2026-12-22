@@ -12,11 +12,19 @@ local mode, planLine, planStage = "queue", nil, nil
 
 local function currentRows()
     if mode == "plan" and planLine then
-        local rows, missing, take = {}, {}, {}
+        local rows, missing, take, mainSet = {}, {}, {}, {}
         for _, e in ipairs((Plan.Checklist(planLine, planStage))) do
             if e.missing > 0 then missing[e.item] = e.missing end
             if e.take > 0 then take[e.item] = e.take end
-            if e.missing > 0 or e.take > 0 then table.insert(rows, e) end
+            if e.missing > 0 or e.take > 0 then
+                mainSet[e.item] = true
+                table.insert(rows, e)
+            end
+        end
+        local altMats = Plan.PlanAltMaterials(planLine, planStage, mainSet)
+        if #altMats > 0 then
+            table.insert(rows, { heading = L["Alternative materials (optional)"] })
+            for _, ae in ipairs(altMats) do table.insert(rows, ae) end
         end
         return rows, missing, take
     end
@@ -92,18 +100,39 @@ local function create()
         row.icon:SetPoint("LEFT", 4, 0)
         row.cells = UI.MaterialCells(row)
         row.name = UI.Text(row)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
         row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self) if self.value then UI.ShowReagentTooltip(self, self.value.item) end end)
+        row:SetScript("OnEnter", function(self)
+            if self.value and self.value.item then UI.ShowReagentTooltip(self, self.value.item, self.value) end
+        end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, entry)
+        row.name:ClearAllPoints()
+        if entry.heading then
+            UI.Toggle(row.icon, false)
+            row.cells:Set(nil)
+            row.name:SetPoint("LEFT", 8, 0)
+            row.name:SetPoint("RIGHT", -8, 0)
+            row.name:SetText(entry.heading)
+            row.name:SetTextColor(unpack(C.title))
+            row:SetAlpha(1)
+            return
+        end
+        UI.Toggle(row.icon, true)
         local offer = window.offers[entry.item]
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        row.name:SetText(UI.ItemName(entry.item))
+        local label = UI.ItemName(entry.item)
+        if entry.altItems and #entry.altItems > 0 then
+            label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
+        end
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+        row.name:SetText(label)
+        row.name:SetTextColor(unpack(C.text))
         entry.offerCost = offer and offer.cost or nil
-        local used = row.cells:Set(entry, 6)
+        local used = row.cells:Set(entry, 6, next(window.offers) ~= nil)
         row.name:SetPoint("RIGHT", -used - 4, 0)
+        row:SetAlpha(entry.isAlt and 0.85 or 1)
     end, function(entry)
+        if not entry or entry.heading then return end
         if UI.LinkItem(entry.item) then return end
         Shopping.Search(GetItemInfo(entry.item) or PF.Locales.ClientName("items", entry.item))
     end)

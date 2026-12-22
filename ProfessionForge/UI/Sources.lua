@@ -103,10 +103,63 @@ end
 local SOURCE_BY_KEY = {}
 for _, s in ipairs(UI.sources) do SOURCE_BY_KEY[s.key] = s end
 
--- Unified icon-based material readiness cells on the right side of a row (Plan checklist, Shopping, Queue, Specs).
--- Replaces prose like "in bank: 2  others: 4  merchant: 44" with the same colored icons used in the recipe list.
--- info = { need, have, bags, bank, others, take, missing, sold, ready, offerCost }
--- Returns total width used on the right so the caller can anchor row.name without ever colliding.
+-- Compact single-unit money for aligned list columns (whole gold from 1g up, whole silver from 1s up).
+function UI.CompactMoney(copper)
+    copper = math.floor((copper or 0) + 0.5)
+    if copper >= 10000 then return UI.Money(math.floor(copper / 10000 + 0.5) * 10000) end
+    if copper >= 100 then return UI.Money(math.floor(copper / 100 + 0.5) * 100) end
+    return UI.Money(copper)
+end
+
+-- Fixed-column legend stock cells (green Bag, blue Bank, violet Others + ready checkmark) for Levelling alternatives.
+-- Keeps every price coin, checkmark and stock icon stacked straight vertically with zero horizontal wobble.
+function UI.AltStockCells(row)
+    local cells = {}
+    local check = row:CreateTexture(nil, "ARTWORK")
+    check:SetTexture(UI.CHECK)
+    check:SetWidth(12)
+    check:SetHeight(12)
+    check:SetPoint("RIGHT", row, "RIGHT", -58, 0)
+    local slots = {}
+    for _, key in ipairs({ "others", "bank", "bags" }) do
+        local src = SOURCE_BY_KEY[key]
+        local ic = icon(row, src)
+        local tx = UI.Text(row, nil, src.color, "RIGHT")
+        tx:SetPoint("RIGHT", ic, "LEFT", -2, 0)
+        slots[key] = { icon = ic, text = tx }
+    end
+    function cells:Hide()
+        check:Hide()
+        for _, s in pairs(slots) do s.icon:Hide(); s.text:Hide() end
+    end
+    function cells:Set(stock, crafts)
+        local ready = stock and (stock.near or 0) >= (crafts or 1)
+        UI.Toggle(check, ready)
+        local used = 0
+        for _, key in ipairs({ "others", "bank", "bags" }) do
+            local s, n = slots[key], stock and stock[key] or 0
+            if n > 0 then
+                s.icon:ClearAllPoints()
+                s.icon:SetPoint("RIGHT", row, "RIGHT", -(78 + used * 42), 0)
+                s.text:SetText(n)
+                s.icon:Show()
+                s.text:Show()
+                used = used + 1
+            else
+                s.icon:Hide()
+                s.text:Hide()
+            end
+        end
+        return used > 0 and (78 + used * 42) or 74
+    end
+    cells:Hide()
+    return cells
+end
+
+local OFFER_W, RATIO_W, SHORT_W, CHECK_W, BADGE_STEP = 62, 54, 34, 16, 44
+
+-- Unified icon-based material readiness cells on fixed tabular right-side columns (Plan checklist, Shopping, Queue, Specs).
+-- Every ratio, ready checkmark, merchant price and source icon aligns vertically across rows without horizontal shifts.
 function UI.MaterialCells(row)
     local cells = {}
     local offer = UI.Text(row, nil, C.text, "RIGHT")
@@ -117,12 +170,12 @@ function UI.MaterialCells(row)
     check:SetHeight(13)
 
     local badges = {}
-    for _, key in ipairs({ "vendor", "others", "bank" }) do
+    for _, key in ipairs({ "vendor", "others", "bank", "bags" }) do
         local src = SOURCE_BY_KEY[key]
-        badges[key] = {
-            icon = icon(row, src),
-            text = UI.Text(row, nil, src.color, "RIGHT"),
-        }
+        local ic = icon(row, src)
+        local tx = UI.Text(row, nil, src.color, "RIGHT")
+        tx:SetPoint("RIGHT", ic, "LEFT", -2, 0)
+        badges[key] = { icon = ic, text = tx }
     end
 
     local function placeRight(widget, x)
@@ -130,7 +183,7 @@ function UI.MaterialCells(row)
         widget:SetPoint("RIGHT", row, "RIGHT", -x, 0)
     end
 
-    function cells:Set(info, rightPad)
+    function cells:Set(info, rightPad, hasOfferCol)
         local x = rightPad or 6
         if not info then
             offer:Hide(); ratio:Hide(); check:Hide()
@@ -138,17 +191,18 @@ function UI.MaterialCells(row)
             return x
         end
 
-        -- 1. Optional live merchant offer price (at an open merchant).
+        -- 1. Optional live merchant offer price (fixed column when any merchant offer is shown).
         if info.offerCost and info.offerCost > 0 then
-            offer:SetText(UI.Money(info.offerCost))
+            offer:SetText(UI.CompactMoney(info.offerCost))
             offer:Show()
             placeRight(offer, x)
-            x = x + math.ceil(offer:GetStringWidth()) + 8
+            x = x + OFFER_W
         else
             offer:Hide()
+            if hasOfferCol then x = x + OFFER_W end
         end
 
-        -- 2. Main readiness / shortage indicator: "have / need" when need is known, else "-missing" or vendor badge.
+        -- 2. Main readiness / shortage indicator on a fixed column so source icons stay vertically aligned.
         local need = info.need
         local missing = info.missing or 0
         if need then
@@ -158,15 +212,21 @@ function UI.MaterialCells(row)
             ratio:SetTextColor(unpack(ready and C.enough or have > 0 and C.text or C.short))
             ratio:Show()
             placeRight(ratio, x)
-            x = x + math.ceil(ratio:GetStringWidth()) + 4
             if ready then
                 check:Show()
-                placeRight(check, x)
-                x = x + 15
+                placeRight(check, x + RATIO_W + 2)
             else
                 check:Hide()
             end
-            x = x + 4
+            x = x + RATIO_W + CHECK_W + 4
+        elseif info.isAlt then
+            check:Hide()
+            local have = info.have or 0
+            ratio:SetText(tostring(have))
+            ratio:SetTextColor(unpack(have > 0 and C.text or C.muted))
+            ratio:Show()
+            placeRight(ratio, x)
+            x = x + RATIO_W + CHECK_W + 4
         else
             check:Hide()
             if missing > 0 and not info.sold then
@@ -174,34 +234,35 @@ function UI.MaterialCells(row)
                 ratio:SetTextColor(unpack(C.short))
                 ratio:Show()
                 placeRight(ratio, x)
-                x = x + math.ceil(ratio:GetStringWidth()) + 8
             else
                 ratio:Hide()
             end
+            x = x + SHORT_W + 4
         end
 
-        -- 3. Unified source icons (only when relevant): yellow Vendor coin, violet Others, blue Bank.
+        -- 3. Unified source icons in fixed tabular slots: Vendor coin, Others, Bank (plus Bags on optional alt rows).
         local show = {
-            vendor = (missing > 0 and info.sold) and missing or 0,
-            others = (not info.ready and (info.others or 0) > 0) and (missing > 0 and math.min(info.others, missing) or info.others) or 0,
+            vendor = (not info.isAlt and missing > 0 and info.sold) and missing or 0,
+            others = ((info.isAlt or not info.ready) and (info.others or 0) > 0)
+                and (not info.isAlt and missing > 0 and math.min(info.others, missing) or info.others) or 0,
             bank = (info.take or 0) > 0 and info.take or 0,
+            bags = (info.isAlt and (info.bags or 0) > 0) and info.bags or 0,
         }
-        for _, key in ipairs({ "vendor", "others", "bank" }) do
+        local usedBadges = 0
+        for _, key in ipairs({ "vendor", "others", "bank", "bags" }) do
             local b, n = badges[key], show[key]
             if n and n > 0 then
+                placeRight(b.icon, x + usedBadges * BADGE_STEP)
+                b.text:SetText(n)
                 b.icon:Show()
                 b.text:Show()
-                placeRight(b.icon, x)
-                x = x + ICON + 2
-                b.text:SetText(n)
-                placeRight(b.text, x)
-                x = x + math.ceil(b.text:GetStringWidth()) + 8
+                usedBadges = usedBadges + 1
             else
                 b.icon:Hide()
                 b.text:Hide()
             end
         end
-        return x
+        return x + usedBadges * BADGE_STEP
     end
     return cells
 end
@@ -312,8 +373,8 @@ local function addGatherTooltipLines(item)
     end
 end
 
--- The tooltip of an item, and below it who has it, where to gather/mill/prospect it, and which alts can help.
-function UI.ShowReagentTooltip(owner, item)
+-- The tooltip of an item, and below it who has it, where to gather/mill/prospect it, substitutes, and which alts can help.
+function UI.ShowReagentTooltip(owner, item, extra)
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     local r, g, b = unpack(C.others)
     local goods = PF.Game.Bags.Sold(item)
@@ -332,12 +393,26 @@ function UI.ShowReagentTooltip(owner, item)
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name
         GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, r, g, b, r, g, b)
     end
+    if extra and extra.altItems and #extra.altItems > 0 then
+        local parts = {}
+        for i = 1, math.min(#extra.altItems, 6) do
+            local ai = extra.altItems[i]
+            local p = PF.Game.Bags.PhysicalAmounts(ai)
+            local have = p.bags + p.bank + p.others
+            table.insert(parts, have > 0 and (UI.ItemName(ai) .. " (" .. have .. ")") or UI.ItemName(ai))
+        end
+        local tr, tg, tb = unpack(C.title)
+        GameTooltip:AddLine(L["Substitutes: %s"]:format(table.concat(parts, ", ")), tr, tg, tb, true)
+    elseif extra and extra.isAlt and extra.altRecipe then
+        local er, eg, eb = unpack(C.enough)
+        GameTooltip:AddLine(L["Click: switch this step to %s"]:format(Locales.Name("recipes", extra.altRecipe)), er, eg, eb, true)
+    end
     addGatherTooltipLines(item)
     GameTooltip:Show()
 end
 
 -- Live 3-color-bar materials checklist used in the right column of the Levelling workspace.
-function UI.MaterialsChecklist(parent, isStepReagent, onOpen)
+function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
     local FLAT = "Interface\\Buttons\\WHITE8X8"
     local Shopping, Recipes = PF.Game.Shopping, PF.Engine.Recipes
     return UI.List(parent, function(row)
@@ -360,37 +435,65 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen)
         row.icon:SetPoint("LEFT", 4, 0)
         row.cells = UI.MaterialCells(row)
         row.name = UI.Text(row)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self) if self.value then UI.ShowReagentTooltip(self, self.value.item) end end)
+        row:SetScript("OnEnter", function(self)
+            if self.value and self.value.item then UI.ShowReagentTooltip(self, self.value.item, self.value) end
+        end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, entry)
+        row.name:ClearAllPoints()
+        if entry.heading then
+            UI.Toggle(row.icon, false)
+            UI.Toggle(row.track, false)
+            for _, p in ipairs(row.parts) do p:Hide() end
+            row.cells:Set(nil)
+            row.name:SetPoint("LEFT", 8, 0)
+            row.name:SetPoint("RIGHT", -8, 0)
+            row.name:SetText(entry.heading)
+            row.name:SetTextColor(unpack(C.title))
+            row:SetAlpha(1)
+            return
+        end
+        UI.Toggle(row.icon, true)
+        UI.Toggle(row.track, true)
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        row.name:SetText(UI.ItemName(entry.item))
-        row.name:SetTextColor(unpack(entry.ready and C.muted or C.text))
+        local label = UI.ItemName(entry.item)
+        if entry.altItems and #entry.altItems > 0 then
+            label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
+        end
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetText(label)
+        row.name:SetTextColor(unpack(entry.ready and not entry.isAlt and C.muted or C.text))
         local used = row.cells:Set(entry, 6)
-        row.name:SetPoint("RIGHT", -used - 6, 0)
+        row.name:SetPoint("RIGHT", -used - 4, 0)
         local width = math.max(40, row:GetWidth() - 28 - 6)
         row.track:SetWidth(width)
-        local x, left = 28, entry.need
-        for i, count in ipairs({ entry.bags, entry.bank, entry.others }) do
+        local x, left = 28, entry.need or 0
+        for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0 }) do
             local part = math.min(count, left)
             left = left - part
-            local w = entry.need > 0 and math.floor(part / entry.need * width + 0.5) or 0
+            local w = (entry.need or 0) > 0 and math.floor(part / entry.need * width + 0.5) or 0
             row.parts[i]:ClearAllPoints()
             row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
             row.parts[i]:SetWidth(math.max(1, w))
             UI.Toggle(row.parts[i], w > 0)
             x = x + w
         end
-        if isStepReagent(entry.item) then
+        if entry.isAlt then
+            row.mark:SetVertexColor(0.24, 0.20, 0.12, 0.14)
+        elseif isStepReagent(entry.item) then
             row.mark:SetVertexColor(1, 0.78, 0.28, 0.15)
         end
-        row:SetAlpha(entry.ready and 0.72 or 1)
+        row:SetAlpha(entry.isAlt and 0.88 or entry.ready and 0.72 or 1)
     end, function(entry)
+        if not entry or entry.heading then return end
         if UI.LinkItem(entry.item) then return end
         if Shopping.FillSearch(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item)) then
             Shopping.Search(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item))
+            return
+        end
+        if entry.isAlt and entry.altRecipe and onPickAlt then
+            onPickAlt(entry)
             return
         end
         local maker = Recipes.Maker(entry.item)
@@ -435,7 +538,7 @@ end
 
 -- Renders one inline expanded detail row (reagent, clickable alternative recipe, alternative header, or info text).
 function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
-    local Recipes, money = PF.Engine.Recipes, UI.Money
+    local Recipes = PF.Engine.Recipes
     local openedIdx, openedPos = step.detail._index, step.detail._pos or 0
     local down = openedPos < lastPos and (openedIdx < covered and C.title or aheadColor) or nil
     row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
@@ -463,19 +566,11 @@ function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
             end
         end
         local c = step.altCost or 0
-        row.count:SetText(c >= 0 and money(c) or UI.Paint("-" .. money(-c), C.enough))
+        row.count:SetText(c >= 0 and UI.CompactMoney(c) or UI.Paint("-" .. UI.CompactMoney(-c), C.enough))
         row.count:SetTextColor(unpack(C.text))
-        if (step.altStock or 0) > 0 then
-            row.range:ClearAllPoints()
-            row.range:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
-            row.range:SetWidth(0)
-            row.range:SetText(L["have %d"]:format(step.altStock))
-            row.range:SetTextColor(unpack(step.altStock >= (step.altCrafts or 1) and C.enough or C.bank))
-            row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
-        else
-            row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
-        end
+        local used = row.altCells and row.altCells:Set(step.altStock, step.altCrafts) or 74
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -used - 4, 0)
         row.name:SetText(rName .. suffix)
         row.name:SetTextColor(unpack(C.text))
     elseif step.altHeader then
