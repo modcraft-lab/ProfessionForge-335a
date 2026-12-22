@@ -390,7 +390,7 @@ function UI.PlanInfoButton(parent)
             addLine(L["Guide source: %s"]:format(url), C.title)
         end
         GameTooltip:AddLine(" ")
-        if source == "TSM" and age then
+        if source and age then
             local status = L["Price source: %s (scan %s)"]:format(source, formatAge(age))
             addLine(stale and (status .. " — " .. L["stale!"]) or status, stale and C.short or C.enough)
         elseif source then

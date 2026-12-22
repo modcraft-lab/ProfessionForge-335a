@@ -2,7 +2,7 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C = UI.colors
 
-local COLUMN, ROW = 480, 26
+local COLUMN, ROW = 480, 22
 
 -- Read in pairs: left and right column.
 local SWITCHES = {
@@ -21,27 +21,28 @@ local HALF, THIRD = 212, 140 -- two or three equal buttons in a column, 4 apart
 
 -- onChange() runs after the size, the opacity or the language has changed.
 function UI.SettingsView(parent, onChange)
+    local Sync = PF.Game.Sync
     local view = UI.Panel(parent)
     local title = UI.Text(view, "GameFontNormalLarge", C.title, "CENTER")
-    title:SetPoint("TOP", 0, -24)
+    title:SetPoint("TOP", 0, -14)
 
     local switches = {}
     for i, switch in ipairs(SWITCHES) do
         local key = switch[1]
         switches[i] = UI.Check(view, COLUMN - 60, function() Core.SetOption(key, not Core.Option(key)) end)
-        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -82 - math.floor((i - 1) / 2) * ROW)
+        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -64 - math.floor((i - 1) / 2) * ROW)
     end
 
     local QUEUE = 340 -- width of the switch in the middle
     local queue = UI.Check(view, QUEUE, function() Core.SetOption("autoQueue", not Core.Option("autoQueue")) end)
-    queue:SetPoint("TOPLEFT", view, "TOP", -QUEUE / 2, -52)
+    queue:SetPoint("TOPLEFT", view, "TOP", -QUEUE / 2, -38)
 
     local steppers = {}
     local function stepper(x, key, name, low, high)
         local label = UI.Text(view, "GameFontNormal", C.title, "CENTER")
-        label:SetPoint("TOP", x, -274)
+        label:SetPoint("TOP", x, -224)
         local value = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-        value:SetPoint("TOP", x, -301)
+        value:SetPoint("TOP", x, -249)
         for _, side in ipairs({ -1, 1 }) do
             local button = UI.Button(view, 40, function()
                 local steps = math.floor(Core.profile[key] * 20 + 0.5) + side -- 5 % each
@@ -49,7 +50,7 @@ function UI.SettingsView(parent, onChange)
                 onChange()
             end)
             button.label:SetText(side < 0 and "-" or "+")
-            button:SetPoint("TOP", x + side * 60, -296)
+            button:SetPoint("TOP", x + side * 60, -244)
         end
         table.insert(steppers, function()
             label:SetText(L[name])
@@ -69,9 +70,9 @@ function UI.SettingsView(parent, onChange)
         local buttons = {}
         for i, value in ipairs(values) do
             buttons[i] = UI.Button(view, THIRD, function() onClick(value[1]) end)
-            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -360)
+            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -294)
         end
-        return heading(x, -338), function(chosen)
+        return heading(x, -274), function(chosen)
             for i, value in ipairs(values) do
                 buttons[i].label:SetText(L[value[2]])
                 buttons[i]:SetActive(value[1] == chosen)
@@ -86,10 +87,58 @@ function UI.SettingsView(parent, onChange)
         onChange()
     end)
 
+    -- Account Sync whitelist (created before profile EditBox so tests locating the last EditBox keep hitting profile name).
+    local syncTitle, addPeerTitle = heading(-COLUMN / 2, -412), heading(COLUMN / 2, -412)
+    local peerIdx = 1
+    local peerLabel = UI.Text(view, "GameFontHighlight", nil, "CENTER")
+    peerLabel:SetPoint("TOP", -COLUMN / 2, -437)
+    peerLabel:SetWidth(2 * HALF - 100)
+    peerLabel:SetHeight(14)
+    local peerNav = {}
+    for i, side in ipairs({ -1, 1 }) do
+        peerNav[i] = UI.Button(view, 40, function()
+            local list = Sync.Peers()
+            if #list > 0 then
+                peerIdx = (peerIdx - 1 + side) % #list + 1
+                view:Refresh()
+            end
+        end)
+        peerNav[i].label:SetText(side < 0 and "<<" or ">>")
+        peerNav[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -432)
+    end
+    local removePeerBtn = UI.Button(view, HALF, function()
+        local list = Sync.Peers()
+        local cur = list[peerIdx]
+        if cur then Sync.RemovePeer(cur.name) end
+    end)
+    removePeerBtn:SetPoint("TOP", -COLUMN / 2 - (HALF + 4) / 2, -458)
+    local syncNowBtn = UI.Button(view, HALF, function()
+        Sync.Now(true)
+        view:Refresh()
+    end)
+    syncNowBtn:SetPoint("TOP", -COLUMN / 2 + (HALF + 4) / 2, -458)
+
+    local addPeerBtn
+    local peerInput = UI.EditBox(view, 2 * HALF + 4, function(text)
+        if addPeerBtn then addPeerBtn:SetUsable(text:find("%S") ~= nil) end
+    end)
+    peerInput:SetMaxLetters(24)
+    peerInput.panel:SetPoint("TOP", COLUMN / 2, -432)
+    peerInput.placeholder = UI.Text(peerInput, nil, C.muted)
+    peerInput.placeholder:SetPoint("LEFT", 0, 0)
+    local function doAddPeer()
+        peerInput:ClearFocus()
+        if Sync.AddPeer(peerInput:GetText()) then peerInput:SetText("") end
+    end
+    peerInput:SetScript("OnEnterPressed", doAddPeer)
+    addPeerBtn = UI.Button(view, 2 * HALF + 4, doAddPeer)
+    addPeerBtn:SetPoint("TOP", COLUMN / 2, -458)
+    addPeerBtn:SetUsable(false)
+
     -- Profiles. Left: the one in use; right: a new one.
-    local profileTitle, newTitle = heading(-COLUMN / 2, -402), heading(COLUMN / 2, -402)
+    local profileTitle, newTitle = heading(-COLUMN / 2, -328), heading(COLUMN / 2, -328)
     local profileName = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-    profileName:SetPoint("TOP", -COLUMN / 2, -429)
+    profileName:SetPoint("TOP", -COLUMN / 2, -353)
     profileName:SetWidth(2 * HALF - 100)
     profileName:SetHeight(14)
     local function step(side)
@@ -102,7 +151,7 @@ function UI.SettingsView(parent, onChange)
     for i, side in ipairs({ -1, 1 }) do
         others[i] = UI.Button(view, 40, function() step(side) end)
         others[i].label:SetText(side < 0 and "<" or ">")
-        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -424)
+        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -348)
     end
     -- Losing settings takes a second click on the same button.
     local asked
@@ -113,7 +162,7 @@ function UI.SettingsView(parent, onChange)
             asked = not sure and button or nil
             if sure then action() else view:Refresh(true) end
         end)
-        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -452)
+        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -374)
         return button
     end
     local resetProfile, deleteProfile = careful(-1, Core.ResetProfile), careful(1, Core.DeleteProfile)
@@ -121,7 +170,7 @@ function UI.SettingsView(parent, onChange)
     local create
     local newName = UI.EditBox(view, 2 * HALF + 4, function(text) if create then create:SetUsable(text:find("%S") ~= nil) end end)
     newName:SetMaxLetters(24)
-    newName.panel:SetPoint("TOP", COLUMN / 2, -424)
+    newName.panel:SetPoint("TOP", COLUMN / 2, -348)
     newName.placeholder = UI.Text(newName, nil, C.muted)
     newName.placeholder:SetPoint("LEFT", 0, 0)
     local function createProfile()
@@ -130,12 +179,13 @@ function UI.SettingsView(parent, onChange)
     end
     newName:SetScript("OnEnterPressed", createProfile)
     create = UI.Button(view, 2 * HALF + 4, createProfile)
-    create:SetPoint("TOP", COLUMN / 2, -452)
+    create:SetPoint("TOP", COLUMN / 2, -374)
     create:SetUsable(false)
+
     local profileHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")
-    profileHint:SetPoint("TOP", 0, -490)
+    profileHint:SetPoint("TOP", 0, -488)
     local keyHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")
-    keyHint:SetPoint("BOTTOM", 0, 24)
+    keyHint:SetPoint("BOTTOM", 0, 12)
 
     -- asking: a button waits for its second click.
     function view:Refresh(asking)
@@ -162,7 +212,28 @@ function UI.SettingsView(parent, onChange)
         newTitle:SetText(L["New profile"])
         newName.placeholder:SetText(L["Name of the profile"])
         create.label:SetText(L["Create from the current one"])
-        profileHint:SetText(L["A profile keeps everything on this page. Favourites and the queue belong to each character."])
+
+        local peers = Sync.Peers()
+        local online, total = Sync.OnlineCount()
+        if peerIdx > #peers then peerIdx = math.max(1, #peers) end
+        syncTitle:SetText(total > 0 and L["Account sync (%d/%d online)"]:format(online, total) or L["Account sync"])
+        addPeerTitle:SetText(L["Trusted character"])
+        local cur = peers[peerIdx]
+        if cur then
+            local stateTag = cur.online and UI.Paint(" (" .. L["online"] .. ")", C.enough) or UI.Paint(" (" .. L["offline"] .. ")", C.muted)
+            peerLabel:SetText(cur.name .. stateTag)
+        else
+            peerLabel:SetText(UI.Paint(L["No trusted characters"], C.muted))
+        end
+        for _, b in ipairs(peerNav) do b:SetUsable(#peers > 1) end
+        removePeerBtn.label:SetText(L["Remove"])
+        removePeerBtn:SetUsable(cur ~= nil)
+        syncNowBtn.label:SetText(L["Sync now"])
+        syncNowBtn:SetUsable(total > 0)
+        peerInput.placeholder:SetText(L["Character name"])
+        addPeerBtn.label:SetText(L["Add trusted character"])
+
+        profileHint:SetText(L["Trusted characters share bags, mail, professions and auction prices automatically when online."])
         keyHint:SetText(L["A key for the queue can be set in the game menu: Key Bindings, ProfessionForge."])
     end
     return view

@@ -2502,5 +2502,169 @@ test("Wowhead alternative groups: cheapest market gem, mixed stock consumption, 
     click(ProfessionForgeWindow.modes.craft)
 end)
 
+test("in-game cross-account sync: professions, chunking, whitelist, combat pause, mesh relay and auction prices", function()
+    local Storage, Sync, Prices = PF.Game.Storage, PF.Game.Sync, PF.Game.Prices
+    local now = time()
+
+    -- 1. Storage records both crafting and gathering professions via GetSkillLineInfo on SKILL_LINES_CHANGED.
+    Client.skills = {
+        { "Professions", true, true, 0, 0 },
+        { "spell9134", false, true, 450, 450 },  -- Herbalism 450/450
+        { "spell2575", false, true, 375, 450 },  -- Mining 375/450
+        { "spell8613", false, true, 225, 300 },  -- Skinning 225/300
+        { "spell7620", false, true, 410, 450 },  -- Fishing 410/450
+        { "spell25229", false, true, 450, 450 }, -- Jewelcrafting 450/450
+    }
+    Client.Fire("SKILL_LINES_CHANGED")
+    local herbSkill, herbMax = Storage.OwnSkill(182)
+    equal(herbSkill .. "/" .. herbMax, "450/450", "Herbalism recorded from GetSkillLineInfo")
+    local fishSkill, fishMax = Storage.OwnSkill(356)
+    equal(fishSkill .. "/" .. fishMax, "410/450", "Fishing recorded from GetSkillLineInfo")
+    local skinSkill = Storage.OwnSkill(393)
+    equal(skinSkill, 225, "Skinning recorded from GetSkillLineInfo")
+
+    -- 2. Whitelist + no whisper to offline peers + reject untrusted senders.
+    wipe(Client.addonMessages)
+    Client.friends = { { "PeerOne", false }, { "PeerTwo", false } }
+    slash("sync add PeerOne")
+    equal(Sync.IsTrusted("peerone"), true, "whitelist lookup is case-insensitive")
+    equal(Sync.IsTrusted("Hero"), false, "self is never trusted as a peer")
+    Client.Wait(2)
+    for _, m in ipairs(Client.addonMessages) do
+        assert(m.channel ~= "WHISPER", "must never whisper an offline peer: " .. tostring(m.target))
+    end
+    -- Untrusted sender sends a character snapshot -> completely ignored.
+    local strangerMsg = "M;1;1;1;C;EvilAlt;H;zzzzz;0;2840:a;;"
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", strangerMsg, "WHISPER", "Stranger")
+    equal(ProfessionForgeDB.characters.Realm.EvilAlt, nil, "untrusted sender ignored")
+
+    -- 3. Trusted peer PeerOne comes online and sends character + newer auction prices (multi-chunk).
+    local function to36(n)
+        local d, out = "0123456789abcdefghijklmnopqrstuvwxyz", {}
+        if n <= 0 then return "0" end
+        while n > 0 do
+            local r = n % 36
+            table.insert(out, 1, d:sub(r + 1, r + 1))
+            n = math.floor(n / 36)
+        end
+        return table.concat(out)
+    end
+    local function sendChunked(sender, payload)
+        local parts, i = {}, 1
+        while i <= #payload do
+            table.insert(parts, payload:sub(i, i + 180))
+            i = i + 181
+        end
+        for idx, chunk in ipairs(parts) do
+            Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;a1;" .. idx .. ";" .. #parts .. ";" .. chunk, "WHISPER", sender)
+        end
+    end
+    Client.friends = { { "PeerOne", true }, { "PeerTwo", true } }
+    local seenAlt = now - 30
+    -- AltOne has 25 Copper Bars (2840), 7 Tin Bars (3576) in mail, and Herbalism (182) 450/450 + Alchemy (171) 450/450.
+    local altPayload = table.concat({
+        "C", "AltOne", "H", to36(seenAlt), to36(seenAlt),
+        to36(2840) .. ":" .. to36(25), to36(3576) .. ":" .. to36(7),
+        to36(182) .. ":" .. to36(450) .. ":" .. to36(450) .. "," .. to36(171) .. ":" .. to36(450) .. ":" .. to36(450),
+    }, ";")
+    sendChunked("PeerOne", altPayload)
+    equal(Storage.Elsewhere(2840), 25, "synced alt inventory counted in Storage.Elsewhere")
+    equal(Storage.Elsewhere(3576), 7, "synced alt mail counted in Storage.Elsewhere")
+    local herbAlts = Storage.WhoHasProfession(182, 450)
+    equal(#herbAlts, 2, "both Hero and synced AltOne have Herbalism 450")
+
+    -- Active player character Hero is NEVER overwritten even if a remote packet claims a newer seen timestamp.
+    local heroBefore = ProfessionForgeDB.characters.Realm.Hero.seen
+    sendChunked("PeerOne", "C;Hero;H;" .. to36(now + 9999) .. ";0;" .. to36(2840) .. ":z;;")
+    equal(ProfessionForgeDB.characters.Realm.Hero.seen, heroBefore, "active player record protected from remote overwrite")
+
+    -- 4. Multi-chunk auction prices from PeerOne beat an older local TSM scan.
+    local staleLocalTs, freshSyncTs = now - 7200, now - 60
+    _G.TSMAPI = {
+        GetItemValue = function(_, link, src)
+            if src == "DBMarket" and link == "item:36917" then return 99999 end
+        end,
+        ModuleAPI = function(_, mod, key)
+            if mod == "AuctionDB" and key == "lastCompleteScanTime" then return staleLocalTs end
+        end,
+    }
+    -- Build a price list large enough to require multiple <= 220 byte chunks (> 30 items).
+    local priceEntries = { to36(36917) .. ":" .. to36(18500) .. ":" .. to36(17000) }
+    local added = 0
+    for id in pairs(PF.Data.items) do
+        if id ~= 36917 and added < 40 then
+            table.insert(priceEntries, to36(id) .. ":" .. to36(12345))
+            added = added + 1
+        end
+    end
+    sendChunked("PeerOne", "P;" .. to36(freshSyncTs) .. ";" .. table.concat(priceEntries, ","))
+    equal(Prices.Auction(36917), 18500, "newer synced auction price wins over older local TSM scan")
+    local age, src = Prices.ScanAge()
+    assert(src and src:find("Sync", 1, true) and age <= 120, "ScanAge reports synced source and fresh age: " .. tostring(src))
+    _G.TSMAPI = nil
+
+    -- 5. Mesh relay (Acc1 -> Acc2 -> Acc3) + combat pause + strict <= 220-byte chunk check + throttle.
+    slash("sync add PeerTwo")
+    for _ = 1, 20 do Client.Wait(0.5) end -- flush initial Sync.Now + storage debounce before combat test
+    Client.friends = { { "PeerOne", false }, { "PeerTwo", true } } -- only PeerTwo online now
+    wipe(Client.addonMessages)
+    -- Put client in combat BEFORE PeerTwo sends an empty digest -> outbox queues but sends NOTHING in combat!
+    Client.inCombat = true
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;b1;1;1;D1;H;0;", "WHISPER", "PeerTwo")
+    Client.Wait(3)
+    equal(#Client.addonMessages, 0, "zero addon messages sent while InCombatLockdown")
+    assert(Sync.QueueSize() >= 4, "mesh queued digest reply, AltOne, Hero and multi-chunk prices")
+
+    -- Combat ends -> queued chunks drain at <= 2.5 packets/sec and every single packet is <= 220 bytes.
+    Client.inCombat = false
+    Client.Fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 40 do Client.Wait(0.45) end
+    equal(Sync.QueueSize(), 0, "all queued mesh packets drained after combat")
+    assert(#Client.addonMessages >= 4, "relayed digest + characters + prices to PeerTwo")
+    local reassembled, foundAltOne, foundPrices = {}, false, false
+    for _, m in ipairs(Client.addonMessages) do
+        equal(m.prefix, "PFG1", "correct prefix")
+        equal(m.channel, "WHISPER", "directed whisper to online trusted peer")
+        equal(m.target, "PeerTwo", "sent to PeerTwo")
+        assert(#m.msg <= 220, "every addon packet strictly <= 220 bytes, got " .. #m.msg)
+        local id, idx, tot, chunk = m.msg:match("^M;([^;]+);(%d+);(%d+);(.*)$")
+        assert(id, "valid chunk envelope")
+        reassembled[id] = reassembled[id] or { tot = tonumber(tot), parts = {} }
+        reassembled[id].parts[tonumber(idx)] = chunk
+    end
+    for _, msg in pairs(reassembled) do
+        local full = table.concat(msg.parts)
+        if full:find("^C;AltOne;") then foundAltOne = true end
+        if full:find("^P;" .. to36(freshSyncTs) .. ";") then foundPrices = true end
+    end
+    assert(foundAltOne, "mesh relayed AltOne from Acc1 to Acc3 (PeerTwo)")
+    assert(foundPrices, "mesh relayed synced auction prices to Acc3 (PeerTwo)")
+
+    -- 6. Identical digest timestamps produce only a compact D2 ping (no redundant C or P resend).
+    wipe(Client.addonMessages)
+    local sameDigest = "M;c1;1;1;D1;H;" .. to36(freshSyncTs) .. ";AltOne:" .. to36(seenAlt) .. ":" .. to36(seenAlt)
+        .. ",Hero:" .. to36(ProfessionForgeDB.characters.Realm.Hero.seen or 0) .. ":" .. to36(ProfessionForgeDB.characters.Realm.Hero.mailSeen or 0)
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", sameDigest, "WHISPER", "PeerTwo")
+    for _ = 1, 5 do Client.Wait(0.5) end
+    equal(#Client.addonMessages, 1, "identical digest sends only one compact D2 reply")
+    assert(Client.addonMessages[1].msg:find("D2;", 1, true), "single reply is D2")
+
+    -- 7. Slash commands & Settings UI integration + cleanup.
+    slash("sync list")
+    slash("sync now")
+    press("Settings")
+    assert(Client.Visible(PF.L["Trusted character"]), "Settings shows Account sync section")
+    press("Settings")
+    slash("sync remove PeerOne")
+    slash("sync remove PeerTwo")
+    equal(#Sync.Peers(), 0, "peers cleaned up")
+    ProfessionForgeDB.characters.Realm.AltOne = nil
+    ProfessionForgeDB.syncPrices = {}
+    wipe(Client.skills)
+    wipe(Client.friends)
+    wipe(Client.addonMessages)
+    Storage.Invalidate()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

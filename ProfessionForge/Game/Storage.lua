@@ -5,12 +5,41 @@ local Storage = PF.Game.Storage
 
 local BOUND = 9 -- field of PF.Data.items: cannot be given to another character
 
+-- Spell IDs whose localized names (GetSpellInfo) match SkillLine.dbc in both enUS and ruRU (11 crafting + 3 gathering).
+local SKILL_SPELLS = {
+    [171] = 2259,  -- Alchemy
+    [164] = 2018,  -- Blacksmithing
+    [333] = 7411,  -- Enchanting
+    [202] = 4036,  -- Engineering
+    [773] = 45357, -- Inscription
+    [755] = 25229, -- Jewelcrafting
+    [165] = 2108,  -- Leatherworking
+    [197] = 3908,  -- Tailoring
+    [186] = 2575,  -- Mining
+    [185] = 2550,  -- Cooking
+    [129] = 3273,  -- First Aid
+    [182] = 9134,  -- Herbalism
+    [393] = 8613,  -- Skinning
+    [356] = 7620,  -- Fishing
+}
+
 -- The client knows only the bags and the bank of the character that is played. Everything else is what the addon
 -- saw last: the bags and the bank of other characters when they were played, the mail when a mailbox was open.
 local own       -- record of this character in Core.account.characters
 local elsewhere -- [item] = amount outside the own bags and bank; nil: count again
-local reagentSet
+local reagentSet, skillByName
 local dirty, dirtyFull = false, false
+
+local function skillMap()
+    if not skillByName then
+        skillByName = {}
+        for line, spell in pairs(SKILL_SPELLS) do
+            local name = GetSpellInfo(spell)
+            if name then skillByName[name] = line end
+        end
+    end
+    return skillByName
+end
 
 local function reagents()
     if not reagentSet then
@@ -23,7 +52,8 @@ end
 -- Characters that can send their items here: same realm, same faction.
 local function reachable()
     local out = {}
-    for name, record in pairs(Core.account.characters[GetRealmName()]) do
+    if not own then return out end
+    for name, record in pairs(Core.account.characters[GetRealmName()] or {}) do
         if record.faction == own.faction then out[name] = record end
     end
     return out
@@ -35,8 +65,8 @@ local function eachPlace(item, add)
     for name, record in pairs(reachable()) do
         local allowed = record == own or Core.Option("altsCount") and not (info and info[BOUND])
         if allowed then
-            if record ~= own and record.items[item] then add(name, record, record.items[item], false) end
-            if Core.Option("mailCounts") and record.mail[item] then add(name, record, record.mail[item], true) end
+            if record ~= own and record.items and record.items[item] then add(name, record, record.items[item], false) end
+            if Core.Option("mailCounts") and record.mail and record.mail[item] then add(name, record, record.mail[item], true) end
         end
     end
 end
@@ -68,6 +98,73 @@ function Storage.Holders(item)
     return out
 end
 
+-- Current character's skill and cap for any crafting or gathering profession, or nil when not learned.
+function Storage.OwnSkill(line)
+    local rec = own and own.professions and own.professions[line]
+    if rec then return rec[1], rec[2] end
+    local state = PF.Game.TradeSkill and PF.Game.TradeSkill.State(line)
+    if state then return state.rank, state.max end
+    return nil, nil
+end
+
+-- All same-realm, same-faction characters (including synced accounts) that have `line` at >= `minSkill`.
+function Storage.WhoHasProfession(line, minSkill)
+    local out, floorSkill = {}, minSkill or 1
+    if not own then return out end
+    for name, record in pairs(reachable()) do
+        local prof = record.professions and record.professions[line]
+        if prof and prof[1] >= floorSkill then
+            table.insert(out, { name = name, skill = prof[1], max = prof[2] or 75, own = record == own })
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.own ~= b.own then return a.own end
+        if a.skill ~= b.skill then return a.skill > b.skill end
+        return a.name < b.name
+    end)
+    return out
+end
+
+-- All same-realm, same-faction character records (used by Game/Sync for digest and mesh relay).
+function Storage.RealmCharacters()
+    return reachable()
+end
+
+-- Merges a remote character snapshot received via Game/Sync. Never overwrites the active player character.
+function Storage.MergeRemote(name, remote)
+    if not own or not name or name == "" or name == UnitName("player") then return false end
+    if remote.faction ~= own.faction then return false end
+    local realm = Core.account.characters[GetRealmName()]
+    local cur = realm[name]
+    local changed = false
+    if not cur then
+        cur = { faction = remote.faction, items = {}, mail = {}, professions = {}, seen = 0, mailSeen = 0 }
+        realm[name] = cur
+    end
+    if (remote.seen or 0) > (cur.seen or 0) then
+        cur.faction = remote.faction
+        cur.items = remote.items or {}
+        cur.professions = remote.professions or {}
+        cur.seen = remote.seen
+        changed = true
+    end
+    if (remote.mailSeen or 0) > (cur.mailSeen or 0) then
+        cur.mail = remote.mail or {}
+        cur.mailSeen = remote.mailSeen
+        changed = true
+    end
+    if changed then
+        elsewhere = nil
+        Core.Emit("STORAGE_CHANGED")
+    end
+    return changed
+end
+
+function Storage.Invalidate()
+    elsewhere = nil
+    Core.Emit("STORAGE_CHANGED")
+end
+
 -- For a character that was deleted or renamed. Returns false when there is no such record.
 function Storage.Forget(name)
     local realm = Core.account.characters[GetRealmName()]
@@ -75,6 +172,50 @@ function Storage.Forget(name)
     realm[name], elsewhere = nil, nil
     Core.Emit("STORAGE_CHANGED")
     return true
+end
+
+-- Records all learned crafting and gathering professions via GetSkillLineInfo plus cached trade states.
+local function rememberProfessions()
+    if not own then return end
+    own.professions = own.professions or {}
+    local map, scanned, found = skillMap(), {}, 0
+    for i = 1, (GetNumSkillLines() or 0) do
+        local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
+        if not isHeader and name and rank and maxRank then
+            found = found + 1
+            local line = map[name]
+            if line then scanned[line] = { rank, maxRank } end
+        end
+    end
+    local changed = false
+    if found > 0 then
+        for line, pair in pairs(scanned) do
+            local prev = own.professions[line]
+            if not prev or prev[1] ~= pair[1] or prev[2] ~= pair[2] then
+                own.professions[line] = pair
+                changed = true
+            end
+        end
+        for line in pairs(own.professions) do
+            if not scanned[line] and not (Core.char and Core.char.trades and Core.char.trades[line]) then
+                own.professions[line] = nil
+                changed = true
+            end
+        end
+    end
+    for line, state in pairs(Core.char and Core.char.trades or {}) do
+        if state.rank and state.max then
+            local prev = own.professions[line]
+            if not prev or prev[1] ~= state.rank or prev[2] ~= state.max then
+                own.professions[line] = { state.rank, state.max }
+                changed = true
+            end
+        end
+    end
+    if changed then
+        own.seen = time()
+        Core.Emit("STORAGE_CHANGED")
+    end
 end
 
 -- Full scan checks all ~1,200 reagents (used once at login/bank/logout or when bag slots are unavailable).
@@ -137,17 +278,32 @@ end
 Core.On("READY", function()
     local realms, realm, name = Core.account.characters, GetRealmName(), UnitName("player")
     realms[realm] = realms[realm] or {}
-    realms[realm][name] = realms[realm][name] or { items = {}, mail = {} }
+    realms[realm][name] = realms[realm][name] or { items = {}, mail = {}, professions = {} }
     own = realms[realm][name]
+    own.professions = own.professions or {}
     own.faction = UnitFactionGroup("player")
+    rememberProfessions()
 end)
 Core.On("OPTION_CHANGED", function() elsewhere = nil end)
 Core.On("BAGS_CHANGED", function() scheduleSave(false) end)
+Core.On("TRADE_OPENED", rememberProfessions)
+Core.On("TRADE_CHANGED", rememberProfessions)
+Core.OnEvent("SKILL_LINES_CHANGED", rememberProfessions)
 Core.OnEvent("BANKFRAME_OPENED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYERBANKSLOTS_CHANGED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYER_REGEN_ENABLED", function() if dirty then rememberItems(dirtyFull) end end)
-Core.OnEvent("PLAYER_LOGOUT", function() if own then rememberItems(true) end end)
-Core.OnEvent("PLAYER_ENTERING_WORLD", function() if own then own.faction = UnitFactionGroup("player") end end)
+Core.OnEvent("PLAYER_LOGOUT", function()
+    if own then
+        rememberProfessions()
+        rememberItems(true)
+    end
+end)
+Core.OnEvent("PLAYER_ENTERING_WORLD", function()
+    if own then
+        own.faction = UnitFactionGroup("player")
+        rememberProfessions()
+    end
+end)
 
 -- Outside an open mailbox the client reports no letters.
 local mailbox = false

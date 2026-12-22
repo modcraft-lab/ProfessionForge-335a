@@ -396,8 +396,46 @@ end
 ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 end, os.date
 Client.letters, Client.side, Client.completedQuests, Client.questLog = {}, "Horde", {}, {}
 Client.race, Client.class = "BloodElf", "PALADIN"
+Client.skills, Client.friends, Client.guild, Client.party, Client.raid, Client.addonMessages = {}, {}, {}, {}, {}, {}
 function GetRealmName() return "Realm" end
-function UnitName(unit) return unit == "npc" and Client.trainer and Client.trainer.name or "Hero" end
+function UnitName(unit)
+    if unit == "npc" then return Client.trainer and Client.trainer.name end
+    local pi = type(unit) == "string" and tonumber(unit:match("^party(%d+)$"))
+    if pi then return Client.party[pi] and Client.party[pi].name end
+    return Client.playerName or "Hero"
+end
+function UnitIsConnected(unit)
+    local pi = type(unit) == "string" and tonumber(unit:match("^party(%d+)$"))
+    if pi then return Client.party[pi] and Client.party[pi].online == true end
+    return true
+end
+function GetNumSkillLines() return #Client.skills end
+function GetSkillLineInfo(i)
+    local s = Client.skills[i]
+    if s then return s[1], s[2], s[3], s[4], 0, 0, s[5] end
+end
+function GetNumFriends() return #Client.friends end
+function GetFriendInfo(i)
+    local f = Client.friends[i]
+    if f then return f[1], 80, "Mage", "Dalaran", f[2] end
+end
+function ShowFriends() end
+function IsInGuild() return #Client.guild > 0 end
+function GetNumGuildMembers() return #Client.guild end
+function GetGuildRosterInfo(i)
+    local g = Client.guild[i]
+    if g then return g[1], "Member", 1, 80, "Mage", "Dalaran", "", "", g[2] end
+end
+function GuildRoster() end
+function GetNumPartyMembers() return #Client.party end
+function GetNumRaidMembers() return #Client.raid end
+function GetRaidRosterInfo(i)
+    local r = Client.raid[i]
+    if r then return r[1], 0, 1, 80, "Mage", "MAGE", "Dalaran", r[2] end
+end
+function SendAddonMessage(prefix, msg, channel, target)
+    table.insert(Client.addonMessages, { prefix = prefix, msg = msg, channel = channel, target = target, at = Client.now })
+end
 function UnitFactionGroup() return Client.side end
 function UnitRace() return Client.race, Client.race end
 function UnitClass() return Client.class, Client.class end

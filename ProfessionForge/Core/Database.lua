@@ -106,6 +106,8 @@ function Core.LoadDatabase()
     account.profiles = account.profiles or { [FIRST] = { language = account.language, scale = account.scale, opacity = account.opacity, options = account.options } }
     account.language, account.scale, account.opacity, account.options = nil, nil, nil, nil
     account.characters = account.characters or {}
+    account.syncPeers = account.syncPeers or {}
+    account.syncPrices = account.syncPrices or {}
     account.audit = account.audit or {
         recipes = {}, trainers = {}, merchants = {}, skillups = {},
         checked = { recipes = {}, trainers = {}, merchants = {} },

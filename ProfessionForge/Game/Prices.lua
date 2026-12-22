@@ -8,11 +8,28 @@ local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
 local QUALITY, CLASS, ITEM_LEVEL, SELL = 2, 3, 6, 8 -- fields of PF.Data.items
 local TSM_SOURCES = { "DBMarket", "DBMinBuyout", "DBHistorical" }
 
--- The auction price that another addon has seen, or nil. TradeSkillMaster (AuctionDB) first, then Auctionator.
--- Their prices come from their own scans of the auction house; the option "auctionPrices" turns this off.
--- Their errors stay with them: a broken price addon must not stop this one.
-function Prices.Auction(item)
-    if not PF.Core.Option("auctionPrices") then return end
+local function syncKey()
+    local faction, realm = UnitFactionGroup("player"), GetRealmName()
+    return faction and realm and (faction .. "-" .. realm) or nil
+end
+
+local function syncBucket()
+    local account = PF.Core.account
+    local key = account and account.syncPrices and syncKey()
+    local b = key and account.syncPrices[key]
+    return b and b.items and next(b.items) ~= nil and b or nil
+end
+
+local function localScanTime()
+    local tsm = _G["TSMAPI"]
+    if tsm and tsm.ModuleAPI then
+        local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
+        if ok and type(ts) == "number" and ts > 0 then return ts end
+    end
+    return nil
+end
+
+local function localAuction(item)
     local tsm = _G["TSMAPI"]
     if tsm and tsm.GetItemValue then
         for _, source in ipairs(TSM_SOURCES) do
@@ -28,8 +45,37 @@ function Prices.Auction(item)
     end
 end
 
+local function syncedAuction(item, bucket)
+    local entry = bucket and bucket.items[item]
+    if not entry then return nil end
+    if type(entry) == "table" then
+        return (entry[1] and entry[1] > 0 and entry[1]) or (entry[2] and entry[2] > 0 and entry[2]) or nil
+    end
+    return entry > 0 and entry or nil
+end
+
+local function preferSynced(bucket)
+    if not bucket or not (bucket.scanTime and bucket.scanTime > 0) then return false end
+    local hasLocal = _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
+    if not hasLocal then return true end
+    local localTs = localScanTime()
+    return not localTs or bucket.scanTime > localTs
+end
+
+-- The auction price from local TradeSkillMaster/Auctionator or cross-account Sync (whichever scan is newer).
+-- Errors in foreign addons stay with them: a broken price addon must not stop this one.
+function Prices.Auction(item)
+    if not PF.Core.Option("auctionPrices") then return end
+    local bucket = syncBucket()
+    if preferSynced(bucket) then
+        return syncedAuction(item, bucket) or localAuction(item)
+    end
+    return localAuction(item) or syncedAuction(item, bucket)
+end
+
 function Prices.HasAuctionData()
-    return PF.Core.Option("auctionPrices") and (_G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil)
+    return PF.Core.Option("auctionPrices")
+        and (_G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil or syncBucket() ~= nil)
 end
 
 local STALE_SCAN = 3 * 86400 -- 3 days: AuctionDB market value degrades quickly when older
@@ -37,18 +83,79 @@ local STALE_SCAN = 3 * 86400 -- 3 days: AuctionDB market value degrades quickly 
 -- Returns (ageSeconds, sourceName) for the active auction price source when known.
 function Prices.ScanAge()
     if not PF.Core.Option("auctionPrices") then return nil, nil end
-    local tsm = _G["TSMAPI"]
-    if tsm then
-        if tsm.ModuleAPI then
-            local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
-            if ok and type(ts) == "number" and ts > 0 then
-                return math.max(0, time() - ts), "TSM"
-            end
-        end
+    local bucket = syncBucket()
+    local localTs = localScanTime()
+    if preferSynced(bucket) then
+        local label = bucket.from and ("Sync (" .. bucket.from .. ")") or "Sync"
+        return math.max(0, time() - bucket.scanTime), label
+    end
+    if _G["TSMAPI"] then
+        if localTs then return math.max(0, time() - localTs), "TSM" end
         return nil, "TSM"
     end
     if _G["Atr_GetAuctionBuyout"] then return nil, "Auctionator" end
     return nil, nil
+end
+
+-- Timestamp of the newest auction prices this client can offer to trusted peers (local scan or relayed sync).
+function Prices.BestScanTime()
+    local localTs = localScanTime() or 0
+    local bucket = syncBucket()
+    local syncTs = bucket and bucket.scanTime or 0
+    if localTs >= syncTs and localTs > 0 then return localTs end
+    return syncTs
+end
+
+-- Compact export of profession item prices ({ [itemID] = { market, minBuyout } }) and their scanTime for Game/Sync.
+function Prices.ExportForSync()
+    local localTs = localScanTime() or 0
+    local bucket = syncBucket()
+    local syncTs = bucket and bucket.scanTime or 0
+    if syncTs > localTs and bucket then
+        return syncTs, bucket.items
+    end
+    local tsm, auctionator = _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
+    if localTs <= 0 and not (tsm or auctionator) then return 0, nil end
+    local out, count = {}, 0
+    for item in pairs(PF.Data.items) do
+        local mkt, minB
+        if tsm and tsm.GetItemValue then
+            local ok1, v1 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
+            if ok1 and type(v1) == "number" and v1 > 0 then mkt = math.floor(v1 + 0.5) end
+            local ok2, v2 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMinBuyout")
+            if ok2 and type(v2) == "number" and v2 > 0 then minB = math.floor(v2 + 0.5) end
+            if not mkt and not minB then
+                local ok3, v3 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBHistorical")
+                if ok3 and type(v3) == "number" and v3 > 0 then mkt = math.floor(v3 + 0.5) end
+            end
+        elseif auctionator then
+            local _, link = GetItemInfo(item)
+            if link then
+                local ok, v = pcall(auctionator, link)
+                if ok and type(v) == "number" and v > 0 then mkt = math.floor(v + 0.5) end
+            end
+        end
+        if mkt or minB then
+            out[item] = { mkt or minB, minB or mkt }
+            count = count + 1
+        end
+    end
+    if count == 0 then return 0, nil end
+    return localTs > 0 and localTs or time(), out
+end
+
+-- Stores newer auction prices received via Game/Sync for the current faction+realm.
+function Prices.MergeSynced(scanTime, from, items)
+    local key = syncKey()
+    if not key or not PF.Core.account or not scanTime or scanTime <= 0 or not items or next(items) == nil then
+        return false
+    end
+    PF.Core.account.syncPrices = PF.Core.account.syncPrices or {}
+    local cur = PF.Core.account.syncPrices[key]
+    if cur and (cur.scanTime or 0) >= scanTime then return false end
+    PF.Core.account.syncPrices[key] = { scanTime = scanTime, from = from, items = items }
+    PF.Core.Emit("PLAN_CHANGED")
+    return true
 end
 
 function Prices.IsScanStale()

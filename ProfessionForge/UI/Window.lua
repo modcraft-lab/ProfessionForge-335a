@@ -384,7 +384,7 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED", "SYNC_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
 
@@ -394,6 +394,7 @@ SLASH_PROFESSIONFORGE2 = "/professionforge"
 SlashCmdList["PROFESSIONFORGE"] = function(command)
     local lower = command:lower()
     local language, forget = LANGUAGES[lower], command:match("^forget%s+(%S+)")
+    local syncCmd, syncArg = command:match("^sync%s+(%S+)%s*(.*)$")
     if language then
         Core.profile.language = language
         Locales.SetLanguage(language)
@@ -401,6 +402,26 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
     elseif forget then
         local done = PF.Game.Storage.Forget(forget)
         print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))
+    elseif lower == "sync" or (syncCmd and syncCmd:lower() == "list") then
+        local peers = PF.Game.Sync.Peers()
+        if #peers == 0 then
+            print("ProfessionForge: " .. L["No trusted characters"])
+        else
+            local parts = {}
+            for _, p in ipairs(peers) do
+                table.insert(parts, p.name .. " (" .. L[p.online and "online" or "offline"] .. ")")
+            end
+            print("ProfessionForge: " .. L["Trusted characters: %s"]:format(table.concat(parts, ", ")))
+        end
+    elseif syncCmd and syncCmd:lower() == "add" and syncArg ~= "" then
+        local ok = PF.Game.Sync.AddPeer(syncArg)
+        print("ProfessionForge: " .. (ok and L["%s added to sync"] or L["Cannot add %s to sync"]):format(syncArg))
+    elseif syncCmd and syncCmd:lower() == "remove" and syncArg ~= "" then
+        local ok = PF.Game.Sync.RemovePeer(syncArg)
+        print("ProfessionForge: " .. (ok and L["%s removed from sync"] or L["%s is not in sync list"]):format(syncArg))
+    elseif syncCmd and syncCmd:lower() == "now" then
+        local n = PF.Game.Sync.Now(true)
+        print("ProfessionForge: " .. L["Sync requested (%d online)"]:format(n))
     elseif lower == "audit clear" then
         PF.Game.Audit.Clear()
         print("ProfessionForge: " .. L["Audit log cleared"])
