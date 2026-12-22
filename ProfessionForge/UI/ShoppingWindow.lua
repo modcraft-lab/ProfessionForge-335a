@@ -5,10 +5,42 @@ local Queue, Plan, Shopping, Bags, Storage = PF.Game.Queue, PF.Game.Plan, PF.Gam
 
 -- The list opens by itself in these places.
 local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
+local DEF_W, DEF_H = G.column + 2 * G.margin, 436
+local MIN_W, MIN_H, MAX_W, MAX_H = 336, 260, 640, 720
+local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local window
 local openedHere -- the place that opened the window, so it closes together with that place
 local mode, planLine, planStage = "queue", nil, nil
+
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, math.floor((v or lo) + 0.5))) end
+
+local function updateTitle()
+    if not window then return end
+    local maxW = math.max(120, (window:GetWidth() or DEF_W) - 56)
+    if mode == "plan" and planLine then
+        local profName = Locales.Name("professions", planLine)
+        if planStage then
+            local low = planStage == 1 and 1 or (planStage - 1) * 75
+            profName = profName .. " (" .. low .. "–" .. (planStage * 75) .. ")"
+        end
+        window.title:SetText(UI.FitName(window.title, maxW, L["Plan: %s"], profName))
+    else
+        window.title:SetText(L["Shopping list"])
+    end
+end
+
+local function syncSize()
+    if not window then return end
+    local w = window:GetWidth() or DEF_W
+    local inner = math.max(240, w - 2 * G.margin - 16)
+    window.legend(inner)
+    window.hint:SetWidth(inner)
+    window.empty:SetWidth(math.max(160, inner - 40))
+    window.go:SetWidth(math.max(180, w - 44))
+    updateTitle()
+    if window.list.values then window.list:SetValues(window.list.values, true) end
+end
 
 local function currentRows()
     if mode == "plan" and planLine then
@@ -46,18 +78,9 @@ local function refresh()
     local place = Shopping.Place()
     local offers, cost = Shopping.Offers(missing)
     window.missing, window.take, window.offers = missing, take, offers
-    if mode == "plan" and planLine then
-        local profName = Locales.Name("professions", planLine)
-        if planStage then
-            local low = planStage == 1 and 1 or (planStage - 1) * 75
-            profName = profName .. " (" .. low .. "–" .. (planStage * 75) .. ")"
-        end
-        window.title:SetText(UI.FitName(window.title, G.column - 44, L["Plan: %s"], profName))
-    else
-        window.title:SetText(L["Shopping list"])
-    end
+    updateTitle()
     window.list:SetValues(rows, true)
-    window.legend()
+    window.legend(math.max(240, (window:GetWidth() or DEF_W) - 2 * G.margin - 16))
     local emptyText = mode == "plan" and L["Everything for the plan is in the bags."] or L["Everything for the queue is in the bags."]
     window.empty:SetText(#window.list.values == 0 and emptyText or "")
 
@@ -80,8 +103,14 @@ end
 
 local function create()
     window = UI.Panel(UIParent, "ProfessionForgeShopping", true)
-    window:SetWidth(G.column + 2 * G.margin)
-    window:SetHeight(436)
+    local saved = Core.char.shoppingSize
+    local initW = saved and clamp(saved[1], MIN_W, MAX_W) or DEF_W
+    local initH = saved and clamp(saved[2], MIN_H, MAX_H) or DEF_H
+    window:SetWidth(initW)
+    window:SetHeight(initH)
+    window:SetResizable(true)
+    window:SetMinResize(MIN_W, MIN_H)
+    window:SetMaxResize(MAX_W, MAX_H)
     window:SetFrameStrata("DIALOG")
     UI.Movable(window, "shoppingPosition", { "RIGHT", "RIGHT", -60, 40 })
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
@@ -141,10 +170,10 @@ local function create()
     window.empty = UI.Lines(window.list, G.inner - 40, nil, C.muted, "CENTER")
     window.empty:SetPoint("TOP", 0, -40)
 
-    window.legend = UI.PlaceLegend(window, G.margin + 8, 76, G.inner, { "bags", "bank", "others", "vendor" })
-    window.hint = UI.Lines(window, G.inner, nil, C.muted, "CENTER")
+    window.legend = UI.PlaceLegend(window, G.margin + 8, 76, math.max(240, initW - 2 * G.margin - 16), { "bags", "bank", "others", "vendor" })
+    window.hint = UI.Lines(window, math.max(240, initW - 2 * G.margin - 16), nil, C.muted, "CENTER")
     window.hint:SetPoint("BOTTOM", 0, 42)
-    window.go = UI.Button(window, G.column, function()
+    window.go = UI.Button(window, math.max(180, initW - 44), function()
         local place = Shopping.Place()
         if place == "merchant" then
             Shopping.Buy(window.missing)
@@ -155,6 +184,61 @@ local function create()
         end
     end)
     window.go:SetPoint("BOTTOM", 0, 12)
+
+    -- Bottom-right diagonal bronze-gold resize grip: drag to resize width/height, right-click to reset.
+    local grip = CreateFrame("Frame", nil, window)
+    grip:SetWidth(16)
+    grip:SetHeight(16)
+    grip:SetPoint("BOTTOMRIGHT", -3, 3)
+    grip:EnableMouse(true)
+    local lines = {}
+    for _, seg in ipairs({ { 10, 2 }, { 6, 2 }, { 2, 2 } }) do
+        local n = seg[1]
+        for k = 0, n - 1 do
+            local px = grip:CreateTexture(nil, "OVERLAY")
+            px:SetTexture(FLAT)
+            px:SetWidth(1)
+            px:SetHeight(1)
+            px:SetPoint("BOTTOMRIGHT", -(seg[2] + k), seg[2] + n - 1 - k)
+            px:SetVertexColor(unpack(C.buttonEdge))
+            table.insert(lines, px)
+        end
+    end
+    local function paintGrip(color)
+        for _, px in ipairs(lines) do px:SetVertexColor(unpack(color)) end
+    end
+    grip:SetScript("OnEnter", function(self)
+        paintGrip(C.activeEdge)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["Drag: resize the window"], unpack(C.title))
+        GameTooltip:AddLine(L["Right click: default size"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function()
+        paintGrip(C.buttonEdge)
+        GameTooltip:Hide()
+    end)
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button == "LeftButton" then
+            window:StartSizing("BOTTOMRIGHT")
+        elseif button == "RightButton" then
+            window:SetWidth(DEF_W)
+            window:SetHeight(DEF_H)
+            Core.char.shoppingSize = nil
+            UI.Pin(window, "shoppingPosition")
+            syncSize()
+        end
+    end)
+    grip:SetScript("OnMouseUp", function(_, button)
+        if button ~= "LeftButton" then return end
+        window:StopMovingOrSizing()
+        UI.Pin(window, "shoppingPosition")
+        Core.char.shoppingSize = { clamp(window:GetWidth(), MIN_W, MAX_W), clamp(window:GetHeight(), MIN_H, MAX_H) }
+        syncSize()
+    end)
+    window.grip = grip
+    window:SetScript("OnSizeChanged", syncSize)
+    window:SetScript("OnHide", function(self) self:StopMovingOrSizing() end)
 end
 
 local function open(place, newMode, line, stage)

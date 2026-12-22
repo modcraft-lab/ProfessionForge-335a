@@ -40,7 +40,8 @@ function UI.List(parent, create, fill, onClick)
     end
 
     function list:Draw()
-        for i = 1, visible() do
+        local shown = visible()
+        for i = 1, shown do
             local row = self.rows[i] or newRow(i)
             self.rows[i] = row
             row.value = self.values[i + self.offset]
@@ -51,6 +52,7 @@ function UI.List(parent, create, fill, onClick)
                 fill(row, row.value)
             end
         end
+        for i = shown + 1, #self.rows do self.rows[i]:Hide() end
     end
 
     bar:SetScript("OnValueChanged", function(_, value)

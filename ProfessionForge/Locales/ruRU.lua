@@ -390,4 +390,6 @@ PF.Locales.strings.ruRU = {
     ["Click: switch this step to %s"] = "Клик: переключить шаг на «%s»",
     ["Alternatives for step %d-%d"] = "Альтернативы (шаг %d–%d)",
     ["Alternative materials (optional)"] = "Альтернативы (на замену)",
+    ["Drag: resize the window"] = "Потянуть: изменить размер окна",
+    ["Right click: default size"] = "Правый клик: стандартный размер",
 }

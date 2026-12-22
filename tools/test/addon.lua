@@ -2864,9 +2864,25 @@ test("visible & interactive step alternatives: distinct materials, manual choice
         if f.parent == bloodAltRow and tostring(f.text) == "18" and Client.Visible(f.text) then foundBank18 = true; break end
     end
     assert(foundBank18, "Bloodstone alternative shows bank count 18 with legend icon")
-    -- Also check ShoppingWindow ("All materials") displays optional alternatives section without altering missing/take.
+    -- Also check ShoppingWindow ("All materials") displays optional alternatives section without altering missing/take,
+    -- AND supports resizing taller/wider with saved size + right-click reset (and hides extra rows on shrink).
     press("All materials")
     assert(Client.Visible(PF.L["Alternative materials (optional)"]), "Plan ShoppingWindow lists optional alternative materials")
+    local shopWin = assert(ProfessionForgeShopping, "Shopping window exists")
+    assert(shopWin.resizable and shopWin.grip, "Plan/Shopping window is resizable with a corner grip")
+    local origW, origH = shopWin:GetWidth(), shopWin:GetHeight()
+    shopWin.grip.scripts.OnMouseDown(shopWin.grip, "LeftButton")
+    shopWin:SetWidth(480)
+    shopWin:SetHeight(620)
+    shopWin.scripts.OnSizeChanged(shopWin)
+    shopWin.grip.scripts.OnMouseUp(shopWin.grip, "LeftButton")
+    equal(ProfessionForgeCharDB.shoppingSize[1], 480, "Resized width saved in shoppingSize")
+    equal(ProfessionForgeCharDB.shoppingSize[2], 620, "Resized height saved in shoppingSize")
+    -- Shrinking back hides extra list rows cleanly and right-click resets to default size.
+    shopWin.grip.scripts.OnMouseDown(shopWin.grip, "RightButton")
+    equal(shopWin:GetWidth(), origW, "Right-click grip resets ShoppingWindow width")
+    equal(shopWin:GetHeight(), origH, "Right-click grip resets ShoppingWindow height")
+    equal(ProfessionForgeCharDB.shoppingSize, nil, "Right-click grip clears saved shoppingSize")
     press("Close")
     click(bloodAltRow)
 

@@ -68,6 +68,10 @@ function Widget:GetAttribute(key) return self.attributes and self.attributes[key
 function Widget:GetMinMaxValues() return self.min or 0, self.max or 0 end
 function Widget:SetHeight(height) self.height = height end
 function Widget:SetWidth(width) self.width = width end
+function Widget:SetResizable(v) self.resizable = v end
+function Widget:SetMinResize(w, h) self.minW, self.minH = w, h end
+function Widget:SetMaxResize(w, h) self.maxW, self.maxH = w, h end
+function Widget:StartSizing() end
 function Widget:ClearAllPoints() self.points = {} end
 -- SetPoint(point, [relative frame, [relative point,]] [x, y])
 function Widget:SetPoint(point, relative, relativePoint, x, y)
