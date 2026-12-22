@@ -2398,7 +2398,27 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     equal(src, "TSM", "detects TSM source")
     assert(age >= 10 * 86400 - 5 and Prices.IsScanStale(), "10-day scan is marked stale")
     PF.UI.OpenProfession(JEWELCRAFTING)
-    assert(Client.Visible(PF.L["Skill stages"]), "left Rank Stages column shown")
+    -- Six strictly equal horizontal rank cards sit left-to-right under the SkillRuler, and the route climbs bottom-to-top.
+    local prevCardR, cardTop
+    for _, rName in ipairs({ "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }) do
+        local c = assert(Client.Visible(PF.L[rName]), "horizontal rank card shown: " .. rName).parent
+        equal(c.width, 170, "equal horizontal rank card width: " .. rName)
+        local l, _, r, t = Client.Rect(c)
+        assert(not cardTop or math.abs(t - cardTop) < 0.01, "all 6 rank cards share one horizontal row")
+        assert(not prevCardR or l >= prevCardR + 3, "rank cards flow strictly left-to-right: " .. rName)
+        prevCardR, cardTop = r, t
+    end
+    local routeL
+    for _, f in ipairs(Client.frames) do if rawget(f, "lastPos") and f:IsVisible() then routeL = f; break end end
+    assert(routeL and #routeL.values >= 2, "route list visible")
+    local topStep, botStep
+    for _, v in ipairs(routeL.values) do
+        if v.from and not v.detail then
+            topStep = topStep or v
+            botStep = v
+        end
+    end
+    assert(topStep and botStep and topStep.from > botStep.from, "route climbs bottom-to-top (higher skill at top, current at bottom)")
     local infoBtn = assert(Client.Visible("?"), "info button visible in Levelling header").parent
     infoBtn.scripts.OnEnter(infoBtn)
     equal(GameTooltip.text, PF.L["How the levelling plan works"], "info tooltip title explains algorithm")

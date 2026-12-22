@@ -545,10 +545,11 @@ function UI.BuildPlanStepDetails(line, step)
 end
 
 -- Renders one inline expanded detail row (reagent, clickable alternative recipe, alternative header, or info text).
-function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
+-- Route climbs bottom-to-top, so the trunk passing below an expanded step connects downward to earlier step (pos - 1).
+function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
     local Recipes = PF.Engine.Recipes
     local openedIdx, openedPos = step.detail._index, step.detail._pos or 0
-    local down = openedPos < lastPos and (openedIdx < covered and C.title or aheadColor) or nil
+    local down = openedPos > 1 and (openedIdx <= covered and C.title or aheadColor) or nil
     row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
     row.mark:SetVertexColor(1, 0.75, 0.25, step.altRecipe and 0.14 or 0.10)
     if step.item then

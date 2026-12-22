@@ -5,12 +5,12 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local STAGE_W = 176 -- compact left rank-stages pane
-local ROUTE_W = 520 -- generous middle metro-route pane; right materials pane takes G.column = 348 (176+8+520+8+348 = 1060)
+local ROUTE_W = 564 -- generous left metro-route pane; right materials pane gets 488 px (564 + 8 + 488 = 1060 px, +140 px for materials)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
-local TOP_H = 66    -- summary + mode switches + 1-450 skill ruler across the full width; 66 + G.gap(8) = 74 -> 464 px panes
-local RULER_Y = -35
+local TOP_H = 104   -- summary + mode buttons + 1-450 SkillRuler + 6 horizontal Rank Stage cards (170x44 px) directly underneath
+local RULER_Y = -34
+local CARDS_Y = -52
 local AHEAD = { 0.29, 0.235, 0.13 } -- route line past what bags + bank already cover
 local GATHER_COLOR = { 0.30, 0.78, 0.66 }
 
@@ -28,16 +28,16 @@ end
 
 local function rankName(rank) return L[RANKS[rank.cap / 75]] end
 
--- Full-window 3-column Levelling workspace (Concepts 1 + 3 + 5):
---   Top: summary, By market / Wowhead mode buttons, Wowhead URL copy trigger, Use stock, ?, All materials, and 1-450 SkillRuler.
---   Left (224 px): 6 symmetrical Rank Stage cards (Apprentice 1-75 .. Grand Master 375-450) + overall readiness button.
---   Middle (472 px): Metro route with gold Sequential-Pool readiness line, inline opened step with reagents, and grey excluded recipes.
---   Right (348 px = G.column): Live materials checklist (for the active rank stage or the whole plan) with 3-color bars.
+-- Full-window 2-column Levelling workspace with horizontal Rank Stage strip under the 1-450 SkillRuler:
+--   Top (104 px): summary, By market / Wowhead mode buttons, Guide link, Use stock, ?, All materials,
+--                 1-450 SkillRuler and 6 equal horizontal Rank Stage cards (170x44 px, left-to-right 1 -> 450).
+--   Left (564 px): Metro route climbing bottom-to-top (current skill at bottom -> 450 at top) with inline details.
+--   Right (488 px): Spacious live materials checklist (zero item-name clipping even with all 3 stock badges + checkmark).
 function UI.PlanPanel(parent, onOpen, onSelectProf)
     local view = CreateFrame("Frame", nil, parent)
     local craftView = CreateFrame("Frame", nil, view)
     craftView:SetAllPoints()
-    local plan, line, lastLine, selected, selectedFrom, selectedStage, stepReagents = {}, nil, nil, nil, nil, nil, {}
+    local plan, line, lastLine, lastStage, selected, selectedFrom, selectedStage, stepReagents = {}, nil, nil, nil, nil, nil, nil, {}
     local refresh, list
 
     local gatherView = UI.GatherView(view, function(craftLine)
@@ -95,23 +95,19 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         refresh()
         list:Reveal(step)
     end)
-    ruler:SetPoint("TOPLEFT", 12, RULER_Y)
-    ruler:SetPoint("TOPRIGHT", -12, RULER_Y)
+    ruler:SetPoint("TOPLEFT", 10, RULER_Y)
+    ruler:SetPoint("TOPRIGHT", -10, RULER_Y)
 
-    -- Column 1 (Left): 6 Rank Stage cards + overall readiness / Whole plan button.
-    local stagePane = UI.Panel(craftView)
-    stagePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
-    stagePane:SetPoint("BOTTOMLEFT", 0, 0)
-    stagePane:SetWidth(STAGE_W)
-    local rankCards = UI.RankCards(stagePane, function(stage)
+    -- Six strictly equal horizontal Rank Stage cards (170 x 44 px) sitting directly under the 1-450 SkillRuler.
+    local rankCards = UI.RankCards(topBar, function(stage)
         selectedStage = stage
         refresh()
-    end)
+    end, CARDS_Y)
 
-    -- Column 2 (Middle): Metro route timeline with opened step & excluded recipes.
+    -- Left column (564 px): Metro route climbing bottom-to-top with inline opened step & excluded recipes.
     local routePane = UI.Panel(craftView)
-    routePane:SetPoint("TOPLEFT", stagePane, "TOPRIGHT", G.gap, 0)
-    routePane:SetPoint("BOTTOMLEFT", stagePane, "BOTTOMRIGHT", G.gap, 0)
+    routePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
+    routePane:SetPoint("BOTTOMLEFT", 0, 0)
     routePane:SetWidth(ROUTE_W)
 
     local routeTitle = UI.Text(routePane, "GameFontNormal", C.title)
@@ -187,13 +183,14 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.altCells:Hide()
         badge(row)
         if step.detail then
-            UI.PaintPlanDetailRow(row, step, list.covered or 0, lastPos, AHEAD)
+            UI.PaintPlanDetailRow(row, step, list.covered or 0, AHEAD)
             return
         end
         if idx and pos then
+            -- Route climbs bottom-to-top: pos = 1 (current skill) sits at the bottom, pos = lastPos (450) at the top.
             local covered = list.covered or 0
-            local up = pos > 1 and (idx <= covered and C.title or AHEAD) or nil
-            local down = pos < lastPos and (idx < covered and C.title or AHEAD) or nil
+            local up = pos < lastPos and (idx < covered and C.title or AHEAD) or nil
+            local down = pos > 1 and (idx <= covered and C.title or AHEAD) or nil
             local node = { top = up ~= nil, bottom = down ~= nil, topColor = up, bottomColor = down }
             if step.rank then
                 node.shape, node.rim = "diamond", C.title
@@ -325,15 +322,21 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local addBtn = UI.Button(routePane, 148, function() Queue.Add(selected.recipe, selected.crafts) end)
     local actionRow = { excludeBtn, returnBtn, showBtn, addBtn }
 
-    -- Column 3 (Right, G.column = 348 px): Live Materials Checklist (for the active rank stage or full plan).
+    -- Right column (488 px): Spacious live Materials Checklist + readiness / Whole plan toggle button in header.
     local rightPane = UI.Panel(craftView)
     rightPane:SetPoint("TOPLEFT", routePane, "TOPRIGHT", G.gap, 0)
     rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
 
     local matTitle = UI.Text(rightPane, "GameFontNormal", C.title)
     matTitle:SetPoint("TOPLEFT", 12, -10)
+    local allBtn = UI.Button(rightPane, 118, function()
+        selectedStage = nil
+        refresh()
+    end)
+    allBtn:SetHeight(20)
+    allBtn:SetPoint("TOPRIGHT", -8, -6)
     local matHint = UI.Text(rightPane, nil, C.muted, "RIGHT")
-    matHint:SetPoint("TOPRIGHT", -12, -11)
+    matHint:SetPoint("RIGHT", allBtn, "LEFT", -8, 0)
 
     local matList = UI.MaterialsChecklist(rightPane, function(item) return stepReagents[item] == true end, onOpen, function(entry)
         selectedFrom = entry.altFrom
@@ -341,16 +344,19 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
-    local matEmpty = UI.Lines(matList, G.inner - 24, nil, C.muted, "CENTER")
+    local matEmpty = UI.Lines(matList, 440, nil, C.muted, "CENTER")
     matEmpty:SetPoint("TOP", 0, -60)
-    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, G.inner - 8, { "bags", "bank", "others", "vendor" })
+    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 464, { "bags", "bank", "others", "vendor" })
 
     function refresh()
         line = Core.char.profession
-        if line ~= lastLine then
-            lastLine, selectedStage, selectedFrom = line, nil, nil
+        local switched = line ~= lastLine
+        if switched then
+            lastLine, lastStage, selectedStage, selectedFrom = line, nil, nil, nil
             if wowheadPopup:IsShown() then wowheadPopup:Open(line) end
         end
+        local stageChanged = selectedStage ~= lastStage
+        lastStage = selectedStage
         local isGather = Gather.IsPure(line)
         UI.Toggle(craftView, not isGather)
         UI.Toggle(gatherView, isGather)
@@ -365,17 +371,18 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         for i, s in ipairs(plan) do s._index, s._pos, s._line = i, nil, line end
 
         if selectedStage and (#plan == 0 or from >= selectedStage * 75) then
-            selectedStage = nil
+            selectedStage, lastStage = nil, nil
         end
 
         local covered, stages = Plan.Coverage(plan)
         local stageSteps = Plan.StageSteps(plan, selectedStage)
-        local values = {}
+        -- Display steps climbing bottom-to-top: highest skill (450) at the top, nearest current step at the bottom.
+        local values, nSteps = {}, #stageSteps
         for pos, step in ipairs(stageSteps) do
             step._pos = pos
-            values[pos] = step
+            values[nSteps - pos + 1] = step
         end
-        list.lastPos, list.covered = #stageSteps, covered
+        list.lastPos, list.covered = nSteps, covered
 
         local excluded = {}
         for recipe in pairs(line ~= UI.FAVOURITES and Core.char.excluded[line] or {}) do
@@ -385,22 +392,30 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         if #excluded > 0 then table.insert(values, { heading = true }) end
         for _, entry in ipairs(excluded) do table.insert(values, entry) end
 
+        -- Pick active selection, defaulting to the nearest current step (stageSteps[1], at the bottom of the route).
         local found, byFrom, first
-        for _, step in ipairs(values) do
-            if selected and selected.excluded and step.excluded == selected.excluded then selected = step end
+        for _, step in ipairs(stageSteps) do
             if selectedFrom and step.from == selectedFrom and step.recipe then byFrom = byFrom or step end
             found = found or step == selected
             first = first or (step.recipe or step.gap or step.rank) and step
         end
+        for _, entry in ipairs(excluded) do
+            if selected and selected.excluded and entry.excluded == selected.excluded then
+                selected, found = entry, true
+            end
+        end
         if not found then selected = byFrom or first end
 
+        local lastDetail
         if selected and selected.recipe then
             local at
             for i, step in ipairs(values) do if step == selected then at = i; break end end
             if at then
-                for i, entry in ipairs(UI.BuildPlanStepDetails(line, selected)) do
+                local details = UI.BuildPlanStepDetails(line, selected)
+                for i, entry in ipairs(details) do
                     table.insert(values, at + i, entry)
                 end
+                lastDetail = details[#details]
             end
         elseif selected and selected.gap and line == 186 then
             local at, miningNodes = nil, Gather.MiningGapNodes(selected.from, selected.to, PF.Game.Character.Side())
@@ -408,7 +423,8 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             if at and miningNodes and #miningNodes.zones > 0 then
                 local zn = {}
                 for _, z in ipairs(miningNodes.zones) do table.insert(zn, (Locales.Name("places", z))) end
-                table.insert(values, at + 1, { detail = selected, text = UI.Paint(L["Best farming zones"] .. ": " .. table.concat(zn, ", "), C.enough) })
+                lastDetail = { detail = selected, text = UI.Paint(L["Best farming zones"] .. ": " .. table.concat(zn, ", "), C.enough) }
+                table.insert(values, at + 1, lastDetail)
             end
         end
 
@@ -431,7 +447,21 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
                 for _, ae in ipairs(stepAlts) do table.insert(checklist, ae) end
             end
         end
-        rankCards:Set(hasPlan, from, stages, selectedStage, fullReady, fullTotal)
+        rankCards:Set(hasPlan, from, stages, selectedStage)
+        UI.Toggle(allBtn, hasPlan)
+        if hasPlan then
+            if selectedStage then
+                allBtn.label:SetText(L["Whole plan (%d / %d)"]:format(fullReady, fullTotal))
+                allBtn.hint = L["Show all stages from current skill to 450"]
+            else
+                allBtn.label:SetText(L["Ready: %d / %d"]:format(fullReady, fullTotal))
+                allBtn.hint = L["Materials ready across bags, bank and other characters"]
+            end
+            allBtn:SetWidth(math.max(96, math.ceil(allBtn.label:GetStringWidth()) + 16))
+            local allReady = fullTotal > 0 and fullReady == fullTotal
+            allBtn.textColor = not selectedStage and allReady and C.enough or nil
+            allBtn:SetActive(selectedStage ~= nil)
+        end
 
         local rawMode = Core.Option("planMode") or "cheap"
         local isFish = rawMode == "fish" and line == 185
@@ -531,6 +561,10 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         matLegend(math.max(280, rightPane:GetWidth() - 2 * G.margin - 8))
 
         list:SetValues(values, true)
+        if selected and (switched or stageChanged or not found) then
+            if lastDetail then list:Reveal(lastDetail) end
+            list:Reveal(selected)
+        end
         matList:SetValues(checklist, true)
 
         local usable = selected ~= nil and selected.recipe ~= nil

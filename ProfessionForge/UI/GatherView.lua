@@ -4,10 +4,10 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local STAGE_W = 176
-local ROUTE_W = 520
-local TOP_H = 66
-local RULER_Y = -35
+local ROUTE_W = 564
+local TOP_H = 104
+local RULER_Y = -34
+local CARDS_Y = -52
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local GATHER_COLOR = { 0.30, 0.78, 0.66 }
 local AHEAD = { 0.29, 0.235, 0.13 }
@@ -36,12 +36,12 @@ local function stepTitle(step)
     return ""
 end
 
--- Full 3-column Levelling 1-450 view for the 3 pure gathering professions (Herbalism, Skinning, Fishing),
--- opened directly from the top profession bar and sharing the exact 1 + 3 + 5 geometry (236 + 8 + 460 + 8 + 348 = 1060 px).
+-- Full 2-column Levelling 1-450 view for the 3 pure gathering professions (Herbalism, Skinning, Fishing),
+-- sharing the exact horizontal Rank Stage strip + 564 + 8 + 488 = 1060 px geometry with PlanPanel.
 function UI.GatherView(parent, onJumpCraft)
     local view = CreateFrame("Frame", nil, parent)
     local activeLine = Gather.PURE_LINES[1]
-    local selectedStage, selectedStep, plan = nil, nil, {}
+    local selectedStage, lastStage, selectedStep, plan = nil, nil, nil, {}
     local refresh, list
 
     local topBar = UI.Panel(view)
@@ -62,23 +62,19 @@ function UI.GatherView(parent, onJumpCraft)
         refresh()
         list:Reveal(step)
     end)
-    ruler:SetPoint("TOPLEFT", 12, RULER_Y)
-    ruler:SetPoint("TOPRIGHT", -12, RULER_Y)
+    ruler:SetPoint("TOPLEFT", 10, RULER_Y)
+    ruler:SetPoint("TOPRIGHT", -10, RULER_Y)
 
-    -- Left column (236 px): 6 Rank Stage cards (Apprentice 1-75 .. Grand Master 375-450).
-    local stagePane = UI.Panel(view)
-    stagePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
-    stagePane:SetPoint("BOTTOMLEFT", 0, 0)
-    stagePane:SetWidth(STAGE_W)
-    local rankCards = UI.RankCards(stagePane, function(stage)
+    -- Horizontal Rank Stage strip (6 equal 170x44 px cards directly beneath the 1-450 SkillRuler).
+    local rankCards = UI.RankCards(topBar, function(stage)
         selectedStage = stage
         refresh()
-    end)
+    end, CARDS_Y)
 
-    -- Middle column (460 px): Gathering 1-450 metro route with trainers and gathering tiers.
+    -- Left column (564 px): Gathering 1-450 metro route climbing bottom-to-top.
     local routePane = UI.Panel(view)
-    routePane:SetPoint("TOPLEFT", stagePane, "TOPRIGHT", G.gap, 0)
-    routePane:SetPoint("BOTTOMLEFT", stagePane, "BOTTOMRIGHT", G.gap, 0)
+    routePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
+    routePane:SetPoint("BOTTOMLEFT", 0, 0)
     routePane:SetWidth(ROUTE_W)
     local routeTitle = UI.Text(routePane, "GameFontNormal", C.title)
     routeTitle:SetPoint("TOPLEFT", 12, -10)
@@ -99,8 +95,9 @@ function UI.GatherView(parent, onJumpCraft)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, step)
         local pos, lastPos = step._pos or 1, list.lastPos or 1
-        local up = pos > 1 and AHEAD or nil
-        local down = pos < lastPos and AHEAD or nil
+        -- Route climbs bottom-to-top: pos = 1 (current skill) at bottom, pos = lastPos (450) at top.
+        local up = pos < lastPos and AHEAD or nil
+        local down = pos > 1 and AHEAD or nil
         local node = { top = up ~= nil, bottom = down ~= nil, topColor = up, bottomColor = down }
         row.name:ClearAllPoints()
         row.range:ClearAllPoints()
@@ -158,15 +155,21 @@ function UI.GatherView(parent, onJumpCraft)
     local empty = UI.Lines(list, ROUTE_W - 60, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -60)
 
-    -- Right column (348 px = G.column): Top farming zones + targets on top, Paired crafting professions on bottom.
+    -- Right column (488 px): Top farming zones + targets on top, Paired crafting professions on bottom.
     local rightPane = UI.Panel(view)
     rightPane:SetPoint("TOPLEFT", routePane, "TOPRIGHT", G.gap, 0)
     rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
 
     local zoneTitle = UI.Text(rightPane, "GameFontNormal", C.title)
     zoneTitle:SetPoint("TOPLEFT", 12, -10)
+    local allBtn = UI.Button(rightPane, 124, function()
+        selectedStage = nil
+        refresh()
+    end)
+    allBtn:SetHeight(20)
+    allBtn:SetPoint("TOPRIGHT", -8, -6)
     local zoneHint = UI.Text(rightPane, nil, C.muted, "RIGHT")
-    zoneHint:SetPoint("TOPRIGHT", -12, -11)
+    zoneHint:SetPoint("RIGHT", allBtn, "LEFT", -8, 0)
 
     local zoneList = UI.List(rightPane, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -226,21 +229,30 @@ function UI.GatherView(parent, onJumpCraft)
     end
 
     function refresh(gLine)
-        if gLine and Gather.IsPure(gLine) and gLine ~= activeLine then
-            activeLine, selectedStage, selectedStep = gLine, nil, nil
+        local switched = gLine and Gather.IsPure(gLine) and gLine ~= activeLine
+        if switched then
+            activeLine, selectedStage, lastStage, selectedStep = gLine, nil, nil, nil
         end
+        local stageChanged = selectedStage ~= lastStage
+        lastStage = selectedStage
         local ownRank, ownMax = Storage.OwnSkill(activeLine)
         local from, cap = ownRank or 1, ownMax or 75
         local side = Character.Side()
         plan = Gather.Plan(activeLine, from, cap, side)
-        if selectedStage and (#plan == 0 or from >= selectedStage * 75) then selectedStage = nil end
+        if selectedStage and (#plan == 0 or from >= selectedStage * 75) then
+            selectedStage, lastStage = nil, nil
+        end
 
         local stageSteps = {}
         for _, step in ipairs(plan) do
             if not selectedStage or step._stage == selectedStage then table.insert(stageSteps, step) end
         end
-        for pos, step in ipairs(stageSteps) do step._pos = pos end
-        list.lastPos = #stageSteps
+        local values, nSteps = {}, #stageSteps
+        for pos, step in ipairs(stageSteps) do
+            step._pos = pos
+            values[nSteps - pos + 1] = step
+        end
+        list.lastPos = nSteps
 
         local found, first
         for _, step in ipairs(stageSteps) do
@@ -262,18 +274,22 @@ function UI.GatherView(parent, onJumpCraft)
             empty:SetText("")
         end
 
-        topHint:SetText(L["Click a stage on the left to filter zones and targets"])
+        topHint:SetText(L["Click a stage above to filter zones and targets"])
 
         local stages = Gather.StageStats(plan)
-        rankCards:Set(#plan > 0, from, stages, selectedStage, 0, 0)
-        if #plan > 0 and not selectedStage then
-            rankCards.allBtn.label:SetText(L["Whole plan (%d steps)"]:format(#plan))
+        rankCards:Set(#plan > 0, from, stages, selectedStage)
+        UI.Toggle(allBtn, #plan > 0)
+        if #plan > 0 then
+            allBtn.label:SetText(L["Whole plan (%d steps)"]:format(#plan))
+            allBtn:SetWidth(math.max(104, math.ceil(allBtn.label:GetStringWidth()) + 16))
+            allBtn:SetActive(selectedStage ~= nil)
         end
 
         UI.Toggle(ruler, #plan > 0)
         ruler:Set(plan, from, selectedStep, selectedStage)
         routeTitle:SetText(selectedStage and L["Stage: %s"]:format(L[RANKS[selectedStage]]) or L["Gathering path"])
-        list:SetValues(stageSteps, true)
+        list:SetValues(values, true)
+        if selectedStep and (switched or stageChanged or not found) then list:Reveal(selectedStep) end
 
         -- Right column: top zones & targets for selected gathering step (or rank trainers).
         zoneTitle:SetText(L["Best farming zones"])

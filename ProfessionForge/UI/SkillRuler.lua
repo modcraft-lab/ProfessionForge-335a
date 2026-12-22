@@ -1,12 +1,12 @@
 local _, PF = ...
 local UI, L, Locales = PF.UI, PF.L, PF.Locales
-local C, G = UI.colors, UI.grid
+local C = UI.colors
 local Levelling = PF.Engine.Levelling
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
-local CARD_H, CARD_GAP = 67, 4
+local CARD_W, CARD_H, CARD_GAP = 170, 44, 4 -- 6 * 170 + 5 * 4 = 1040 px inside 1060 px topBar (10 px left/right margin)
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
@@ -38,11 +38,10 @@ function UI.SkillRuler(parent, kindOf, onPick)
     local stageBand = flat("OVERLAY", C.activeEdge)
     stageBand:SetHeight(2)
     stageBand:Hide()
-    local ticks, labels = {}, {}
+    local ticks = {}
     for i = 1, #RANKS do
         ticks[i] = flat("OVERLAY", C.title)
         ticks[i]:SetWidth(2)
-        labels[i] = UI.Text(ruler, "GameFontHighlightSmall", C.muted)
     end
     local now = flat("OVERLAY", { 1, 1, 1 })
     now:SetWidth(2)
@@ -71,16 +70,12 @@ function UI.SkillRuler(parent, kindOf, onPick)
             end
         end
         for i = n + 1, #pieces do pieces[i]:Hide() end
-        for i, rank in ipairs(RANKS) do
+        for i = 1, #RANKS do
             local from = i == 1 and 1 or (i - 1) * RANK_SIZE
             ticks[i]:ClearAllPoints()
             ticks[i]:SetPoint("TOPLEFT", x(from) - 1, 3)
             ticks[i]:SetPoint("BOTTOMLEFT", x(from) - 1, -3)
             UI.Toggle(ticks[i], i > 1)
-            labels[i]:ClearAllPoints()
-            labels[i]:SetPoint("TOPLEFT", ruler, "BOTTOMLEFT", x(from) + 3, -2)
-            labels[i]:SetText(L[rank] .. " " .. from)
-            labels[i]:SetTextColor(unpack(activeStage == i and C.activeText or C.muted))
         end
         UI.Toggle(stageBand, activeStage ~= nil)
         if activeStage then
@@ -122,16 +117,12 @@ function UI.SkillRuler(parent, kindOf, onPick)
     return ruler
 end
 
--- Left column of 6 rank stage cards (Concept 3): Apprentice 1-75 .. Grand Master 375-450.
--- Each card is 62 px high with 4 px spacing (6 * 62 + 5 * 4 = 392 px, aligning -32 to +40 with the route list).
--- Clicking a non-passed rank filters the route & materials to that 75-point stage; clicking again or pressing
--- the bottom readiness button returns to the full plan.
-function UI.RankCards(parent, onPick)
+-- Horizontal strip of 6 rank stage cards aligned directly beneath the 1-450 SkillRuler (left-to-right 1 -> 450).
+-- 6 cards x 170 px + 5 x 4 px gaps = 1040 px, matching the ruler's 10 px left/right margins inside the 1060 px topBar.
+-- Clicking a non-passed rank filters the route & materials to that 75-point stage; clicking again restores the whole plan.
+function UI.RankCards(parent, onPick, yOffset)
     local box = { cards = {} }
-    local title = UI.Text(parent, "GameFontNormal", C.title)
-    title:SetPoint("TOPLEFT", 12, -10)
-    local rangeHint = UI.Text(parent, nil, C.muted, "RIGHT")
-    rangeHint:SetPoint("TOPRIGHT", -12, -11)
+    local topY = yOffset or -52
 
     local function paintCard(card)
         if card.active then
@@ -157,9 +148,9 @@ function UI.RankCards(parent, onPick)
         local low = i == 1 and 1 or (i - 1) * RANK_SIZE
         local high = i * RANK_SIZE
         local card = CreateFrame("Button", nil, parent)
+        card:SetWidth(CARD_W)
         card:SetHeight(CARD_H)
-        card:SetPoint("TOPLEFT", G.margin, -32 - (i - 1) * (CARD_H + CARD_GAP))
-        card:SetPoint("TOPRIGHT", -G.margin, -32 - (i - 1) * (CARD_H + CARD_GAP))
+        card:SetPoint("TOPLEFT", 10 + (i - 1) * (CARD_W + CARD_GAP), topY)
         card.edge = card:CreateTexture(nil, "BACKGROUND")
         card.edge:SetTexture(FLAT)
         card.edge:SetAllPoints()
@@ -169,30 +160,30 @@ function UI.RankCards(parent, onPick)
         card.fill:SetPoint("BOTTOMRIGHT", -1, 1)
 
         card.title = UI.Text(card, "GameFontNormalSmall", C.title)
-        card.title:SetPoint("TOPLEFT", 7, -8)
+        card.title:SetPoint("TOPLEFT", 7, -6)
         card.span = UI.Text(card, nil, C.muted, "RIGHT")
-        card.span:SetPoint("TOPRIGHT", -7, -9)
+        card.span:SetPoint("TOPRIGHT", -7, -6)
         card.span:SetText(low .. "–" .. high)
 
         card.check = card:CreateTexture(nil, "ARTWORK")
         card.check:SetTexture(UI.CHECK)
-        card.check:SetWidth(12)
-        card.check:SetHeight(12)
-        card.check:SetPoint("BOTTOMLEFT", 7, 13)
+        card.check:SetWidth(11)
+        card.check:SetHeight(11)
+        card.check:SetPoint("BOTTOMLEFT", 7, 10)
         card.meta = UI.Text(card, nil, C.muted)
         card.price = UI.Text(card, nil, C.text, "RIGHT")
-        card.price:SetPoint("BOTTOMRIGHT", -7, 13)
+        card.price:SetPoint("BOTTOMRIGHT", -7, 10)
 
         card.track = card:CreateTexture(nil, "ARTWORK")
         card.track:SetTexture(FLAT)
         card.track:SetVertexColor(0.16, 0.13, 0.09, 1)
         card.track:SetHeight(2)
-        card.track:SetPoint("BOTTOMLEFT", 7, 5)
-        card.track:SetPoint("BOTTOMRIGHT", -7, 5)
+        card.track:SetPoint("BOTTOMLEFT", 7, 4)
+        card.track:SetPoint("BOTTOMRIGHT", -7, 4)
         card.bar = card:CreateTexture(nil, "OVERLAY")
         card.bar:SetTexture(FLAT)
         card.bar:SetHeight(2)
-        card.bar:SetPoint("BOTTOMLEFT", 7, 5)
+        card.bar:SetPoint("BOTTOMLEFT", 7, 4)
 
         card:SetScript("OnClick", function()
             if card.disabledStage then
@@ -204,7 +195,7 @@ function UI.RankCards(parent, onPick)
         card:SetScript("OnEnter", function(self)
             self.hovered = true
             paintCard(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             GameTooltip:SetText(L[rankKey] .. " (" .. low .. "–" .. high .. ")", unpack(C.title))
             if self.passed then
                 GameTooltip:AddLine(L["This rank stage is already completed."], unpack(C.enough))
@@ -226,15 +217,8 @@ function UI.RankCards(parent, onPick)
         box.cards[i] = card
     end
 
-    local allBtn = UI.Button(parent, 180, function() onPick(nil) end)
-    allBtn:SetPoint("BOTTOMLEFT", G.margin, G.lower)
-    allBtn:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
-    box.allBtn = allBtn
-
-    function box:Set(hasPlan, skill, stages, activeStage, readyCount, totalCount)
-        title:SetText(L["Skill stages"])
-        rangeHint:SetText("1–450")
-        local barMax = math.max(40, (parent:GetWidth() or 176) - 2 * G.margin - 14)
+    function box:Set(hasPlan, skill, stages, activeStage)
+        local barMax = CARD_W - 14
         for i, card in ipairs(self.cards) do
             card.title:SetText(L[card.rankKey])
             local st = stages and stages[i] or { steps = 0, readySteps = 0, trainer = false, cost = 0 }
@@ -247,7 +231,7 @@ function UI.RankCards(parent, onPick)
             UI.Toggle(card.check, passed)
             card.meta:ClearAllPoints()
             if not hasPlan then
-                card.meta:SetPoint("BOTTOMLEFT", 7, 13)
+                card.meta:SetPoint("BOTTOMLEFT", 7, 10)
                 card.meta:SetText("—")
                 card.meta:SetTextColor(unpack(C.muted))
                 card.price:SetText("")
@@ -261,7 +245,7 @@ function UI.RankCards(parent, onPick)
                 card.bar:SetVertexColor(unpack(C.enough))
                 card.bar:Show()
             else
-                card.meta:SetPoint("BOTTOMLEFT", 7, 13)
+                card.meta:SetPoint("BOTTOMLEFT", 7, 10)
                 if st.steps == 0 and not st.trainer then
                     card.meta:SetText(L["Gathering"])
                 else
@@ -282,19 +266,6 @@ function UI.RankCards(parent, onPick)
                 UI.Toggle(card.bar, w > 0)
             end
             paintCard(card)
-        end
-        UI.Toggle(allBtn, hasPlan)
-        if hasPlan then
-            if activeStage then
-                allBtn.label:SetText(L["Whole plan (%d / %d)"]:format(readyCount, totalCount))
-                allBtn.hint = L["Show all stages from current skill to 450"]
-            else
-                allBtn.label:SetText(L["Ready: %d / %d"]:format(readyCount, totalCount))
-                allBtn.hint = L["Materials ready across bags, bank and other characters"]
-            end
-            local allReady = totalCount > 0 and readyCount == totalCount
-            allBtn.textColor = not activeStage and allReady and C.enough or nil
-            allBtn:SetActive(activeStage == nil)
         end
     end
     return box
