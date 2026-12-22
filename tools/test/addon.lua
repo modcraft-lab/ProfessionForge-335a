@@ -2655,6 +2655,7 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     Client.guild = { { "GuildMate", true }, { "OfflineGuild", false } }
     press("Settings")
     assert(Client.Visible(PF.L["Trusted character"]), "Settings shows Account sync section")
+    assert(Client.Visible("PeerOne") and Client.Visible("PeerTwo"), "All trusted peers are visible simultaneously without paging")
     press("From friends / guild")
     assert(Client.Visible(PF.L["Pick from friends / guild"]), "Friends / guild picker opens")
     local gmRow = assert(Client.Visible("GuildMate"), "Online guildmate appears in picker").parent
