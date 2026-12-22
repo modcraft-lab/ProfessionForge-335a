@@ -1,36 +1,52 @@
 local _, PF = ...
-local Core, Levelling, Sources = PF.Core, PF.Engine.Levelling, PF.Engine.Sources
+local Core, Recipes, Levelling, Sources = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources
 local TradeSkill, Character, Prices, Bags = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags
 PF.Game.Plan = {}
 local Plan = PF.Game.Plan
 
 local TOP = 450
+local CITY_VENDOR_TRIP = 50000    -- virtual 5g convenience cost for buying a recipe from a capital-city vendor
+local REMOTE_VENDOR_TRIP = 350000 -- virtual 35g convenience cost for travelling to a remote zone vendor
+local THISTLE_TEA_RECIPE = 18160  -- sold by Smudge Thunderwood inside Rogue-only Ravenholdt Manor
+
+-- Major faction and neutral sanctuary capitals (Undercity, Stormwind, Ironforge, Orgrimmar, Thunder Bluff,
+-- Darnassus, Silvermoon, Exodar, Shattrath, Dalaran).
+local CAPITALS = {
+    [1497] = true, [1519] = true, [1537] = true, [1637] = true, [1638] = true,
+    [1657] = true, [3487] = true, [3557] = true, [3703] = true, [4395] = true,
+}
 
 -- A recipe the plan may use: known, or taught by a trainer or a permanent non-holiday merchant without reputation,
--- specialization mismatch or hostile NPC faction. Returns the price, the skill from which it can be learned and
--- true when it costs a special currency.
+-- specialization mismatch, class lock or hostile NPC faction. Returns price, required skill, special-currency flag
+-- and virtual travel convenience cost (used only for scoring, never added to displayed gold).
 local function learn(id, allowLimited)
-    if TradeSkill.Knows(id) then return 0, 0 end
-    local price, at, special
+    if TradeSkill.Knows(id) then return 0, 0, false, 0 end
+    local playerClass = select(2, UnitClass("player"))
+    local price, at, special, travel
     for _, source in ipairs((Sources.Of(id, Character.Side()))) do
         local kind = source.kind
-        local allowed = not source.event
+        local classOk = source.item ~= THISTLE_TEA_RECIPE or playerClass == "ROGUE"
+        local allowed = classOk and not source.event
             and (not source.spell or Character.Knows(source.spell))
             and (not source.npcFaction or Character.Standing(source.npcFaction) >= 3)
         local sure = allowed and (kind == "auto" or kind == "trainer"
             or kind == "vendor" and (allowLimited or not source.limited) and not source.faction)
-        local currency = source.cost ~= nil
-        -- money before a special currency, then the lower price
-        local better = not price or special and not currency or special == currency and (source.price or 0) < price
-        if sure and better then price, at, special = source.price or 0, source.skill or 0, currency end
+        if sure then
+            local currency = source.cost ~= nil
+            local trip = kind == "vendor" and (CAPITALS[source.place] and CITY_VENDOR_TRIP or REMOTE_VENDOR_TRIP) or 0
+            local costScore = (source.price or 0) + trip
+            local bestScore = price and (price + (travel or 0)) or nil
+            local better = not price or special and not currency or special == currency and costScore < bestScore
+            if better then price, at, special, travel = source.price or 0, source.skill or 0, currency, trip end
+        end
     end
-    return price, at, special
+    return price, at, special, travel
 end
 
 local function learnTool(id)
-    local price, at, special = learn(id, true)
-    if price then return price, at, special end
-    return 0, 0, false
+    local price, at, special, travel = learn(id, true)
+    if price then return price, at, special, travel end
+    return 0, 0, false, 0
 end
 
 local function hasTool(cat)
@@ -56,8 +72,8 @@ end
 local function stockStamp(line)
     if not Core.Option("planUseStock") then return "" end
     local sum = 0
-    for _, id in ipairs(PF.Engine.Recipes.List(line)) do
-        for item in PF.Engine.Recipes.Reagents(id) do
+    for _, id in ipairs(Recipes.List(line)) do
+        for item in Recipes.Reagents(id) do
             local n = Bags.CountWithBank(item)
             if n > 0 then sum = sum + (item % 997) * n end
         end
@@ -65,32 +81,34 @@ local function stockStamp(line)
     return tostring(sum)
 end
 
--- The plan from the current skill of a profession to 450, kept until the skill, the recipes, the tools, mode or exclusions change.
+-- The plan from the current skill of a profession to 450, kept until the skill, recipes, tools, mode or exclusions change.
 local cache = {}
 function Plan.For(line)
     local state = TradeSkill.State(line)
     local from, cap = state and state.rank or 1, state and state.max or 75
     local excluded = Core.char.excluded[line] or {}
-    local mode = Core.Option("planMode") or "cheap"
+    local rawMode = Core.Option("planMode") or "cheap"
+    local mode = rawMode == "fast" and "wowhead" or rawMode
     local useStock = Core.Option("planUseStock") == true
-    local known = 0 -- the trade is read again after every craft; only a new recipe changes the plan
+    local playerClass = select(2, UnitClass("player")) or ""
+    local known = 0
     for _ in pairs(state and state.known or {}) do known = known + 1 end
-    local key = table.concat({ line, from, cap, known, Character.Side() or "", mode, useStock and 1 or 0, stockStamp(line), toolSignature(), Plan.stamp or 0 }, ":")
+    local key = table.concat({
+        line, from, cap, known, Character.Side() or "", playerClass, mode,
+        useStock and 1 or 0, stockStamp(line), toolSignature(), Plan.stamp or 0,
+    }, ":")
     if cache.key ~= key then
-        local fast = mode == "fast"
-        local auction = not fast and Prices.HasAuctionData()
+        local auction = Prices.HasAuctionData()
         local how = {
             mode = mode,
             auction = auction,
             Learn = learn,
             LearnTool = learnTool,
             Cost = function(id)
-                if fast then return Prices.BaseCraft(id) end
                 local cost, guessed = Prices.Craft(id)
                 return cost, guessed and auction
             end,
             ItemPrice = function(item)
-                if fast then return Prices.BaseItem(item, 0, nil, line) end
                 local price, kind = Prices.Item(item, 0, nil, line)
                 return price, kind == "guess" and auction
             end,
@@ -107,13 +125,103 @@ function Plan.For(line)
     return cache.plan
 end
 
--- Full checklist of net materials + missing vendor tools for the plan to 450 (including ready items).
+-- Filters a plan to one rank stage (1..6) when `stage` is given, otherwise returns the whole plan.
+function Plan.StageSteps(plan, stage)
+    if not stage then return plan end
+    if #plan > 0 and not plan[1]._stage then Levelling.AssignStages(plan) end
+    local out = {}
+    for _, step in ipairs(plan) do
+        if step._stage == stage then table.insert(out, step) end
+    end
+    return out
+end
+
+-- Sequential readiness simulation across `plan`: tracks shared raw reagents in bags + bank without double-counting
+-- AND carries crafted intermediates and crafted profession tools forward to later steps.
+-- Returns `covered` (consecutive step index covered from the start) and `stages` (stats for the 6 rank cards).
+function Plan.Coverage(plan)
+    if #plan > 0 and not plan[1]._stage then Levelling.AssignStages(plan) end
+    local pool, ownedTools, stages = {}, {}, {}
+    for r = 1, 6 do
+        stages[r] = { steps = 0, readySteps = 0, trainer = false, cost = 0 }
+    end
+    for cat in pairs(PF.Data.tools or {}) do
+        if hasTool(cat) then ownedTools[cat] = true end
+    end
+    local function avail(item)
+        local n = pool[item]
+        if n == nil then
+            n = Bags.CountWithBank(item)
+            pool[item] = n
+        end
+        return n
+    end
+    local function markCraftedTool(item)
+        if not item or not PF.Data.tools then return end
+        for cat, info in pairs(PF.Data.tools) do
+            for _, sat in ipairs(info[2]) do
+                if sat == item then ownedTools[cat] = true; break end
+            end
+        end
+    end
+
+    local covered = 0
+    for i, step in ipairs(plan) do
+        local st = stages[step._stage or 1]
+        st.cost = st.cost + (step.cost or 0) + (step.learn or 0) + (step.rank and step.rank.price or 0)
+        if step.rank then
+            st.trainer = true
+            if covered == i - 1 then covered = i end
+        elseif step.gap then
+            st.steps = st.steps + 1
+        elseif step.recipe then
+            st.steps = st.steps + 1
+            local ok = TradeSkill.Knows(step.recipe)
+            if ok then
+                local cats, toolItems = Recipes.Tools(step.recipe)
+                for _, cat in ipairs(cats) do
+                    if not ownedTools[cat] then ok = false; break end
+                end
+                if ok then
+                    for _, item in ipairs(toolItems) do
+                        if avail(item) < 1 then ok = false; break end
+                    end
+                end
+            end
+            local crafts = step.crafts or 1
+            if ok then
+                for item, count in Recipes.Reagents(step.recipe) do
+                    if avail(item) < count * crafts then ok = false; break end
+                end
+            end
+            if ok then
+                for item, count in Recipes.Reagents(step.recipe) do
+                    pool[item] = avail(item) - count * crafts
+                end
+                local prod = not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe)
+                if prod then
+                    local minMade, maxMade = Recipes.Made(step.recipe)
+                    local made = math.floor(((minMade + maxMade) / 2) * crafts)
+                    if made > 0 then
+                        pool[prod] = avail(prod) + made
+                        markCraftedTool(prod)
+                    end
+                end
+                st.readySteps = st.readySteps + 1
+                if covered == i - 1 then covered = i end
+            end
+        end
+    end
+    return covered, stages
+end
+
+-- Full checklist of net materials + missing vendor tools for the plan (or one `stage` 1..6 when given).
 -- Returns items, readyCount, totalCount where each entry has:
 --   { item, need, bags, bank, others, have, missing, take, sold, ready, tool }
-function Plan.Checklist(line)
-    local plan = Plan.For(line)
-    local need = Levelling.Materials(plan)
-    local toolNeed = Levelling.MissingTools(plan, hasTool, hasItem)
+function Plan.Checklist(line, stage)
+    local steps = Plan.StageSteps(Plan.For(line), stage)
+    local need = Levelling.Materials(steps)
+    local toolNeed = Levelling.MissingTools(steps, hasTool, hasItem)
     for item, count in pairs(toolNeed) do
         need[item] = (need[item] or 0) + count
     end
@@ -144,20 +252,19 @@ function Plan.Checklist(line)
     return items, readyCount, #items
 end
 
--- True when the character already owns enough reagents (bags + bank) for one step of the plan.
+-- True when the character already owns enough reagents (bags + bank) for one isolated step of the plan.
 function Plan.StepReady(step)
     if not step or not step.recipe then return false end
-    for item, count in PF.Engine.Recipes.Reagents(step.recipe) do
+    for item, count in Recipes.Reagents(step.recipe) do
         if Bags.CountWithBank(item) < count * (step.crafts or 1) then return false end
     end
     return true
 end
 
--- missing = { [item] = to buy/farm }, take = { [item] = to withdraw from the bank } for the whole plan to 450.
--- Includes net raw materials (after deducting plan-crafted intermediates) plus missing vendor tools.
-function Plan.Shopping(line)
+-- missing = { [item] = to buy/farm }, take = { [item] = to withdraw from the bank } for the plan (or `stage` 1..6).
+function Plan.Shopping(line, stage)
     local missing, take = {}, {}
-    for _, entry in ipairs((Plan.Checklist(line))) do
+    for _, entry in ipairs((Plan.Checklist(line, stage))) do
         if entry.take > 0 then take[entry.item] = entry.take end
         if entry.missing > 0 then missing[entry.item] = entry.missing end
     end

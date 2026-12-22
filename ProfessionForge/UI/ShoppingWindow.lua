@@ -8,12 +8,12 @@ local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "sho
 
 local window
 local openedHere -- the place that opened the window, so it closes together with that place
-local mode, planLine = "queue", nil
+local mode, planLine, planStage = "queue", nil, nil
 
 local function currentRows()
     if mode == "plan" and planLine then
         local rows, missing, take = {}, {}, {}
-        for _, e in ipairs((Plan.Checklist(planLine))) do
+        for _, e in ipairs((Plan.Checklist(planLine, planStage))) do
             if e.missing > 0 then missing[e.item] = e.missing end
             if e.take > 0 then take[e.item] = e.take end
             if e.missing > 0 or e.take > 0 then table.insert(rows, e) end
@@ -39,7 +39,12 @@ local function refresh()
     local offers, cost = Shopping.Offers(missing)
     window.missing, window.take, window.offers = missing, take, offers
     if mode == "plan" and planLine then
-        window.title:SetText(UI.FitName(window.title, G.column - 44, L["Plan: %s"], (Locales.Name("professions", planLine))))
+        local profName = Locales.Name("professions", planLine)
+        if planStage then
+            local low = planStage == 1 and 1 or (planStage - 1) * 75
+            profName = profName .. " (" .. low .. "–" .. (planStage * 75) .. ")"
+        end
+        window.title:SetText(UI.FitName(window.title, G.column - 44, L["Plan: %s"], profName))
     else
         window.title:SetText(L["Shopping list"])
     end
@@ -123,23 +128,23 @@ local function create()
     window.go:SetPoint("BOTTOM", 0, 12)
 end
 
-local function open(place, newMode, line)
+local function open(place, newMode, line, stage)
     if not window then create() end
     openedHere = place
-    mode, planLine = newMode or "queue", line
+    mode, planLine, planStage = newMode or "queue", line, stage
     window:Show()
     refresh()
 end
 
 function UI.ToggleShopping()
-    if window and window:IsShown() and mode == "queue" then window:Hide() else open(nil, "queue", nil) end
+    if window and window:IsShown() and mode == "queue" then window:Hide() else open(nil, "queue", nil, nil) end
 end
 
-function UI.OpenPlanShopping(line)
-    if window and window:IsShown() and mode == "plan" and planLine == line then
+function UI.OpenPlanShopping(line, stage)
+    if window and window:IsShown() and mode == "plan" and planLine == line and planStage == stage then
         window:Hide()
     else
-        open(nil, "plan", line)
+        open(nil, "plan", line, stage)
     end
 end
 

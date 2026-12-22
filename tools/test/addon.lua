@@ -2247,35 +2247,73 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     click(window.modes.craft)
 end)
 
-test("levelling modes, own-stock priority, TSM scan freshness tooltip and CraftBar outline contrast", function()
-    local Plan, Prices, Core = PF.Game.Plan, PF.Game.Prices, PF.Core
+test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guards and CraftBar contrast", function()
+    local Levelling, Plan, Prices, Core = PF.Engine.Levelling, PF.Game.Plan, PF.Game.Prices, PF.Core
     wipe(Client.bags)
     wipe(Client.bank)
     ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 300, max = 375, known = {} }
 
-    -- 1. Fast mode reaches 450 in every profession (matching known game holes) with fewer crafts on JC 300-450.
+    -- 1. Wowhead mode reaches 450 in every profession (matching known game holes), follows guide steps,
+    -- bridges excluded steps cleanly, and exposes exact profession-specific Wowhead URLs in ruRU and enUS.
+    equal(Levelling.GuideUrl(202, "ruRU"), "https://www.wowhead.com/wotlk/ru/guide/professions/engineering/leveling-1-450")
+    equal(Levelling.GuideUrl(202, "enUS"), "https://www.wowhead.com/wotlk/guide/professions/engineering/leveling-1-450")
     local knownHoles = { [129] = "410-450", [SMELTING] = "340-350 375-450" }
     Core.SetOption("planMode", "cheap")
     Plan.Forget()
     local cheapCrafts = 0
     for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then cheapCrafts = cheapCrafts + s.crafts end end
-    Core.SetOption("planMode", "fast")
+    Core.SetOption("planMode", "wowhead")
     for line in pairs(PF.Data.professions) do
         ProfessionForgeCharDB.trades[line] = ProfessionForgeCharDB.trades[line] or { rank = 1, max = 75, known = {} }
         local steps, gaps = Plan.For(line), {}
         for _, s in ipairs(steps) do
             if s.gap then table.insert(gaps, s.from .. "-" .. s.to) end
         end
-        equal(table.concat(gaps, " "), knownHoles[line] or "", "fast mode holes in " .. line)
+        equal(table.concat(gaps, " "), knownHoles[line] or "", "wowhead mode holes in " .. line)
     end
-    local fastCrafts = 0
-    for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then fastCrafts = fastCrafts + s.crafts end end
-    assert(fastCrafts < cheapCrafts, "fast mode uses fewer crafts than cheap mode: " .. fastCrafts .. " vs " .. cheapCrafts)
+    local wowheadCrafts = 0
+    for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then wowheadCrafts = wowheadCrafts + s.crafts end end
+    assert(wowheadCrafts < cheapCrafts, "wowhead mode uses fewer crafts than cheap mode: " .. wowheadCrafts .. " vs " .. cheapCrafts)
+    -- Engineering 1-75 in Wowhead mode follows Rough Blasting Powder -> Handful of Copper Bolts -> Arclight Spanner -> Copper Tube.
+    ProfessionForgeCharDB.trades[202] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local engGuide = Plan.For(202)
+    equal(engGuide[1].recipe, 3918, "Wowhead Engineering starts with Rough Blasting Powder")
+    equal(engGuide[2].recipe, 3922, "then Handful of Copper Bolts")
+    equal(engGuide[3].recipe, 7430, "then inserts Arclight Spanner tool")
+    equal(engGuide[4].recipe, 3924, "then Copper Tube")
+    Plan.Exclude(202, 3924)
+    local engBridged = Plan.For(202)
+    for _, s in ipairs(engBridged) do
+        assert(not s.gap and s.recipe ~= 3924, "excluding a Wowhead step bridges without gaps")
+    end
+    Plan.Restore(202)
 
-    -- 2. Use stock spends reagents already in bags first (without double-counting).
-    Client.bags[23079] = 15 -- Deep Peridot
+    -- 2. Accessibility guards in By market mode: Tailoring avoids Moonwell Mooncloth (18560, focus 883)
+    -- and non-Rogue Cooking avoids Ravenholdt Thistle Tea (9513).
     Core.SetOption("planMode", "cheap")
+    Plan.Forget()
+    for _, s in ipairs(Plan.For(197)) do
+        assert(s.recipe ~= 18560, "Tailoring avoids remote Moonwell Mooncloth")
+        if s.recipe then assert((Recipes.Focus(s.recipe) or 0) <= 4, "no remote world station in Tailoring") end
+    end
+    for _, s in ipairs(Plan.For(185)) do
+        assert(s.recipe ~= 9513, "non-Rogue Cooking avoids Ravenholdt Thistle Tea")
+    end
+
+    -- 3. Use stock spends reagents already in bags first AND deducts owned stock from remaining gold cost.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 300, max = 375, known = {} }
+    Core.SetOption("planUseStock", false)
+    Plan.Forget()
+    local basePlan = Plan.For(JEWELCRAFTING)
+    local fullTotal = Levelling.Total(basePlan)
+    local baseReagent = Recipes.Reagents(basePlan[1].recipe)()
+    Client.bags[baseReagent] = 10
     Core.SetOption("planUseStock", true)
+    Plan.Forget()
+    assert(Levelling.Total(Plan.For(JEWELCRAFTING)) < fullTotal, "Use stock deducts owned reagents from remaining gold")
+    wipe(Client.bags)
+    Client.bags[23079] = 15 -- Deep Peridot
     Plan.Forget()
     local firstWithStock = Plan.For(JEWELCRAFTING)[1]
     assert(firstWithStock and firstWithStock.recipe, "has first step with stock")
@@ -2285,8 +2323,30 @@ test("levelling modes, own-stock priority, TSM scan freshness tooltip and CraftB
     wipe(Client.bags)
     Core.SetOption("planUseStock", false)
 
-    -- 3. TSM AuctionDB scan age detection and "?" info button tooltip.
+    -- 4. Sequential Plan.Coverage does not double-count shared reagents and credits crafted intermediates forward.
+    ProfessionForgeCharDB.trades[164] = { rank = 1, max = 75, known = { [2660] = true, [3320] = true } }
+    local twoSteps = {
+        { recipe = 2660, from = 1, to = 10, crafts = 10, _stage = 1 },  -- 10x Rough Stone -> 10x Rough Sharpening Stone
+        { recipe = 3320, from = 10, to = 20, crafts = 10, _stage = 1 }, -- 20x Rough Stone -> 10x Rough Grinding Stone
+    }
+    Client.bags[2835] = 20 -- enough for step 1 (10) OR step 2 (20) alone, NOT both (30)!
+    equal((Plan.Coverage(twoSteps)), 1, "20 shared Rough Stones cover only step 1, not both")
+    Client.bags[2835] = 30
+    equal((Plan.Coverage(twoSteps)), 2, "30 shared Rough Stones cover both steps")
+    -- Intermediate carry-over: 10x Rough Stone -> 10x Rough Blasting Powder (3918) -> 5x Rough Dynamite (3919, 2 powder + 1 linen)
+    ProfessionForgeCharDB.trades[202] = { rank = 1, max = 75, known = { [3918] = true, [3919] = true } }
+    local chainSteps = {
+        { recipe = 3918, from = 1, to = 11, crafts = 10, _stage = 1 },
+        { recipe = 3919, from = 11, to = 16, crafts = 5, _stage = 1 },
+    }
+    Client.bags = { [2835] = 10, [2589] = 5 }
+    equal((Plan.Coverage(chainSteps)), 2, "powder crafted in step 1 covers step 2 dynamite")
+    wipe(Client.bags)
+
+    -- 5. 3-column UI: Rank Stage filtering, segmented By market / Wowhead buttons, Guide link copy popup and ? tooltip.
     local window = ProfessionForgeWindow
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 255, max = 300, known = {} }
+    Plan.Forget()
     PF.UI.OpenProfession(JEWELCRAFTING)
     click(window.modes.plan)
     local now = time()
@@ -2300,28 +2360,44 @@ test("levelling modes, own-stock priority, TSM scan freshness tooltip and CraftB
     equal(src, "TSM", "detects TSM source")
     assert(age >= 10 * 86400 - 5 and Prices.IsScanStale(), "10-day scan is marked stale")
     PF.UI.OpenProfession(JEWELCRAFTING)
+    assert(Client.Visible(PF.L["Skill stages"]), "left Rank Stages column shown")
     local infoBtn = assert(Client.Visible("?"), "info button visible in Levelling header").parent
     infoBtn.scripts.OnEnter(infoBtn)
     equal(GameTooltip.text, PF.L["How the levelling plan works"], "info tooltip title explains algorithm")
     local tip = table.concat(Client.tooltip.lines, "\n")
+    local jcUrl = Levelling.GuideUrl(JEWELCRAFTING, Locales.Language())
     assert(tip:find(PF.L["stale!"], 1, true), "info tooltip warns when TSM scan is stale")
-    assert(Client.Visible(PF.L["By market"]) and Client.Visible(PF.L["Use stock"]), "mode and stock toggles shown")
+    assert(tip:find(jcUrl, 1, true), "info tooltip cites exact profession Wowhead guide URL")
+
+    -- Mode buttons & Wowhead URL copy popup
+    assert(Client.Visible(PF.L["By market"]) and Client.Visible("Wowhead") and Client.Visible(PF.L["Guide link"]),
+        "segmented By market / Wowhead buttons and Guide link shown")
+    local wowheadBtn = Client.Visible("Wowhead").parent
+    click(wowheadBtn)
+    equal(Core.Option("planMode"), "wowhead", "clicking Wowhead switches to wowhead mode")
     press("By market")
-    equal(Core.Option("planMode"), "fast", "clicking By market switches to Fast")
-    assert(Client.Visible(PF.L["Fast"]), "button updates to Fast")
-    press("Fast")
-    equal(Core.Option("planMode"), "cheap", "clicking Fast returns to By market")
+    equal(Core.Option("planMode"), "cheap", "clicking By market switches back to market mode")
+    press("Guide link")
+    assert(Client.Visible(jcUrl), "Guide link opens copyable EditBox with profession Wowhead URL")
+    press("Guide link")
+
+    -- Clicking Master (300-375) rank card filters route & materials to stage 5; Whole plan restores full view.
+    local _, fullReady, fullTotal = Plan.Checklist(JEWELCRAFTING)
+    local masterCard = assert(Client.Visible(PF.L["Master"])).parent
+    click(masterCard)
+    assert(Client.Visible(PF.L["Stage: %s"]:format(PF.L["Master"])), "route header switches to Stage: Master")
+    assert(Client.Visible(PF.L["Stage materials"]), "materials header switches to Stage materials")
+    press("Whole plan (%d / %d)", fullReady, fullTotal)
+    assert(Client.Visible(PF.L["Levelling path"]) and Client.Visible(PF.L["Plan materials"]), "Whole plan restores full route and materials")
+
     _G.TSMAPI = nil
     click(window.modes.craft)
 
-    -- 4. CraftBar count & timer labels use crisp OUTLINE font for readability on bright gold fill.
+    -- 6. CraftBar count & timer labels use crisp OUTLINE font, and StopOverlays stay detached on UIParent.
     local foundBar
     for _, f in ipairs(Client.frames) do if rawget(f, "spark") then foundBar = f; break end end
     assert(foundBar and foundBar.count.fontFlags == "OUTLINE" and foundBar.time.fontFlags == "OUTLINE",
         "CraftBar count and timer use OUTLINE font")
-
-    -- 5. SecureActionButtonTemplate StopOverlays are parented and anchored strictly to UIParent
-    -- so ProfessionForgeWindow/recipes/queue never become combat-protected in raids.
     local secureCount = 0
     for _, f in ipairs(Client.frames) do
         if f.template == "SecureActionButtonTemplate" then
