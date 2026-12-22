@@ -6,13 +6,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createVM } from './lib/wow_vm.mjs';
+import { readTable } from './lib/sql.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Extra tradeable profession materials that combine via right-click rather than a profession recipe (e.g. TBC Motes).
+// Extra tradeable profession materials that combine via right-click, prospecting, salvage, vellum enchanting or JC dailies
+// rather than appearing as a direct Spell.dbc TradeSkill reagent (verified against AzerothCore 3.3.5a item_template + loot tables).
 const EXTRA_TRADEABLE = [
   { id: 22575, cls: 7, sub: 10, ilvl: 65, q: 1, maker: 0, en: 'Mote of Life', ru: 'Частица жизни' },
   { id: 22576, cls: 7, sub: 10, ilvl: 65, q: 1, maker: 0, en: 'Mote of Mana', ru: 'Частица маны' },
+  { id: 34053, cls: 7, sub: 12, ilvl: 80, q: 3, maker: 0, en: 'Small Dream Shard', ru: 'Маленький осколок грез' },
+  { id: 38682, cls: 7, sub: 14, ilvl: 1, q: 1, maker: 773, en: 'Armor Vellum', ru: 'Материал для свитка брони' },
+  { id: 37602, cls: 7, sub: 14, ilvl: 40, q: 1, maker: 773, en: 'Armor Vellum II', ru: 'Материал для свитка брони II' },
+  { id: 43145, cls: 7, sub: 14, ilvl: 65, q: 1, maker: 773, en: 'Armor Vellum III', ru: 'Материал для свитка брони III' },
+  { id: 39349, cls: 7, sub: 15, ilvl: 1, q: 1, maker: 773, en: 'Weapon Vellum', ru: 'Материал для свитка оружия' },
+  { id: 39350, cls: 7, sub: 15, ilvl: 40, q: 1, maker: 773, en: 'Weapon Vellum II', ru: 'Материал для свитка оружия II' },
+  { id: 43146, cls: 7, sub: 15, ilvl: 65, q: 1, maker: 773, en: 'Weapon Vellum III', ru: 'Материал для свитка оружия III' },
+  { id: 46849, cls: 7, sub: 4, ilvl: 80, q: 2, maker: 0, en: 'Titanium Powder', ru: 'Титановый порошок' },
+  { id: 43297, cls: 7, sub: 4, ilvl: 80, q: 2, maker: 0, en: 'Damaged Necklace', ru: 'Поврежденное ожерелье' },
+  { id: 22459, cls: 3, sub: 8, ilvl: 70, q: 4, maker: 333, en: 'Void Sphere', ru: 'Сфера Бездны' },
+  { id: 22460, cls: 3, sub: 8, ilvl: 70, q: 3, maker: 333, en: 'Prismatic Sphere', ru: 'Радужная сфера' },
+  { id: 17771, cls: 7, sub: 7, ilvl: 60, q: 5, maker: 186, en: 'Elementium Bar', ru: 'Элементиевый слиток' },
+  { id: 22788, cls: 7, sub: 9, ilvl: 67, q: 1, maker: 0, en: 'Flame Cap', ru: 'Огненный зев' },
+  { id: 22797, cls: 7, sub: 9, ilvl: 70, q: 1, maker: 0, en: 'Nightmare Seed', ru: 'Зерно кошмарника' },
+  { id: 42780, cls: 12, sub: 0, ilvl: 80, q: 1, maker: 0, en: 'Relic of Ulduar', ru: 'Реликвия Ульдуара' },
 ];
 
 // Exported raw data from ProfessionForge Lua tables (stays 100% synced with Data/*).
@@ -111,7 +128,7 @@ end
 
 const PEARLS = new Set([4611, 5498, 5500, 7971, 13926, 24478, 24479, 36783, 36784]);
 const CLASSIC_GEMS_QUEST = new Set([11754, 18335]); // Black Diamond, Pristine Black Diamond
-const RAID_ORBS = new Set([12811, 17010, 17011, 20520, 22682, 23572, 30183, 32428, 34664, 43102, 45087, 47556, 49908]);
+const RAID_ORBS = new Set([12811, 17010, 17011, 20520, 22682, 23572, 30183, 32428, 34664, 42780, 43102, 45087, 47556, 49908]);
 const HOLIDAY_COOK = new Set([17194, 17196, 17202, 44834, 44835, 44853, 44854, 44855, 46784, 46793, 46796, 46797]);
 const STONE_RAW = new Set([2835, 2836, 2838, 7912, 12365, 12809, 22202, 22203]);
 const STONE_GRIND = new Set([3470, 3478, 3486, 7966, 12644]);
@@ -126,7 +143,8 @@ function expTier(ilvl, classicMax, tbcMax) {
 
 // Classifies every tradeable crafting reagent into a single clean Ukrainian TSM 2.8.3 subgroup path (` separated).
 function classifyReagent(r) {
-  // 1. Enchanting (including Greater Cosmic Essence 34055 which Blizzard misfiled under Elemental 7:10)
+  // 1. Enchanting (including Greater Cosmic Essence 34055 which Blizzard misfiled under Elemental 7:10, and Vellums 7:14/7:15)
+  if (r.cls === 7 && (r.sub === 14 || r.sub === 15)) return 'Зачарування`Пергаменти для чар';
   if (r.id === 34055) return 'Зачарування`Нордскол';
   if (r.cls === 7 && r.sub === 12) {
     if (ENCH_RODS.has(r.id)) return 'Зачарування`Заготовки жезлів';
@@ -225,11 +243,14 @@ function classifyReagent(r) {
 
 // Classifies high-demand WotLK level-80 crafted products (strictly disjoint from reagents) for AuctionDB profit & selling.
 function classifyProduct(p) {
-  // Cut WotLK gems (755, class 3, ilvl >= 80 — excludes obsolete TBC ilvl 70 cuts)
-  if (p.line === 755 && p.cls === 3 && p.ilvl >= 80) {
-    if (p.sub === 6) return 'Ювелірка`Мета-самоцвіти';
-    if (p.q === 4) return 'Ювелірка`Епічні самоцвіти';
-    if (p.q === 3) return 'Ювелірка`Сині самоцвіти';
+  // Cut WotLK gems (755, class 3: rare/epic/meta ilvl >= 80 + Northrend uncommon cuts 39900..39992 & Enchanted Pearl 42701)
+  if (p.line === 755 && p.cls === 3) {
+    if (p.ilvl >= 80) {
+      if (p.sub === 6) return 'Ювелірка`Мета-самоцвіти';
+      if (p.q === 4) return 'Ювелірка`Епічні самоцвіти';
+      if (p.q === 3) return 'Ювелірка`Сині самоцвіти';
+    }
+    if ((p.id >= 39900 && p.id <= 39992) || p.id === 42701) return 'Ювелірка`Зелені і досконалі';
     return null;
   }
   // WotLK Alchemy flasks, potions & elixirs (171, WotLK item IDs >= 33000)
@@ -238,9 +259,10 @@ function classifyProduct(p) {
     if (p.sub === 1 || p.sub === 2) return 'Алхімія`Зілля і еліксири';
     return null;
   }
-  // All Glyphs (class 16) + WotLK Inscription scrolls & Darkmoon cards
+  // All Glyphs (class 16) + WotLK Inscription scrolls & Darkmoon Card of the North
   if (p.line === 773) {
     if (p.cls === 16) return 'Начертання`Символи';
+    if (p.id === 44318) return 'Начертання`Карти Новолуния';
     if (p.id >= 37000 && (p.cls === 0 || p.cls === 4 || p.cls === 15)) return 'Начертання`Сувої і карти';
     return null;
   }
@@ -248,16 +270,47 @@ function classifyProduct(p) {
   if (p.line === 185 && p.id >= 34000 && p.yellow >= 350 && p.cls === 0 && p.sub === 5) {
     return 'Кулінарія`Рейдова їжа і бенкети';
   }
-  // WotLK Enhancements (Belt Buckle, Weapon Chains, Leg Armor, Spellthreads), WotLK Bags & Engineering ammo/scopes/bikes
-  if (p.id >= 38000 && p.yellow >= 350) {
+  // WotLK Enhancements (Belt Buckle, Weapon Chains, Leg Armor, Spellthreads), WotLK Bags & Engineering ammo/scopes/bombs/kits
+  if (p.id >= 37500 && p.yellow >= 350) {
     if (p.cls === 1) return 'Покращення і сумки`Сумки';
     if (p.line === 164 && (p.cls === 0 || p.id === 41611)) return 'Покращення і сумки`Пряжка і ланцюги';
     if ((p.line === 165 || p.line === 197) && p.cls === 0 && p.sub === 6) return 'Покращення і сумки`Накладки і нитки';
-    if (p.line === 202 && (p.cls === 6 || (p.cls === 0 && p.sub === 6) || p.id === 44413 || p.id === 41508)) {
-      return 'Покращення і сумки`Набої і приціли';
+    if (p.line === 202) {
+      if (p.cls === 6 || (p.cls === 0 && p.sub === 6) || [41167, 41508, 44413, 44739].includes(p.id)) {
+        return 'Покращення і сумки`Набої і приціли';
+      }
+      if ([37567, 40771, 40772, 41119, 42546, 42641, 44951].includes(p.id)) {
+        return 'Покращення і сумки`Вибухівка і прилади';
+      }
     }
   }
   return null;
+}
+
+// Loads non-Spell.dbc WotLK tradeable products directly from pinned AzerothCore SQL tables:
+// - 72 Perfect cut gems (skill_perfect_item_template)
+// - 80 WotLK Scrolls of Enchant (item_template class=0, subclass=6, entry>=38950 excl. 45628, plus Mongoose 38925)
+// - 43 Northrend Darkmoon individual cards (44260..44315), Decks (44259, 44276, 44294, 44326) & epic trinkets (42987..42990, 44253..44255)
+function loadExtraSqlProducts() {
+  const out = [];
+  for (const r of readTable('skill_perfect_item_template', ['perfectItemType'])) {
+    out.push({ id: r.perfectItemType, group: 'Ювелірка`Зелені і досконалі' });
+  }
+  const sqlItems = readTable('item_template', ['entry', 'name', 'class', 'subclass', 'bonding']);
+  for (const r of sqlItems) {
+    if (r.bonding === 1) continue;
+    if (r.class === 0 && r.subclass === 6 && /^Scroll of Enchant /i.test(r.name)) {
+      if ((r.entry >= 38950 && r.entry !== 45628) || r.entry === 38925) {
+        out.push({ id: r.entry, group: 'Зачарування`Свитки чар' });
+      }
+    } else if (
+      (r.entry >= 44260 && r.entry <= 44330 && /\b of (Nobles|Prisms|Undeath|Chaos)$/i.test(r.name))
+      || [44259, 44276, 44294, 44326, 42987, 42988, 42989, 42990, 44253, 44254, 44255].includes(r.entry)
+    ) {
+      out.push({ id: r.entry, group: 'Начертання`Карти Новолуния' });
+    }
+  }
+  return out;
 }
 
 // Exact JS port of TSM 2.8.3's TSM:ImportGroup() validation (TradeSkillMaster/Core/Groups.lua:1296).
@@ -316,7 +369,8 @@ function main() {
     'Трави`Класика', 'Трави`Запределля', 'Трави`Нордскол',
     'Шкіра і луска`Класика', 'Шкіра і луска`Запределля', 'Шкіра і луска`Нордскол',
     'Тканина і павутина`Класика', 'Тканина і павутина`Запределля', 'Тканина і павутина`Нордскол',
-    'Зачарування`Класика', 'Зачарування`Запределля', 'Зачарування`Нордскол', 'Зачарування`Заготовки жезлів',
+    'Зачарування`Класика', 'Зачарування`Запределля', 'Зачарування`Нордскол',
+    'Зачарування`Заготовки жезлів', 'Зачарування`Пергаменти для чар',
     'Стихії`Класика', 'Стихії`Запределля', 'Стихії`Нордскол',
     'Начертання`Барвники', 'Начертання`Чорнила',
     'Кулінарія`Класика', 'Кулінарія`Запределля', 'Кулінарія`Нордскол', 'Кулінарія`Свята',
@@ -339,6 +393,12 @@ function main() {
     if (!prodMap.has(group)) prodMap.set(group, []);
     prodMap.get(group).push(p.id);
   }
+  for (const ep of loadExtraSqlProducts()) {
+    if (reagentIds.has(ep.id) || prodIds.has(ep.id)) continue;
+    prodIds.add(ep.id);
+    if (!prodMap.has(ep.group)) prodMap.set(ep.group, []);
+    prodMap.get(ep.group).push(ep.id);
+  }
   for (const s of specTurnins) {
     if (reagentIds.has(s.id) || prodIds.has(s.id)) continue;
     prodIds.add(s.id);
@@ -348,12 +408,13 @@ function main() {
   }
 
   const prodOrder = [
-    'Ювелірка`Сині самоцвіти', 'Ювелірка`Епічні самоцвіти', 'Ювелірка`Мета-самоцвіти',
+    'Ювелірка`Зелені і досконалі', 'Ювелірка`Сині самоцвіти', 'Ювелірка`Епічні самоцвіти', 'Ювелірка`Мета-самоцвіти',
+    'Зачарування`Свитки чар',
     'Алхімія`Настої', 'Алхімія`Зілля і еліксири',
-    'Начертання`Символи', 'Начертання`Сувої і карти',
+    'Начертання`Символи', 'Начертання`Сувої і карти', 'Начертання`Карти Новолуния',
     'Кулінарія`Рейдова їжа і бенкети',
     'Покращення і сумки`Пряжка і ланцюги', 'Покращення і сумки`Накладки і нитки',
-    'Покращення і сумки`Сумки', 'Покращення і сумки`Набої і приціли',
+    'Покращення і сумки`Сумки', 'Покращення і сумки`Набої і приціли', 'Покращення і сумки`Вибухівка і прилади',
     'Квести спеціалізацій',
   ];
 
@@ -424,16 +485,18 @@ function main() {
     '- **Періодичність:** для точного плану прокачки оновлюйте ціни раз на 1–3 дні (у `AuctionDB` ринкова ціна зважується за останні 14 днів, тож скан кількамісячної давності дає застарілі маршрути).',
     '- **Кілька акаунтів:** база `AuctionDB` зберігається окремо для кожного акаунта (`WTF\\Account\\<АКАУНТ>\\SavedVariables\\TradeSkillMaster_AuctionDB.lua`). Якщо граєте на кількох акаунтах одного світу (Lordaeron Орда), можна відсканувати раз на одному акаунті й за бажання скопіювати цей файл на інші, коли гра закрита.',
     '',
+    '- **Важливо про порожні вкладки «Предметы» в TSM 2.8.3 (особливість WoW 3.3.5a):** якщо після імпорту деякі підгрупи (наприклад, `Барвники`) виглядають порожніми на вкладці **Предметы** (хоча на вкладці **Импорт/Экспорт** усі ID є), це тому, що цих предметів ще немає у вашому локальному кеші клієнта `Cache\\WDB\\ruRU\\itemcache.wdb`. У 3.3.5a `GetItemInfo` повертає `nil` для некешованих предметів, тому скан за назвою (`Scan Selected Groups`) їх теж не побачить, доки клієнт хоч раз не отримає їхні посилання. **Рішення:** один раз запустіть на аукціоні **`AuctionDB → Run GetAll Scan`** (+ `/reload`) — це одразу заповнить `itemcache.wdb` (спільний для всіх акаунтів цього клієнта), і всі предмети з\'являться у вкладці «Предметы».',
+    '',
     '## Які групи сканувати для кожної професії',
     '',
     '| Професія | Обов\'язкові групи реагентів (для плану 1–450) | Для пошуку вигідного продажу (80 р.) |',
     '| :--- | :--- | :--- |',
     '| **Алхімія** | `Трави`, `Стихії`, `Кулінарія` *(масляна риба)* | `Алхімія` *(Настої, Зілля і еліксири)* |',
     '| **Ковальство** | `Злитки`, `Каміння`, `Стихії`, `Самоцвіти` | `Покращення і сумки` *(Пряжка і ланцюги)* |',
-    '| **Накладання чар** | `Зачарування`, `Стихії` | — *(сувої чар купуються/скануються окремо)* |',
-    '| **Інженерія** | `Злитки`, `Каміння`, `Тканина і павутина`, `Шкіра і луска`, `Стихії`, `Напівфабрикати → Інженерія` | `Покращення і сумки` *(Набої і приціли)* |',
-    '| **Начертання** | `Трави`, `Начертання` *(Барвники, Чорнила)* | `Начертання` *(Символи, Сувої і карти)* |',
-    '| **Ювелірна справа** | `Руда`, `Злитки`, `Каміння`, `Самоцвіти`, `Стихії`, `Напівфабрикати → Ювелірка` | `Ювелірка` *(Сині, Епічні, Мета-самоцвіти)* |',
+    '| **Накладання чар** | `Зачарування` *(включно з Пергаментами для чар)*, `Стихії` | `Зачарування` *(Свитки чар)* |',
+    '| **Інженерія** | `Злитки`, `Каміння`, `Тканина і павутина`, `Шкіра і луска`, `Стихії`, `Напівфабрикати → Інженерія` | `Покращення і сумки` *(Набої і приціли, Вибухівка і прилади)* |',
+    '| **Начертання** | `Трави`, `Начертання` *(Барвники, Чорнила)* | `Начертання` *(Символи, Сувої і карти, Карти Новолуния)* |',
+    '| **Ювелірна справа** | `Руда`, `Злитки`, `Каміння`, `Самоцвіти`, `Стихії`, `Напівфабрикати → Ювелірка` | `Ювелірка` *(Зелені і досконалі, Сині, Епічні, Мета-самоцвіти)* |',
     '| **Шкірництво** | `Шкіра і луска`, `Стихії` | `Покращення і сумки` *(Накладки і нитки)* |',
     '| **Кравецтво** | `Тканина і павутина`, `Стихії` | `Покращення і сумки` *(Накладки і нитки, Сумки)* |',
     '| **Виплавка** | `Руда`, `Злитки`, `Стихії` | `Злитки` |',
