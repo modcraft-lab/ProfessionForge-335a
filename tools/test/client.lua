@@ -187,6 +187,7 @@ function Widget:HookScript(name, f)
 end
 function Widget:SetOwner() Client.tooltip = { lines = {} } end
 function Widget:SetHyperlink(link) Client.tooltip.link = link end
+function Widget:GetItem() return nil, Client.tooltip and Client.tooltip.link or nil end
 function Widget:AddLine(text) if Client.tooltip.lines and text then table.insert(Client.tooltip.lines, text) end end
 function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
 

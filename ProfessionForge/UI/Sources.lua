@@ -279,6 +279,12 @@ function UI.ShowSourcesTooltip(owner, recipe)
             GameTooltip:AddDoubleLine(L[LONG[source.key]], UI.SourceAmount(source.key, amount), r, g, b, r, g, b)
         end
     end
+    if amounts.others > 0 and UI.RecipeHolderLines then
+        local r, g, b = unpack(C.others)
+        for _, line in ipairs(UI.RecipeHolderLines(recipe, 3)) do
+            GameTooltip:AddLine(line, r, g, b, true)
+        end
+    end
     if amounts.total == 0 then
         GameTooltip:AddLine(L[amounts.reserved and "Reagents are reserved by the queue" or "Not enough reagents"], unpack(C.short))
     end
@@ -375,7 +381,9 @@ end
 
 -- The tooltip of an item, and below it who has it, where to gather/mill/prospect it, substitutes, and which alts can help.
 function UI.ShowReagentTooltip(owner, item, extra)
+    UI._inReagentTooltip = true
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
+    UI._inReagentTooltip = false
     local r, g, b = unpack(C.others)
     local goods = PF.Game.Bags.Sold(item)
     if goods then

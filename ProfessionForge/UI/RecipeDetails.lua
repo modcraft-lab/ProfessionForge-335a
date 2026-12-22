@@ -135,6 +135,51 @@ local function CraftBar(view, onAmount)
     return bar
 end
 
+-- Groups other-character / mail holders across all reagents of `id` into readable lines:
+--   { "AltOne: Frostweave Cloth x13, Eternal Fire x2", "Mail: ..." }
+function UI.RecipeHolderLines(id, maxLines)
+    local byWho, order = {}, {}
+    for item in Recipes.Reagents(id) do
+        local itemName = UI.ItemName(item)
+        for _, h in ipairs(PF.Game.Storage.Holders(item)) do
+            local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
+            if not byWho[who] then
+                byWho[who] = {}
+                table.insert(order, who)
+            end
+            table.insert(byWho[who], itemName .. " x" .. h.amount)
+        end
+    end
+    local lines, limit = {}, maxLines or 3
+    for i = 1, math.min(#order, limit) do
+        local who = order[i]
+        table.insert(lines, who .. ": " .. table.concat(byWho[who], ", "))
+    end
+    if #order > limit then
+        table.insert(lines, L["and %d more"]:format(#order - limit))
+    end
+    return lines
+end
+
+-- Shows cross-account / other-character reagent holders on ANY item tooltip across the game (bags, bank, AH, mail, chat).
+GameTooltip:HookScript("OnTooltipSetItem", function(tip)
+    if UI._inReagentTooltip or not PF.Core.Option or not PF.Core.Option("altsCount") then return end
+    local _, link = tip:GetItem()
+    local item = link and tonumber(link:match("item:(%d+)"))
+    if not item then return end
+    local holders = PF.Game.Storage.Holders(item)
+    if not holders or #holders == 0 then return end
+    local parts = {}
+    for i = 1, math.min(#holders, 4) do
+        local h = holders[i]
+        local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
+        table.insert(parts, who .. " (" .. h.amount .. ")")
+    end
+    if #holders > 4 then table.insert(parts, "+" .. (#holders - 4)) end
+    local r, g, b = unpack(C.others)
+    tip:AddLine(L["With others: %s"]:format(table.concat(parts, ", ")), r, g, b, true)
+end)
+
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked, onStar(recipe) by the favourites star.
 function UI.RecipeDetails(parent, onOpen, onStar)
     local view = UI.Panel(parent)
@@ -168,6 +213,9 @@ function UI.RecipeDetails(parent, onOpen, onStar)
 
     view.reagents = UI.ReagentTable(view, onOpen)
     view.reagents:SetPoint("TOPLEFT", view.info, "BOTTOMLEFT", -4, -8)
+    view.holders = UI.Lines(view, G.inner - 8, nil, C.others)
+    view.holders:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 4, -8)
+    view.holders:SetSpacing(2)
     view.hint = UI.Text(view, nil, C.muted)
     view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + G.raise + 34)
     local sources, craft
@@ -234,6 +282,16 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         UI.Toggle(self.where, toLearn)
         if toLearn then self.where:SetRecipe(id) end
         local makeable = showReagents(toLearn and 1 or craft:Amount())
+        local reagentCount = 0
+        for _ in Recipes.Reagents(id) do reagentCount = reagentCount + 1 end
+        local holderLines = (not toLearn and reagentCount <= 5) and UI.RecipeHolderLines(id, 3) or {}
+        if #holderLines > 0 then
+            self.holders:SetText(UI.Paint(L["With others:"], C.title) .. "\n" .. table.concat(holderLines, "\n"))
+            self.holders:Show()
+        else
+            self.holders:SetText("")
+            self.holders:Hide()
+        end
         self.hint:SetText(makeable and not toLearn and L["Click a reagent to see how it is made."] or "")
     end
     return view

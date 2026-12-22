@@ -522,6 +522,18 @@ test("the mail and other characters", function()
 
     slash("forget Nobody")
     assert(not Storage.Forget("Hero"), "not the character that is played")
+    -- Recipe card displays other-character holders directly without hovering, recipe-list tooltip names holders too,
+    -- and global GameTooltip OnTooltipSetItem shows synced holders anywhere (bags, bank, AH).
+    local holderLines = PF.UI.RecipeHolderLines(BRONZE, 3)
+    assert(#holderLines >= 1 and holderLines[1]:find("Friend", 1, true), "RecipeHolderLines groups holders by character")
+    PF.UI.ShowSourcesTooltip(UIParent, BRONZE)
+    local srcTip = table.concat(Client.tooltip.lines, "\n")
+    assert(srcTip:find("Friend", 1, true), "Recipe-list tooltip names which alt holds reagents")
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink("item:" .. COPPER_BAR)
+    GameTooltip.scripts.OnTooltipSetItem(GameTooltip)
+    local bagTip = table.concat(Client.tooltip.lines, "\n")
+    assert(bagTip:find("Friend (5)", 1, true), "Global bag/AH GameTooltip hook shows synced alt holders")
     slash("forget Friend")
     equal(Storage.Elsewhere(COPPER_BAR), 2, "forgotten")
     realm.Enemy, ProfessionForgeDB.characters.Other = nil, nil

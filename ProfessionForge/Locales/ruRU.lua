@@ -400,4 +400,6 @@ PF.Locales.strings.ruRU = {
     ["group"] = "группа",
     ["friend"] = "друзья",
     ["guild"] = "гильдия",
+    ["With others:"] = "У других:",
+    ["With others: %s"] = "У других: %s",
 }
