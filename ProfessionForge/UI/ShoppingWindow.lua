@@ -6,7 +6,7 @@ local Queue, Plan, Shopping, Bags, Storage = PF.Game.Queue, PF.Game.Plan, PF.Gam
 -- The list opens by itself in these places.
 local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
 local DEF_W, DEF_H = G.column + 2 * G.margin, 436
-local MIN_W, MIN_H, MAX_W, MAX_H = 336, 260, 640, 720
+local MIN_W, MIN_H, MAX_W, MAX_H = DEF_W, 260, 640, 720
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local window
@@ -43,9 +43,6 @@ local function syncSize(force)
     if widthChanged then
         local inner = math.max(240, w - 2 * G.margin - 16)
         window.legend(inner)
-        window.hint:SetWidth(inner)
-        window.empty:SetWidth(math.max(160, inner - 40))
-        window.go:SetWidth(math.max(180, w - 44))
         if force or math.abs(w - lastTitleW) >= 10 then updateTitle() end
     end
     -- During live drag, window.list's own OnSizeChanged already redraws once per 24 px height step;
@@ -95,7 +92,7 @@ local function refresh()
     local emptyText = mode == "plan" and L["Everything for the plan is in the bags."] or L["Everything for the queue is in the bags."]
     window.empty:SetText(#window.list.values == 0 and emptyText or "")
 
-    local hint, action, usable = L["Open a merchant, the bank or the auction house, and the list will help there."], nil, false
+    local hint, action, usable = L["Open a merchant, bank or auction house."], nil, false
     if place == "merchant" then
         hint = next(offers) and L["The merchant sells what is priced in the list."] or L["This merchant sells nothing from the list."]
         action = next(offers) and L["Buy: %s"]:format(UI.Money(cost)) or L["Buy"]
@@ -178,12 +175,16 @@ local function create()
     end)
     window.list:SetPoint("TOPLEFT", G.margin, -G.margin)
     window.list:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
-    window.empty = UI.Lines(window.list, G.inner - 40, nil, C.muted, "CENTER")
-    window.empty:SetPoint("TOP", 0, -40)
+    window.empty = UI.Text(window.list, nil, C.muted, "CENTER")
+    window.empty:SetPoint("TOPLEFT", 12, -40)
+    window.empty:SetPoint("TOPRIGHT", -12, -40)
+    window.empty:SetHeight(14)
 
-    window.legend = UI.PlaceLegend(window, G.margin + 8, 76, math.max(240, initW - 2 * G.margin - 16), { "bags", "bank", "others", "vendor" })
-    window.hint = UI.Lines(window, math.max(240, initW - 2 * G.margin - 16), nil, C.muted, "CENTER")
-    window.hint:SetPoint("BOTTOM", 0, 42)
+    window.legend = UI.PlaceLegend(window, G.margin + 8, 74, math.max(240, initW - 2 * G.margin - 16), { "bags", "bank", "others", "vendor" })
+    window.hint = UI.Text(window, nil, C.muted, "CENTER")
+    window.hint:SetPoint("BOTTOMLEFT", G.margin + 8, 47)
+    window.hint:SetPoint("BOTTOMRIGHT", -(G.margin + 8), 47)
+    window.hint:SetHeight(14)
     window.go = UI.Button(window, math.max(180, initW - 44), function()
         local place = Shopping.Place()
         if place == "merchant" then
@@ -194,7 +195,8 @@ local function create()
             window:Hide()
         end
     end)
-    window.go:SetPoint("BOTTOM", 0, 12)
+    window.go:SetPoint("BOTTOMLEFT", 22, 12)
+    window.go:SetPoint("BOTTOMRIGHT", -22, 12)
 
     -- Bottom-right diagonal bronze-gold resize grip: drag to resize width/height, right-click to reset.
     local grip = CreateFrame("Frame", nil, window)
