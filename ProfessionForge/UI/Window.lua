@@ -11,7 +11,6 @@ local CONTENT_TOP = HEADER              -- single unified top header (workspace 
 local WIDTH = CONTENT_X + 3 * G.column + 2 * G.gap + EDGE -- rail + three equal columns (full width for Plan, Specs, Settings)
 local NARROW = WIDTH - G.column - G.gap                   -- rail + Craft without the queue drawer
 local MAX_EXTRA = 320                            -- how much wider the left column can be dragged in Craft
-local DRAG_STEP = 0.02                           -- seconds between two looks at the cursor while dragging
 local MODES = {
     { key = "craft", label = "Craft" },
     { key = "plan", label = "Levelling" },
@@ -29,7 +28,7 @@ local function extra() return currentMode() == "craft" and not (window and windo
 local function base(wide) return wide and WIDTH or NARROW end
 
 -- Everything that depends on the width of the window and left column.
-local function layout(wide, more)
+local function layout(wide, more, dragging)
     local middle = CONTENT_X + G.column + more + G.gap + G.column / 2
     window.title:ClearAllPoints()
     window.title:SetPoint("TOP", window, "TOPLEFT", middle, -11)
@@ -40,9 +39,10 @@ local function layout(wide, more)
         window.skill:SetPoint("TOPRIGHT", -EDGE, -33)
     end
     window.recipes:SetWidth(2 * G.column + G.gap + more)
-    window.recipes:SetExtra(more)
+    window.recipes:SetExtra(more, dragging)
     window.splitter:SetPoint("TOPLEFT", CONTENT_X + G.column + more, -CONTENT_TOP)
     window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
+    if dragging then return end
 
     -- Three strictly equal workspace tabs anchored directly above column 1, flush with the header rule.
     local tabW = G.column / #MODES
@@ -58,15 +58,20 @@ end
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
 -- Craft uses 2 columns (or 3 with the queue drawer); Levelling, Specializations and Settings use full 3-column width.
-local function arrange(settings)
+local function arrange(settings, dragging)
     local mode = currentMode()
     local isCraft = not settings and mode == "craft"
     local wide = settings or mode ~= "craft" or Core.char.queueShown
-    window:SetWidth(base(wide) + extra())
+    local more = extra()
+    window:SetWidth(base(wide) + more)
+    if dragging then
+        layout(wide, more, true)
+        return wide
+    end
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
     window.skill:SetWidth(wide and G.inner or G.column)
-    layout(wide, extra())
+    layout(wide, more)
     UI.Toggle(window.splitter, isCraft)
     UI.Toggle(window.title, wide)
     UI.Toggle(window.recipes, isCraft)
@@ -286,6 +291,7 @@ local function create()
     window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
         drag = nil
+        Core.StopFrame("windowSplitter")
         UI.SyncStopOverlays(true)
         if not self:IsShown() then TradeSkill.Close() end
     end)
@@ -369,16 +375,19 @@ local function create()
     local function cursor() return GetCursorPosition() / window:GetEffectiveScale() end
     local function followCursor()
         if not drag then return end
-        Core.char.extra = math.max(0, math.min(MAX_EXTRA, math.floor(drag.extra + cursor() - drag.x + 0.5)))
-        arrange(window.settings:IsShown())
-        Core.After(DRAG_STEP, followCursor)
+        local nextExtra = math.max(0, math.min(MAX_EXTRA, math.floor(drag.extra + cursor() - drag.x + 0.5)))
+        if nextExtra == Core.char.extra then return end
+        Core.char.extra = nextExtra
+        arrange(window.settings:IsShown(), true)
     end
     splitter:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" then return end
         drag = { x = cursor(), extra = extra() }
-        followCursor()
+        UI.SyncStopOverlays(true)
+        Core.OnFrame("windowSplitter", followCursor)
     end)
     splitter:SetScript("OnMouseUp", function(_, button)
+        Core.StopFrame("windowSplitter")
         if drag then
             followCursor()
             drag = nil

@@ -539,7 +539,8 @@ function UI.RecipesView(parent)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
 
     -- extra: pixels the left column is wider than the others. The buttons stay on the grid, the list takes the rest.
-    function view:SetExtra(extra)
+    -- dragging: skip heavy per-row list:Draw() while dragging the splitter; rows stretch natively and re-fit on release.
+    function view:SetExtra(extra, dragging)
         extraWidth = extra
         left:SetWidth(G.column + extra)
         local third = (G.inner + extra - 2 * G.space) / 3
@@ -554,7 +555,7 @@ function UI.RecipesView(parent)
         specChip:SetWidth(G.inner + extra)
         legend(G.inner + extra)
         empty:SetWidth(G.inner + extra - 40)
-        list:Draw()
+        if not dragging then list:Draw() end
     end
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, resetAll)

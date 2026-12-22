@@ -42,6 +42,7 @@ function UI.List(parent, create, fill, onClick)
 
     function list:Draw()
         local shown = visible()
+        self.lastShown = shown
         for i = 1, shown do
             local row = self.rows[i] or newRow(i)
             self.rows[i] = row
@@ -87,8 +88,11 @@ function UI.List(parent, create, fill, onClick)
         end
     end
 
-    -- The height is unknown until the client lays the frame out.
-    list:SetScript("OnSizeChanged", function() list:SetValues(list.values, true) end)
+    -- Only rebuild rows when vertical resizing actually changes the number of visible rows (every 24 px);
+    -- horizontal width changes stretch anchored rows natively in C++ with zero Lua redraw overhead.
+    list:SetScript("OnSizeChanged", function(self)
+        if visible() ~= self.lastShown then self:SetValues(self.values, true) end
+    end)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(_, delta) bar:SetValue(bar:GetValue() - delta * 3) end)
     return list

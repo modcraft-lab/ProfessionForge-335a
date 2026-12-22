@@ -12,12 +12,15 @@ local FLAT = "Interface\\Buttons\\WHITE8X8"
 local window
 local openedHere -- the place that opened the window, so it closes together with that place
 local mode, planLine, planStage = "queue", nil, nil
+local lastW, lastH, lastTitleW = 0, 0, 0
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, math.floor((v or lo) + 0.5))) end
 
 local function updateTitle()
     if not window then return end
-    local maxW = math.max(120, (window:GetWidth() or DEF_W) - 56)
+    local w = window:GetWidth() or DEF_W
+    lastTitleW = w
+    local maxW = math.max(120, w - 56)
     if mode == "plan" and planLine then
         local profName = Locales.Name("professions", planLine)
         if planStage then
@@ -30,16 +33,24 @@ local function updateTitle()
     end
 end
 
-local function syncSize()
+local function syncSize(force)
     if not window then return end
-    local w = window:GetWidth() or DEF_W
-    local inner = math.max(240, w - 2 * G.margin - 16)
-    window.legend(inner)
-    window.hint:SetWidth(inner)
-    window.empty:SetWidth(math.max(160, inner - 40))
-    window.go:SetWidth(math.max(180, w - 44))
-    updateTitle()
-    if window.list.values then window.list:SetValues(window.list.values, true) end
+    local w = math.floor((window:GetWidth() or DEF_W) + 0.5)
+    local h = math.floor((window:GetHeight() or DEF_H) + 0.5)
+    if not force and w == lastW and h == lastH then return end
+    local widthChanged = force or w ~= lastW
+    lastW, lastH = w, h
+    if widthChanged then
+        local inner = math.max(240, w - 2 * G.margin - 16)
+        window.legend(inner)
+        window.hint:SetWidth(inner)
+        window.empty:SetWidth(math.max(160, inner - 40))
+        window.go:SetWidth(math.max(180, w - 44))
+        if force or math.abs(w - lastTitleW) >= 10 then updateTitle() end
+    end
+    -- During live drag, window.list's own OnSizeChanged already redraws once per 24 px height step;
+    -- force-sync only on mouse release / reset to avoid duplicate per-pixel redraws.
+    if force and window.list.values then window.list:SetValues(window.list.values, true) end
 end
 
 local function currentRows()
@@ -226,7 +237,7 @@ local function create()
             window:SetHeight(DEF_H)
             Core.char.shoppingSize = nil
             UI.Pin(window, "shoppingPosition")
-            syncSize()
+            syncSize(true)
         end
     end)
     grip:SetScript("OnMouseUp", function(_, button)
@@ -234,10 +245,10 @@ local function create()
         window:StopMovingOrSizing()
         UI.Pin(window, "shoppingPosition")
         Core.char.shoppingSize = { clamp(window:GetWidth(), MIN_W, MAX_W), clamp(window:GetHeight(), MIN_H, MAX_H) }
-        syncSize()
+        syncSize(true)
     end)
     window.grip = grip
-    window:SetScript("OnSizeChanged", syncSize)
+    window:SetScript("OnSizeChanged", function() syncSize(false) end)
     window:SetScript("OnHide", function(self) self:StopMovingOrSizing() end)
 end
 

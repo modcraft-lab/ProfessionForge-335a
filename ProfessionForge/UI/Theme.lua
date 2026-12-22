@@ -43,7 +43,8 @@ UI.grid = G
 
 function UI.Panel(parent, name, isWindow)
     local f = CreateFrame("Frame", name, parent)
-    f:SetBackdrop({ bgFile = FLAT, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16,
+    -- tile = false: WHITE8X8 is a solid flat color, so a single quad avoids tessellating thousands of 16x16 tiles on move/resize.
+    f:SetBackdrop({ bgFile = FLAT, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = false,
         edgeSize = isWindow and 16 or 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     f:SetBackdropColor(unpack(isWindow and C.window or C.panel))
     f:SetBackdropBorderColor(unpack(isWindow and C.windowEdge or C.panelEdge))
