@@ -4,10 +4,12 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local TradeSkill, Queue, Shopping, Storage = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping, PF.Game.Storage
 
-local EDGE, HEADER, MODE_BAR, HEIGHT, ICON = 12, 56, 30, 636, 22
-local CONTENT_TOP = HEADER + MODE_BAR
-local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns (also full width for Plan, Specs, Settings)
-local NARROW = WIDTH - G.column - G.gap          -- Craft without the queue drawer
+local EDGE, HEADER, HEIGHT, ICON = 12, 56, 636, 30
+local RAIL_W, RAIL_PAD, RAIL_GAP, RAIL_DIV_GAP, TAB_H = 42, 14, 5, 15, 34
+local CONTENT_X = EDGE + RAIL_W + G.gap -- left vertical profession rail (42 px) + gap (8 px)
+local CONTENT_TOP = HEADER              -- single unified top header (workspace tabs sit directly over column 1)
+local WIDTH = CONTENT_X + 3 * G.column + 2 * G.gap + EDGE -- rail + three equal columns (full width for Plan, Specs, Settings)
+local NARROW = WIDTH - G.column - G.gap                   -- rail + Craft without the queue drawer
 local MAX_EXTRA = 320                            -- how much wider the left column can be dragged in Craft
 local DRAG_STEP = 0.02                           -- seconds between two looks at the cursor while dragging
 local MODES = {
@@ -28,35 +30,28 @@ local function base(wide) return wide and WIDTH or NARROW end
 
 -- Everything that depends on the width of the window and left column.
 local function layout(wide, more)
-    local count, split = #window.order, window.craftCount
-    local gap = (G.column + more - count * ICON - 5) / (count - 1)
-    for i, line in ipairs(window.order) do
-        local x = EDGE + (i - 1) * (ICON + gap) + (i > split and 5 or 0)
-        window.professions[line]:ClearAllPoints()
-        window.professions[line]:SetPoint("TOPLEFT", math.floor(x + 0.5), -19)
-    end
-    local divX = EDGE + split * ICON + (split - 1) * gap + math.floor((gap + 5) / 2)
-    window.profDiv:ClearAllPoints()
-    window.profDiv:SetPoint("TOPLEFT", math.floor(divX + 0.5), -21)
-    local middle = EDGE + G.column + more + G.gap + G.column / 2
+    local middle = CONTENT_X + G.column + more + G.gap + G.column / 2
     window.title:ClearAllPoints()
-    window.title:SetPoint("TOP", window, "TOPLEFT", middle, -13)
+    window.title:SetPoint("TOP", window, "TOPLEFT", middle, -11)
     window.skill:ClearAllPoints()
-    if wide then window.skill:SetPoint("TOP", window, "TOPLEFT", middle, -34) else window.skill:SetPoint("TOPRIGHT", -EDGE, -35) end
+    if wide then
+        window.skill:SetPoint("TOP", window, "TOPLEFT", middle, -31)
+    else
+        window.skill:SetPoint("TOPRIGHT", -EDGE, -33)
+    end
     window.recipes:SetWidth(2 * G.column + G.gap + more)
     window.recipes:SetExtra(more)
-    window.splitter:SetPoint("TOPLEFT", EDGE + G.column + more, -CONTENT_TOP)
-    window.splitter:SetPoint("BOTTOMLEFT", EDGE + G.column + more, EDGE)
+    window.splitter:SetPoint("TOPLEFT", CONTENT_X + G.column + more, -CONTENT_TOP)
+    window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
 
-    local barW = base(wide) + more - 2 * EDGE
-    local buttons = {}
-    for i, m in ipairs(MODES) do buttons[i] = window.modes[m.key] end
-    UI.FitRow(buttons, math.min(barW, 420))
-    local x = EDGE
-    for _, b in ipairs(buttons) do
+    -- Three strictly equal workspace tabs anchored directly above column 1, flush with the header rule.
+    local tabW = G.column / #MODES
+    local tabY = -(CONTENT_TOP - 4 - TAB_H)
+    for i, m in ipairs(MODES) do
+        local b = window.modes[m.key]
+        b:SetWidth(tabW)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", x, -HEADER - 2)
-        x = x + b:GetWidth() + G.space
+        b:SetPoint("TOPLEFT", CONTENT_X + (i - 1) * tabW, tabY)
     end
 end
 
@@ -176,25 +171,42 @@ local function create()
     window:SetFrameStrata("HIGH")
     UI.Movable(window, "position", { "CENTER", "CENTER", 0, 0 })
 
-    -- Left: favourites, 11 crafting professions, a 1 px divider, and 3 pure gathering professions, spanning column 1.
+    -- Left vertical profession rail: Favourites (star), 1 px gold divider, 11 crafting professions, 1 px divider,
+    -- and 3 pure gathering professions — all 15 large 30x30 icons in one symmetrical column with zero scrollbar.
+    local rail = UI.Panel(window)
+    rail:SetWidth(RAIL_W)
+    rail:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP)
+    rail:SetPoint("BOTTOMLEFT", EDGE, EDGE)
+    window.rail = rail
+
     local lines = {}
     for line in pairs(PF.Data.professions) do table.insert(lines, line) end
     table.sort(lines)
     table.insert(lines, 1, UI.FAVOURITES)
     window.craftCount = #lines
     for _, gLine in ipairs(Gather.PURE_LINES) do table.insert(lines, gLine) end
-    window.profDiv = window:CreateTexture(nil, "ARTWORK")
-    window.profDiv:SetTexture("Interface\\Buttons\\WHITE8X8")
-    window.profDiv:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.85)
-    window.profDiv:SetWidth(1)
-    window.profDiv:SetHeight(18)
+
+    local function railDivider(y)
+        local t = rail:CreateTexture(nil, "ARTWORK")
+        t:SetTexture("Interface\\Buttons\\WHITE8X8")
+        t:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.85)
+        t:SetWidth(RAIL_W - 16)
+        t:SetHeight(1)
+        t:SetPoint("TOPLEFT", rail, "TOPLEFT", 8, y)
+        return t
+    end
+    local iconX = math.floor((RAIL_W - ICON) / 2)
+    local iconLevel = (rail:GetFrameLevel() or 1) + 2
     window.professions, window.order = {}, lines
-    for _, line in ipairs(lines) do
+    local y = -RAIL_PAD
+    for i, line in ipairs(lines) do
         local button = UI.IconButton(window, ICON, function()
             window.settings:Hide()
             UI.OpenProfession(line)
             if line ~= UI.FAVOURITES and not Gather.IsPure(line) then TradeSkill.Open(line) end
         end)
+        button:SetFrameLevel(iconLevel)
+        button:SetPoint("TOPLEFT", rail, "TOPLEFT", iconX, y)
         if line == UI.FAVOURITES then
             button.icon:SetTexture(UI.STAR)
             button.icon:SetVertexColor(unpack(C.star))
@@ -205,11 +217,20 @@ local function create()
             UI.SetIcon(button.icon, PF.Data.professions[line][2])
         end
         window.professions[line] = button
+        if i == 1 then
+            window.favDiv = railDivider(y - ICON - math.floor(RAIL_DIV_GAP / 2))
+            y = y - ICON - RAIL_DIV_GAP
+        elseif i == window.craftCount then
+            window.profDiv = railDivider(y - ICON - math.floor(RAIL_DIV_GAP / 2))
+            y = y - ICON - RAIL_DIV_GAP
+        else
+            y = y - ICON - RAIL_GAP
+        end
     end
 
     -- Middle: name and skill.
     window.title = UI.Text(window, "GameFontNormalLarge", C.title, "CENTER")
-    window.skill = UI.Bar(window, G.inner, 14)
+    window.skill = UI.Bar(window, G.inner, 15)
     local function link()
         return Core.char.profession == TradeSkill.Current() and TradeSkill.Link() or nil
     end
@@ -269,23 +290,24 @@ local function create()
         if not self:IsShown() then TradeSkill.Close() end
     end)
 
-    -- Workspace mode bar: Craft | Levelling | Specializations + thin gold divider rule.
-    window.modes = {}
-    for _, m in ipairs(MODES) do
-        local key = m.key
-        window.modes[key] = UI.Button(window, 110, function() setMode(key) end)
-    end
-    local rule = window:CreateTexture(nil, "ARTWORK")
+    -- Unified top header baseline + three strictly equal Level-1 workspace tabs directly over column 1.
+    local rule = window:CreateTexture(nil, "BORDER")
     rule:SetTexture("Interface\\Buttons\\WHITE8X8")
-    rule:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.65)
+    rule:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.70)
     rule:SetHeight(1)
     rule:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP + 4)
     rule:SetPoint("TOPRIGHT", -EDGE, -CONTENT_TOP + 4)
 
+    window.modes = {}
+    for _, m in ipairs(MODES) do
+        local key = m.key
+        window.modes[key] = UI.TabButton(window, G.column / #MODES, TAB_H, function() setMode(key) end)
+    end
+
     -- Workspace 1: Craft (left recipe list + middle recipe card + slide-out Queue drawer on the right).
     window.recipes = UI.RecipesView(window)
-    window.recipes:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP)
-    window.recipes:SetPoint("BOTTOMLEFT", EDGE, EDGE)
+    window.recipes:SetPoint("TOPLEFT", CONTENT_X, -CONTENT_TOP)
+    window.recipes:SetPoint("BOTTOMLEFT", CONTENT_X, EDGE)
     window.recipes:SetWidth(2 * G.column + G.gap)
     local function openInCraft(recipe)
         Core.char.tab = "craft"
@@ -317,7 +339,7 @@ local function create()
         refresh()
     end)
     for _, panel in ipairs({ window.plan, window.specs, window.settings }) do
-        panel:SetPoint("TOPLEFT", EDGE, -CONTENT_TOP)
+        panel:SetPoint("TOPLEFT", CONTENT_X, -CONTENT_TOP)
         panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
         panel:Hide()
     end

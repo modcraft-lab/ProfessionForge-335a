@@ -991,7 +991,7 @@ test("the queue panel follows the situation", function()
         assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
     end
     assert(math.abs(total - (348 - 22 - 3 * 4)) < 0.01, total)
-    local wide, narrow = 1084, 728
+    local wide, narrow = 1134, 778
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
     Queue.Add(BRONZE_TUBE, 2)
@@ -1461,7 +1461,7 @@ test("the levelling tab next to the queue", function()
     PF.UI.OpenProfession(202)
     press("Levelling")
     equal(char.tab, "plan", "the workspace tab is remembered")
-    equal(window:GetWidth(), 1084, "the plan takes the full spacious window")
+    equal(window:GetWidth(), 1134, "the plan takes the full spacious window")
     assert(Client.Visible(PF.L["Plan materials"]), "integrated materials checklist shown")
     local checklist, readyCount, totalCount = PF.Game.Plan.Checklist(202)
     assert(#checklist > 0 and Client.Visible(PF.L["Ready: %d / %d"]:format(readyCount, totalCount)), "readiness counter shown")
@@ -1518,7 +1518,7 @@ test("the levelling tab next to the queue", function()
     equal(PF.Core.char.excluded[202], nil)
     -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
-    equal(window:GetWidth(), 1084, "the plan stays open")
+    equal(window:GetWidth(), 1134, "the plan stays open")
     click(window.modes.craft)
     equal(char.tab, "craft")
     if not char.queueShown then press("Queue") end
@@ -1571,13 +1571,17 @@ test("the left column can be made wider, long names take more lines", function()
     equal(window:GetTop(), top)
     local l, _, r = Client.Rect(list())
     equal(r - l, before + 100, "the list takes the room")
-    -- The middle column keeps its width and moves; the buttons above the list stay in equal thirds.
+    -- The middle column keeps its width and moves; scope bar segments stay connected & equal, chips stay in equal thirds.
     local thirds = {}
     for _, key in ipairs({ "Known", "Unknown", "All" }) do thirds[key] = Client.Visible(PF.L[key]).parent end
     equal(thirds.Known.width, thirds.All.width)
-    assert(math.abs(Client.Rect(thirds.Unknown) - Client.Rect(thirds.Known) - thirds.Known.width - 4) < 0.01, "the grid")
+    assert(math.abs(Client.Rect(thirds.Unknown) - Client.Rect(thirds.Known) - thirds.Known.width) < 0.01, "connected scope segments")
+    local chips = {}
+    for _, key in ipairs({ "Can make", "Gives skill", "Favourites" }) do chips[key] = Client.Visible(PF.L[key]).parent end
+    equal(chips["Can make"].width, chips["Favourites"].width)
+    assert(math.abs(Client.Rect(chips["Gives skill"]) - Client.Rect(chips["Can make"]) - chips["Can make"].width - 4) < 0.01, "the chip grid")
     press("Queue")
-    equal(window:GetWidth(), 1084 + 100, "the queue adds its column to the wider window")
+    equal(window:GetWidth(), 1134 + 100, "the queue adds its column to the wider window")
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
@@ -1891,13 +1895,18 @@ test("quality filter combines item qualities, includes legendary in epic, and re
     press("All")
     local allCount = #rows()
     assert(allCount > 500)
+    local qBtn = ProfessionForgeWindow.recipes.qualityButtons
+    local qReset = ProfessionForgeWindow.recipes.qualityReset
+    assert(qBtn and qBtn[1] and qBtn[2] and qBtn[3] and qBtn[4] and qReset, "quality swatches and reset exist")
+    assert(qReset.disabled, "quality reset disabled when no quality is active")
 
-    press("Rare")
+    click(qBtn[3]) -- Rare
     local rareRows = rows()
     assert(#rareRows > 100 and #rareRows < allCount, "rare narrows the list")
+    assert(not qReset.disabled, "quality reset enables when a quality is active")
     for _, id in ipairs(rareRows) do equal(Recipes.Quality(id), 3, "only rare items") end
 
-    press("Epic")
+    click(qBtn[4]) -- Epic
     local rareAndEpic = rows()
     assert(#rareAndEpic > #rareRows, "epic combines with rare")
     for _, id in ipairs(rareAndEpic) do
@@ -1905,7 +1914,7 @@ test("quality filter combines item qualities, includes legendary in epic, and re
         assert(q == 3 or q == 4, "rare or epic")
     end
 
-    press("Rare") -- turn off Rare -> Epic only
+    click(qBtn[3]) -- turn off Rare -> Epic only
     for _, id in ipairs(rows()) do equal(Recipes.Quality(id), 4, "epic only") end
 
     -- Smelting has Elementium Bar (quality 5 Legendary), included under Epic so it is never unreachable.
@@ -1914,17 +1923,18 @@ test("quality filter combines item qualities, includes legendary in epic, and re
     assert(#rows() >= 1, "elementium bar visible under Epic")
     for _, id in ipairs(rows()) do assert(Recipes.Quality(id) >= 4, "epic+") end
 
-    -- Enchanting: enchants have nil quality, so Epic leaves only epic crafted items; Reset clears qualities.
+    -- Enchanting: enchants have nil quality, so Epic leaves only epic crafted items; 1-click Reset clears qualities.
     PF.UI.OpenProfession(333)
     press("All")
     local epicEnch = #rows()
-    press("Epic") -- turn off Epic -> all enchants return
+    click(qReset) -- 1-click Reset clears all active qualities
+    assert(qReset.disabled, "quality reset disables again after clearing")
     assert(#rows() > epicEnch + 200, "enchants return when quality filter is off")
 
     -- Empty state with quality filter shows Reset search and clears the quality toggle.
     PF.UI.OpenProfession(129) -- First Aid: only Common items
     press("All")
-    press("Epic")
+    click(qBtn[4])
     equal(#rows(), 0, "no epic first aid items")
     press("Reset search")
     assert(#rows() > 10, "Reset search clears quality filter")
@@ -2233,25 +2243,41 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     assert(list2[#list2].ready and list2[#list2].missing == 0)
     wipe(Client.bags)
 
-    -- 3. Top workspace bar switches cleanly across Craft, Levelling, Specializations and Settings.
+    -- 3. Unified top header workspace tabs (strictly equal widths) switch cleanly across Craft, Levelling, Specializations and Settings.
     local window = ProfessionForgeWindow
     PF.UI.OpenProfession(JEWELCRAFTING)
+    equal(window.modes.craft.width, window.modes.plan.width, "Craft and Levelling tabs have equal width")
+    equal(window.modes.plan.width, window.modes.specs.width, "Levelling and Specializations tabs have equal width")
+    -- Vertical left profession rail: 15 large 30x30 icons in one symmetrical column, strictly non-overlapping inside rail bounds.
+    assert(window.rail and window.favDiv and window.profDiv, "vertical profession rail and both dividers exist")
+    local railL, railB, railR, railT = Client.Rect(window.rail)
+    local prevBot
+    for _, line in ipairs(window.order) do
+        local btn = window.professions[line]
+        equal(btn.width, 30, "profession icon width is 30 px")
+        equal(btn.height, 30, "profession icon height is 30 px")
+        local l, b, r, t = Client.Rect(btn)
+        assert(l >= railL and r <= railR and t <= railT and b >= railB, "icon stays strictly inside vertical rail: " .. tostring(line))
+        assert(not prevBot or t <= prevBot - 4, "vertical rail icons never overlap: " .. tostring(line))
+        prevBot = b
+    end
     click(window.modes.craft)
     equal(ProfessionForgeCharDB.tab, "craft")
     assert(window.recipes:IsShown() and not window.plan:IsShown() and not window.specs:IsShown())
     click(window.modes.plan)
     equal(ProfessionForgeCharDB.tab, "plan")
-    equal(window:GetWidth(), 1084, "Levelling takes full window width")
+    equal(window:GetWidth(), 1134, "Levelling takes full window width")
     assert(window.plan:IsShown() and not window.recipes:IsShown() and not window.queue:IsShown())
     click(window.modes.specs)
     equal(ProfessionForgeCharDB.tab, "specs")
-    equal(window:GetWidth(), 1084, "Specializations takes full window width")
+    equal(window:GetWidth(), 1134, "Specializations takes full window width")
     assert(window.specs:IsShown() and not window.plan:IsShown())
     click(window.modes.craft)
 
-    -- 4. Direct 4-row Craft controls stay visible without a popover, and Blacksmithing sub-specs render cleanly.
-    assert(Client.Visible(PF.L["By group"]) and Client.Visible(PF.L["Can make"]) and Client.Visible(PF.L["Rare"]),
-        "direct Craft sort, filter and quality buttons are visible")
+    -- 4. Direct 4-level Craft controls (Search+Sort, Segmented Scope, Filter Chips, Quality Swatches) stay visible without a popover.
+    assert(Client.Visible(PF.L["By group"]) and Client.Visible(PF.L["Can make"]) and Client.Visible(PF.L["Quality:"])
+        and window.recipes.qualityButtons[3]:IsVisible(),
+        "direct Craft sort, filter chips and quality swatches are visible")
     PF.UI.OpenProfession(164)
     click(window.modes.specs)
     assert(Client.Visible(Locales.Name("specs", 9787)) and Client.Visible(Locales.Name("specs", 17039)),

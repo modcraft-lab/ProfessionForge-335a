@@ -1,5 +1,6 @@
 local _, PF = ...
 local UI = PF.UI
+local C = UI.colors
 
 local ROW = 24
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -91,4 +92,83 @@ function UI.List(parent, create, fill, onClick)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(_, delta) bar:SetValue(bar:GetValue() - delta * 3) end)
     return list
+end
+
+-- The route in a list row: a line 2 wide through the row and on it a square or, for a rank, a diamond.
+-- Sizes are even and the row is 24 high, so every edge falls on a whole point: at the window's scale the line keeps
+-- one width and the nodes stay square. opts:
+--   top, bottom: the line goes up or down from the node; topColor, bottomColor: their colors (else lineColor);
+--   shape: "square" (default) or "diamond"; rim and core: the colors of the node, without core it is hollow;
+--   branch: the node stands right of the line on a short branch; node = false: only the line and the branch;
+--   checked: a tick in place of the node. color and hollow give rim and core as before.
+UI.DIAMOND = "Interface\\AddOns\\ProfessionForge\\Media\\Diamond"
+local LINE_X, BRANCH_X, LINE = 10, 25, 2
+local SQUARE, DIAMOND = 10, 16
+
+function UI.TimelineNode(row)
+    local tl = {}
+    local function texture(layer, file)
+        local t = row:CreateTexture(nil, layer)
+        t:SetTexture(file or FLAT)
+        return t
+    end
+    local up, down, branch = texture("BORDER"), texture("BORDER"), texture("BORDER")
+    up:SetPoint("TOPLEFT", row, "TOPLEFT", LINE_X, 0)
+    up:SetPoint("BOTTOMRIGHT", row, "LEFT", LINE_X + LINE, 0)
+    down:SetPoint("TOPLEFT", row, "LEFT", LINE_X, 0)
+    down:SetPoint("BOTTOMRIGHT", row, "BOTTOMLEFT", LINE_X + LINE, 0)
+    branch:SetHeight(LINE)
+    local rim, core = texture("ARTWORK"), texture("OVERLAY")
+    local check = texture("OVERLAY", UI.CHECK)
+    check:SetWidth(14)
+    check:SetHeight(14)
+    local parts = { up, down, branch, rim, core, check }
+
+    local function tint(t, color, shown)
+        UI.Toggle(t, shown)
+        if shown then t:SetVertexColor(color[1], color[2], color[3], color[4] or 1) end
+    end
+
+    function tl:Set(opts)
+        for _, t in ipairs(parts) do t:Hide() end
+        if not opts then return end
+        local line = opts.lineColor or C.buttonEdge
+        tint(up, opts.topColor or line, opts.top == true)
+        tint(down, opts.bottomColor or line, opts.bottom == true)
+        local x = opts.branch and BRANCH_X or LINE_X + LINE / 2
+        if opts.branch then
+            branch:ClearAllPoints()
+            branch:SetPoint("LEFT", row, "LEFT", LINE_X + LINE, 0)
+            branch:SetWidth((opts.node == false and BRANCH_X + 2 or BRANCH_X - SQUARE / 2) - LINE_X - LINE)
+            tint(branch, line, true)
+        end
+        if opts.node == false then return end
+        if opts.checked then
+            check:SetPoint("CENTER", row, "LEFT", x, 0)
+            check:Show()
+            return
+        end
+        local diamond = opts.shape == "diamond"
+        local outer = diamond and DIAMOND or SQUARE
+        local rimColor = opts.rim or opts.color or C.title
+        local coreColor = opts.core
+        if not coreColor and opts.color and not opts.hollow then
+            coreColor = { opts.color[1] * 0.78, opts.color[2] * 0.78, opts.color[3] * 0.78 }
+        end
+        for _, t in ipairs({ rim, core }) do
+            t:SetTexture(diamond and UI.DIAMOND or FLAT)
+            t:ClearAllPoints()
+            t:SetPoint("CENTER", row, "LEFT", x, 0)
+        end
+        rim:SetWidth(outer)
+        rim:SetHeight(outer)
+        tint(rim, rimColor, true)
+        -- the rim is 2 wide; a diamond needs more to look as thick along its sides
+        local inner = outer - (diamond and 6 or 4)
+        core:SetWidth(inner)
+        core:SetHeight(inner)
+        tint(core, coreColor or C.panel, true)
+    end
+    tl:Set(nil)
+    return tl
 end

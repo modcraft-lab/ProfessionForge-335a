@@ -192,7 +192,7 @@ function UI.RecipesView(parent)
     local conditions = {} -- [key of CONDITIONS] = true
     local qualities = {}  -- [1..4] = true; empty shows every quality including enchants
     local query = ""
-    local list, details, search, clearSearch, back, empty, reset, count, legend, order, scopes, narrow, qualityButtons, specChip
+    local list, details, search, clearSearch, back, empty, reset, count, legend, order, scopeBar, scopes, narrow, qStrip, qLabel, qReset, qualityButtons, specChip
     local specFilter -- optional specialization spell ID filter set from SpecsPanel
     local shown, groups = {}, {} -- recipes that passed the filters, also those inside collapsed groups
 
@@ -245,7 +245,7 @@ function UI.RecipesView(parent)
             specChip:SetActive(true)
         end
         list:ClearAllPoints()
-        list:SetPoint("TOPLEFT", G.margin, specFilter and -138 or -116)
+        list:SetPoint("TOPLEFT", G.margin, specFilter and -136 or -112)
         list:SetPoint("BOTTOMRIGHT", -G.margin, 30)
         list:SetValues(grouping and rowsByGroup(groups, query ~= "") or shown, keep)
 
@@ -263,11 +263,18 @@ function UI.RecipesView(parent)
         narrow.Favourite.label:SetText(L["Favourites"])
         for key, button in pairs(narrow) do button:SetActive(conditions[key] or favourites and key == "Favourite") end
         narrow.Favourite:SetUsable(not favourites)
+        local anyQuality = next(qualities) ~= nil
+        qLabel:SetText(L["Quality:"])
         for _, q in ipairs(QUALITIES) do
-            local button = qualityButtons[q[1]]
-            button.label:SetText(L[q[2]])
-            button.hint = L["Filter by item quality"]
-            button:SetActive(qualities[q[1]] == true)
+            qualityButtons[q[1]]:Update(qualities[q[1]] == true, anyQuality)
+        end
+        qReset.label:SetText(anyQuality and L["Reset"] or L["All"])
+        if anyQuality then
+            qReset:Enable()
+            qReset.label:SetTextColor(unpack(C.title))
+        else
+            qReset:Disable()
+            qReset.label:SetTextColor(unpack(C.muted))
         end
 
         legend()
@@ -335,7 +342,7 @@ function UI.RecipesView(parent)
         refresh(true)
     end)
     activeList = list
-    list:SetPoint("TOPLEFT", G.margin, -116)
+    list:SetPoint("TOPLEFT", G.margin, -112)
     list:SetPoint("BOTTOMRIGHT", -G.margin, 30)
 
     details = UI.RecipeDetails(view, function(id) view:Follow(id) end, function(id)
@@ -391,6 +398,7 @@ function UI.RecipesView(parent)
     end)
     order:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
+    -- Four visually distinct levels (5S / Kanso): Search+Sort, Segmented Scope Bar, Calm Filter Chips, Quality Swatch Strip.
     local function choose(key)
         return { key, function()
             scope = key
@@ -406,19 +414,114 @@ function UI.RecipesView(parent)
             selectFirst()
         end }
     end
-    scopes = UI.ButtonRow(left, -G.margin - 26, { choose("Known"), choose("Unknown"), choose("All") })
-    narrow = UI.ButtonRow(left, -G.margin - 52, { toggle("Makeable"), toggle("Skill"), toggle("Favourite") })
-    local qualitySpecs = {}
-    for _, q in ipairs(QUALITIES) do
-        local level = q[1]
-        table.insert(qualitySpecs, { level, function()
+    scopeBar = UI.SegmentedBar(left, G.inner, { choose("Known"), choose("Unknown"), choose("All") })
+    scopeBar:SetPoint("TOPLEFT", G.margin, -G.margin - 28)
+    scopes = scopeBar.buttons
+
+    narrow = {}
+    for i, spec in ipairs({ toggle("Makeable"), toggle("Skill"), toggle("Favourite") }) do
+        local chip = UI.FilterChip(left, G.third, spec[2])
+        chip:SetPoint("TOPLEFT", G.margin + (i - 1) * (G.third + G.space), -G.margin - 55)
+        narrow[spec[1]] = chip
+    end
+
+    -- Level 4: Whisper-quiet Quality Swatch micro-strip (4 equal tactile color bars + 1-click Reset).
+    qStrip = CreateFrame("Frame", nil, left)
+    qStrip:SetWidth(G.inner)
+    qStrip:SetHeight(20)
+    qStrip:SetPoint("TOPLEFT", G.margin, -G.margin - 80)
+    local qRule = qStrip:CreateTexture(nil, "ARTWORK")
+    qRule:SetTexture("Interface\\Buttons\\WHITE8X8")
+    qRule:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.55)
+    qRule:SetHeight(1)
+    qRule:SetPoint("BOTTOMLEFT", 0, 0)
+    qRule:SetPoint("BOTTOMRIGHT", 0, 0)
+    qLabel = UI.Text(qStrip, "GameFontNormalSmall", C.muted)
+    qLabel:SetPoint("LEFT", 4, 1)
+
+    local SWATCH_W, SWATCH_H, SWATCH_GAP = 28, 12, 8
+    local qGroup = CreateFrame("Frame", nil, qStrip)
+    qGroup:SetWidth(#QUALITIES * SWATCH_W + (#QUALITIES - 1) * SWATCH_GAP)
+    qGroup:SetHeight(16)
+    qGroup:SetPoint("CENTER", qStrip, "CENTER", 0, 1)
+    qualityButtons = {}
+    for i, q in ipairs(QUALITIES) do
+        local level, qKey, col = q[1], q[2], q[3]
+        local b = CreateFrame("Button", nil, qGroup)
+        b:SetWidth(SWATCH_W)
+        b:SetHeight(SWATCH_H)
+        b:SetHitRectInsets(-3, -3, -4, -4)
+        b:SetPoint("LEFT", (i - 1) * (SWATCH_W + SWATCH_GAP), 0)
+        b.rim = b:CreateTexture(nil, "BACKGROUND")
+        b.rim:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b.rim:SetAllPoints()
+        b.pad = b:CreateTexture(nil, "BORDER")
+        b.pad:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b.pad:SetPoint("TOPLEFT", 1, -1)
+        b.pad:SetPoint("BOTTOMRIGHT", -1, 1)
+        b.pad:SetVertexColor(0.04, 0.035, 0.028, 1)
+        b.swatch = b:CreateTexture(nil, "ARTWORK")
+        b.swatch:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b.swatch:SetVertexColor(unpack(col))
+        b.qualityLevel, b.qualityKey = level, qKey
+        function b:Update(active, anyActive)
+            self.active, self.anyActive = active, anyActive
+            local inset = active and 2 or 1
+            self.swatch:ClearAllPoints()
+            self.swatch:SetPoint("TOPLEFT", inset, -inset)
+            self.swatch:SetPoint("BOTTOMRIGHT", -inset, inset)
+            if active then
+                self.rim:SetVertexColor(unpack(C.activeEdge))
+                self:SetAlpha(1)
+            elseif self.hovered then
+                self.rim:SetVertexColor(unpack(C.hoverEdge))
+                self:SetAlpha(1)
+            else
+                self.rim:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.85)
+                self:SetAlpha(anyActive and 0.24 or 0.80)
+            end
+        end
+        b:SetScript("OnClick", function()
             qualities[level] = not qualities[level] or nil
             refresh()
             selectFirst()
-        end })
+        end)
+        b:SetScript("OnEnter", function(self)
+            self.hovered = true
+            self:Update(self.active, self.anyActive)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L[qKey], unpack(col))
+            GameTooltip:AddLine(L["Filter by item quality"], 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function(self)
+            self.hovered = false
+            self:Update(self.active, self.anyActive)
+            GameTooltip:Hide()
+        end)
+        qualityButtons[level] = b
     end
-    qualityButtons = UI.ButtonRow(left, -G.margin - 78, qualitySpecs)
-    for _, q in ipairs(QUALITIES) do qualityButtons[q[1]].textColor = q[3] end
+    view.qualityButtons = qualityButtons
+
+    qReset = CreateFrame("Button", nil, qStrip)
+    qReset:SetWidth(60)
+    qReset:SetHeight(18)
+    qReset:SetPoint("RIGHT", -2, 1)
+    qReset.label = UI.Text(qReset, "GameFontNormalSmall", C.muted, "RIGHT")
+    qReset.label:SetAllPoints()
+    qReset:SetScript("OnClick", function()
+        if not next(qualities) then return end
+        wipe(qualities)
+        refresh()
+        selectFirst()
+    end)
+    qReset:SetScript("OnEnter", function(self)
+        if next(qualities) then self.label:SetTextColor(unpack(C.hoverText)) end
+    end)
+    qReset:SetScript("OnLeave", function(self)
+        self.label:SetTextColor(unpack(next(qualities) and C.title or C.muted))
+    end)
+    view.qualityReset = qReset
 
     specChip = UI.Button(left, G.inner, function()
         specFilter = nil
@@ -426,7 +529,7 @@ function UI.RecipesView(parent)
         selectFirst()
     end)
     specChip:SetHeight(20)
-    specChip:SetPoint("TOPLEFT", G.margin, -G.margin - 104)
+    specChip:SetPoint("TOPLEFT", G.margin, -112)
     specChip:Hide()
 
     back = UI.Button(details, 68, function() follow(table.remove(history)) end)
@@ -440,23 +543,14 @@ function UI.RecipesView(parent)
         extraWidth = extra
         left:SetWidth(G.column + extra)
         local third = (G.inner + extra - 2 * G.space) / 3
-        local quarter = (G.inner + extra - 3 * G.space) / 4
         search.panel:SetWidth(2 * third + G.space)
         order:SetWidth(third)
-        for y, row in pairs({
-            [-G.margin - 26] = { scopes.Known, scopes.Unknown, scopes.All },
-            [-G.margin - 52] = { narrow.Makeable, narrow.Skill, narrow.Favourite },
-        }) do
-            for i, button in ipairs(row) do
-                button:SetWidth(third)
-                button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), y)
-            end
+        scopeBar:Resize(G.inner + extra)
+        for i, button in ipairs({ narrow.Makeable, narrow.Skill, narrow.Favourite }) do
+            button:SetWidth(third)
+            button:SetPoint("TOPLEFT", G.margin + (i - 1) * (third + G.space), -G.margin - 55)
         end
-        for i, q in ipairs(QUALITIES) do
-            local button = qualityButtons[q[1]]
-            button:SetWidth(quarter)
-            button:SetPoint("TOPLEFT", G.margin + (i - 1) * (quarter + G.space), -G.margin - 78)
-        end
+        qStrip:SetWidth(G.inner + extra)
         specChip:SetWidth(G.inner + extra)
         legend(G.inner + extra)
         empty:SetWidth(G.inner + extra - 40)

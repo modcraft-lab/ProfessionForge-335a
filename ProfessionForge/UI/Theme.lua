@@ -14,6 +14,11 @@ UI.colors = {
     button = { 0.085, 0.072, 0.056, 0.96 }, buttonEdge = { 0.46, 0.35, 0.18 }, buttonText = { 0.88, 0.80, 0.64 },
     hover = { 0.22, 0.145, 0.055, 0.98 }, hoverEdge = { 0.88, 0.68, 0.26 }, hoverText = { 1.00, 0.90, 0.48 },
     active = { 0.38, 0.22, 0.065, 0.98 }, activeEdge = { 0.98, 0.78, 0.26 }, activeText = { 1.00, 0.88, 0.32 },
+    chip = { 0.052, 0.044, 0.036, 0.94 }, chipEdge = { 0.28, 0.22, 0.13 }, chipText = { 0.72, 0.67, 0.58 },
+    chipHover = { 0.14, 0.10, 0.048, 0.96 }, chipHoverEdge = { 0.56, 0.43, 0.21 }, chipHoverText = { 0.93, 0.88, 0.76 },
+    chipActive = { 0.24, 0.15, 0.048, 0.98 }, chipActiveEdge = { 0.86, 0.66, 0.24 }, chipActiveText = { 1.00, 0.88, 0.38 },
+    tabActive = { 0.28, 0.17, 0.05, 0.48 }, tabHover = { 0.22, 0.145, 0.055, 0.28 },
+    segWell = { 0.042, 0.036, 0.028, 0.98 }, segActive = { 0.30, 0.18, 0.055, 0.98 }, segHover = { 0.22, 0.145, 0.055, 0.42 }, segDiv = { 0.28, 0.22, 0.12, 0.90 },
     title = { 1.00, 0.86, 0.45 }, text = { 0.90, 0.86, 0.78 }, muted = { 0.60, 0.57, 0.50 },
     star = { 1.00, 0.85, 0.20 },
     enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, others = { 0.85, 0.65, 1.00 }, vendor = { 1.00, 0.95, 0.35 }, craft = { 0.98, 0.65, 0.25 }, short = { 0.95, 0.40, 0.32 },
@@ -84,6 +89,7 @@ function UI.SetIcon(texture, icon)
 end
 
 local function paint(b)
+    if b.paint then return b:paint() end
     local state = b.active and "active" or b.hovered and "hover" or "button"
     b.fill:SetVertexColor(unpack(C[state]))
     b.edge:SetVertexColor(unpack(C[state .. "Edge"]))
@@ -133,6 +139,104 @@ function UI.Button(parent, width, onClick, name)
     b.label = UI.Text(b, "GameFontNormalSmall", nil, "CENTER")
     b.label:SetPoint("LEFT", 4, 0)
     b.label:SetPoint("RIGHT", -4, 0)
+    paint(b)
+    return b
+end
+
+-- Shared borderless button with a 2 px bottom indicator (used by header tabs and the segmented scope bar).
+local function underlined(parent, width, height, pad, activeFill, hoverFill, hoverBar, activeText, onClick)
+    local b = base(parent, width, height, onClick)
+    b.edge:Hide()
+    b.fill:ClearAllPoints()
+    b.fill:SetAllPoints()
+    b.bar = b:CreateTexture(nil, "ARTWORK")
+    b.bar:SetTexture(FLAT)
+    b.bar:SetHeight(2)
+    b.bar:SetPoint("BOTTOMLEFT", 0, 0)
+    b.bar:SetPoint("BOTTOMRIGHT", 0, 0)
+    b.label = UI.Text(b, "GameFontNormalSmall", nil, "CENTER")
+    b.label:SetPoint("LEFT", pad, 1)
+    b.label:SetPoint("RIGHT", -pad, 1)
+    function b:paint()
+        if self.active then
+            self.fill:SetVertexColor(unpack(activeFill))
+            self.bar:SetVertexColor(C.activeEdge[1], C.activeEdge[2], C.activeEdge[3], 1)
+            self.label:SetTextColor(unpack(activeText))
+        elseif self.hovered then
+            self.fill:SetVertexColor(unpack(hoverFill))
+            self.bar:SetVertexColor(unpack(hoverBar))
+            self.label:SetTextColor(unpack(C.text))
+        else
+            self.fill:SetVertexColor(0, 0, 0, 0)
+            self.bar:SetVertexColor(0, 0, 0, 0)
+            self.label:SetTextColor(unpack(C.muted))
+        end
+    end
+    paint(b)
+    return b
+end
+
+-- Level 1 workspace navigation tab: open borderless look with a crisp 2 px gold bottom indicator.
+local NO_BAR = { 0, 0, 0, 0 }
+local HOVER_TAB_BAR = { C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.65 }
+function UI.TabButton(parent, width, height, onClick)
+    return underlined(parent, width, height, 4, C.tabActive, C.tabHover, HOVER_TAB_BAR, C.title, onClick)
+end
+
+-- Level 2 connected segmented control: strictly equal segments inside one shared frame (mutually exclusive scope).
+function UI.SegmentedBar(parent, width, items)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetHeight(22)
+    for i, col in ipairs({ C.panelEdge, C.segWell }) do
+        local t = bar:CreateTexture(nil, i == 1 and "BACKGROUND" or "BORDER")
+        t:SetTexture(FLAT)
+        t:SetPoint("TOPLEFT", i - 1, 1 - i)
+        t:SetPoint("BOTTOMRIGHT", 1 - i, i - 1)
+        t:SetVertexColor(unpack(col))
+    end
+    bar.buttons, bar.order, bar.divs = {}, {}, {}
+    for i, item in ipairs(items) do
+        local b = underlined(bar, 10, 20, 3, C.segActive, C.segHover, NO_BAR, C.activeText, item[2])
+        bar.buttons[item[1]], bar.order[i] = b, b
+        if i > 1 then
+            local div = bar:CreateTexture(nil, "OVERLAY")
+            div:SetTexture(FLAT)
+            div:SetWidth(1)
+            div:SetVertexColor(unpack(C.segDiv))
+            bar.divs[i - 1] = div
+        end
+    end
+    function bar:Resize(w)
+        self:SetWidth(w)
+        local segW = (w - 2) / #self.order
+        for i, b in ipairs(self.order) do
+            b:SetWidth(segW)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", 1 + (i - 1) * segW, -1)
+            if i > 1 then
+                local div = self.divs[i - 1]
+                div:ClearAllPoints()
+                div:SetPoint("TOPLEFT", 1 + (i - 1) * segW, -2)
+                div:SetPoint("BOTTOMLEFT", 1 + (i - 1) * segW, 2)
+            end
+        end
+    end
+    bar:Resize(width)
+    return bar
+end
+
+-- Level 3 calm filter chip: visually lighter than primary buttons and the scope bar.
+function UI.FilterChip(parent, width, onClick)
+    local b = base(parent, width, 21, onClick)
+    b.label = UI.Text(b, "GameFontNormalSmall", nil, "CENTER")
+    b.label:SetPoint("LEFT", 4, 0)
+    b.label:SetPoint("RIGHT", -4, 0)
+    function b:paint()
+        local p = self.active and "chipActive" or self.hovered and "chipHover" or "chip"
+        self.fill:SetVertexColor(unpack(C[p]))
+        self.edge:SetVertexColor(unpack(C[p .. "Edge"]))
+        self.label:SetTextColor(unpack(self.textColor or C[p .. "Text"]))
+    end
     paint(b)
     return b
 end
@@ -455,83 +559,4 @@ function UI.EditBox(parent, width, onChange)
         onChange(self:GetText())
     end)
     return box
-end
-
--- The route in a list row: a line 2 wide through the row and on it a square or, for a rank, a diamond.
--- Sizes are even and the row is 24 high, so every edge falls on a whole point: at the window's scale the line keeps
--- one width and the nodes stay square. opts:
---   top, bottom: the line goes up or down from the node; topColor, bottomColor: their colors (else lineColor);
---   shape: "square" (default) or "diamond"; rim and core: the colors of the node, without core it is hollow;
---   branch: the node stands right of the line on a short branch; node = false: only the line and the branch;
---   checked: a tick in place of the node. color and hollow give rim and core as before.
-UI.DIAMOND = "Interface\\AddOns\\ProfessionForge\\Media\\Diamond"
-local LINE_X, BRANCH_X, LINE = 10, 25, 2
-local SQUARE, DIAMOND = 10, 16
-
-function UI.TimelineNode(row)
-    local tl = {}
-    local function texture(layer, file)
-        local t = row:CreateTexture(nil, layer)
-        t:SetTexture(file or FLAT)
-        return t
-    end
-    local up, down, branch = texture("BORDER"), texture("BORDER"), texture("BORDER")
-    up:SetPoint("TOPLEFT", row, "TOPLEFT", LINE_X, 0)
-    up:SetPoint("BOTTOMRIGHT", row, "LEFT", LINE_X + LINE, 0)
-    down:SetPoint("TOPLEFT", row, "LEFT", LINE_X, 0)
-    down:SetPoint("BOTTOMRIGHT", row, "BOTTOMLEFT", LINE_X + LINE, 0)
-    branch:SetHeight(LINE)
-    local rim, core = texture("ARTWORK"), texture("OVERLAY")
-    local check = texture("OVERLAY", UI.CHECK)
-    check:SetWidth(14)
-    check:SetHeight(14)
-    local parts = { up, down, branch, rim, core, check }
-
-    local function tint(t, color, shown)
-        UI.Toggle(t, shown)
-        if shown then t:SetVertexColor(color[1], color[2], color[3], color[4] or 1) end
-    end
-
-    function tl:Set(opts)
-        for _, t in ipairs(parts) do t:Hide() end
-        if not opts then return end
-        local line = opts.lineColor or C.buttonEdge
-        tint(up, opts.topColor or line, opts.top == true)
-        tint(down, opts.bottomColor or line, opts.bottom == true)
-        local x = opts.branch and BRANCH_X or LINE_X + LINE / 2
-        if opts.branch then
-            branch:ClearAllPoints()
-            branch:SetPoint("LEFT", row, "LEFT", LINE_X + LINE, 0)
-            branch:SetWidth((opts.node == false and BRANCH_X + 2 or BRANCH_X - SQUARE / 2) - LINE_X - LINE)
-            tint(branch, line, true)
-        end
-        if opts.node == false then return end
-        if opts.checked then
-            check:SetPoint("CENTER", row, "LEFT", x, 0)
-            check:Show()
-            return
-        end
-        local diamond = opts.shape == "diamond"
-        local outer = diamond and DIAMOND or SQUARE
-        local rimColor = opts.rim or opts.color or C.title
-        local coreColor = opts.core
-        if not coreColor and opts.color and not opts.hollow then
-            coreColor = { opts.color[1] * 0.78, opts.color[2] * 0.78, opts.color[3] * 0.78 }
-        end
-        for _, t in ipairs({ rim, core }) do
-            t:SetTexture(diamond and UI.DIAMOND or FLAT)
-            t:ClearAllPoints()
-            t:SetPoint("CENTER", row, "LEFT", x, 0)
-        end
-        rim:SetWidth(outer)
-        rim:SetHeight(outer)
-        tint(rim, rimColor, true)
-        -- the rim is 2 wide; a diamond needs more to look as thick along its sides
-        local inner = outer - (diamond and 6 or 4)
-        core:SetWidth(inner)
-        core:SetHeight(inner)
-        tint(core, coreColor or C.panel, true)
-    end
-    tl:Set(nil)
-    return tl
 end

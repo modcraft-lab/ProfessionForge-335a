@@ -6,7 +6,7 @@ local Levelling = PF.Engine.Levelling
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
-local CARD_H, CARD_GAP = 62, 4
+local CARD_H, CARD_GAP = 67, 4
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.

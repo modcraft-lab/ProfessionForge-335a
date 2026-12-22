@@ -114,6 +114,7 @@ PF.Locales.strings.ruRU = {
     ["Uncommon"] = "Необычные",
     ["Rare"] = "Редкие",
     ["Epic"] = "Эпические",
+    ["Quality:"] = "Качество:",
     ["Filter by item quality"] = "Фильтр по качеству предмета",
     ["Cooldown: %s"] = "Восстановление: %s",
     ["Count reagents in the bank"] = "Учитывать реагенты в банке",
