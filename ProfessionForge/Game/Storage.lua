@@ -25,10 +25,29 @@ local SKILL_SPELLS = {
 
 -- The client knows only the bags and the bank of the character that is played. Everything else is what the addon
 -- saw last: the bags and the bank of other characters when they were played, the mail when a mailbox was open.
-local own       -- record of this character in Core.account.characters
-local elsewhere -- [item] = amount outside the own bags and bank; nil: count again
+local own          -- record of this character in Core.account.characters
+local localCache   -- [item] = amount on same-account alts + own mail; nil: count again
+local remoteCache  -- [item] = amount on synced other-account characters + their mail; nil: count again
 local reagentSet, skillByName
 local dirty, dirtyFull = false, false
+
+-- Case folding for matching syncPeers keys without depending on Locales/.
+local CYR = { [string.char(208, 129)] = string.char(208, 181), [string.char(209, 145)] = string.char(208, 181) }
+for i = 144, 159 do CYR[string.char(208, i)] = string.char(208, i + 32) end
+for i = 160, 175 do CYR[string.char(208, i)] = string.char(209, i - 32) end
+local CYR_PAT = "[" .. string.char(208, 209) .. "][" .. string.char(128) .. "-" .. string.char(191) .. "]"
+local function fold(text)
+    if not text then return "" end
+    return (text:lower():gsub(CYR_PAT, CYR))
+end
+
+-- True when `record` belongs to another WoW account (synced via Game/Sync or listed in syncPeers).
+local function isRemote(name, record)
+    if not record or record == own or record.localAccount then return false end
+    if record.remote then return true end
+    local peers = Core.account and Core.account.syncPeers and Core.account.syncPeers[GetRealmName()]
+    return peers ~= nil and peers[fold(name)] ~= nil
+end
 
 local function skillMap()
     if not skillByName then
@@ -59,36 +78,58 @@ local function reachable()
     return out
 end
 
--- Calls add(name, record, amount, isMail) for every place outside the own bags and bank.
+-- Calls add(name, record, amount, isMail, remote) for every place outside the own bags and bank.
 local function eachPlace(item, add)
     local info = PF.Data.items[item]
     for name, record in pairs(reachable()) do
         local allowed = record == own or Core.Option("altsCount") and not (info and info[BOUND])
         if allowed then
-            if record ~= own and record.items and record.items[item] then add(name, record, record.items[item], false) end
-            if Core.Option("mailCounts") and record.mail and record.mail[item] then add(name, record, record.mail[item], true) end
+            local remote = isRemote(name, record)
+            if record ~= own and record.items and record.items[item] then add(name, record, record.items[item], false, remote) end
+            if Core.Option("mailCounts") and record.mail and record.mail[item] then add(name, record, record.mail[item], true, remote) end
         end
     end
 end
 
--- How many are in the mail and with other characters.
-function Storage.Elsewhere(item)
+local function buildCaches()
+    if localCache and remoteCache then return end
+    localCache, remoteCache = {}, {}
+    for _, id in ipairs(Recipes.ReagentItems()) do
+        eachPlace(id, function(_, _, amount, _, remote)
+            local bucket = remote and remoteCache or localCache
+            bucket[id] = (bucket[id] or 0) + amount
+        end)
+    end
+end
+
+-- Same-account alts + own mail (violet "Others" source).
+function Storage.LocalElsewhere(item)
     if not own then return 0 end
-    if not elsewhere then
-        elsewhere = {}
-        for _, id in ipairs(Recipes.ReagentItems()) do
-            eachPlace(id, function(_, _, amount) elsewhere[id] = (elsewhere[id] or 0) + amount end)
-        end
-    end
-    return elsewhere[item] or 0
+    buildCaches()
+    return localCache[item] or 0
 end
 
--- The same in detail: { { name, amount, mail = true, own = true, seen = time }, ... }, the largest amount first.
+-- Synced characters on other accounts + their mail (cyan "Account" source).
+function Storage.RemoteElsewhere(item)
+    if not own then return 0 end
+    buildCaches()
+    return remoteCache[item] or 0
+end
+
+-- Combined total across both same-account alts/mail and synced other accounts.
+function Storage.Elsewhere(item)
+    return Storage.LocalElsewhere(item) + Storage.RemoteElsewhere(item)
+end
+
+-- The same in detail: { { name, amount, mail = true, own = true, remote = true, seen = time }, ... }, largest first.
 function Storage.Holders(item)
     local out = {}
     if not own then return out end
-    eachPlace(item, function(name, record, amount, isMail)
-        table.insert(out, { name = name, amount = amount, mail = isMail, own = record == own, seen = isMail and record.mailSeen or record.seen })
+    eachPlace(item, function(name, record, amount, isMail, remote)
+        table.insert(out, {
+            name = name, amount = amount, mail = isMail, own = record == own, remote = remote,
+            seen = isMail and record.mailSeen or record.seen,
+        })
     end)
     table.sort(out, function(a, b)
         if a.amount ~= b.amount then return a.amount > b.amount end
@@ -138,30 +179,35 @@ function Storage.MergeRemote(name, remote)
     local cur = realm[name]
     local changed = false
     if not cur then
-        cur = { faction = remote.faction, items = {}, mail = {}, professions = {}, seen = 0, mailSeen = 0 }
+        cur = { faction = remote.faction, items = {}, mail = {}, professions = {}, seen = 0, mailSeen = 0, remote = true }
         realm[name] = cur
+    elseif not cur.localAccount and not cur.remote then
+        cur.remote = true
+        changed = true
     end
     if (remote.seen or 0) > (cur.seen or 0) then
         cur.faction = remote.faction
         cur.items = remote.items or {}
         cur.professions = remote.professions or {}
         cur.seen = remote.seen
+        if not cur.localAccount then cur.remote = true end
         changed = true
     end
     if (remote.mailSeen or 0) > (cur.mailSeen or 0) then
         cur.mail = remote.mail or {}
         cur.mailSeen = remote.mailSeen
+        if not cur.localAccount then cur.remote = true end
         changed = true
     end
     if changed then
-        elsewhere = nil
+        localCache, remoteCache = nil, nil
         Core.Emit("STORAGE_CHANGED")
     end
     return changed
 end
 
 function Storage.Invalidate()
-    elsewhere = nil
+    localCache, remoteCache = nil, nil
     Core.Emit("STORAGE_CHANGED")
 end
 
@@ -169,7 +215,7 @@ end
 function Storage.Forget(name)
     local realm = Core.account.characters[GetRealmName()]
     if not realm[name] or realm[name] == own then return false end
-    realm[name], elsewhere = nil, nil
+    realm[name], localCache, remoteCache = nil, nil, nil
     Core.Emit("STORAGE_CHANGED")
     return true
 end
@@ -271,7 +317,7 @@ local function rememberMail()
             end
         end
     end
-    own.mailSeen, elsewhere = time(), nil
+    own.mailSeen, localCache, remoteCache = time(), nil, nil
     Core.Emit("STORAGE_CHANGED")
 end
 
@@ -280,11 +326,13 @@ Core.On("READY", function()
     realms[realm] = realms[realm] or {}
     realms[realm][name] = realms[realm][name] or { items = {}, mail = {}, professions = {} }
     own = realms[realm][name]
+    own.localAccount, own.remote = true, nil
     own.professions = own.professions or {}
     own.faction = UnitFactionGroup("player")
     rememberProfessions()
 end)
-Core.On("OPTION_CHANGED", function() elsewhere = nil end)
+Core.On("OPTION_CHANGED", function() localCache, remoteCache = nil, nil end)
+Core.On("SYNC_CHANGED", function() localCache, remoteCache = nil, nil end)
 Core.On("BAGS_CHANGED", function() scheduleSave(false) end)
 Core.On("TRADE_OPENED", rememberProfessions)
 Core.On("TRADE_CHANGED", rememberProfessions)

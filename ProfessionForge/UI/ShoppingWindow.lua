@@ -74,7 +74,8 @@ local function currentRows()
         local miss, tk = missing[item] or 0, take[item] or 0
         table.insert(rows, {
             item = item, missing = miss, take = tk,
-            others = Storage.Elsewhere(item),
+            others = Storage.LocalElsewhere(item),
+            remote = Storage.RemoteElsewhere(item),
             sold = Bags.Sold(item) ~= nil,
         })
     end
@@ -180,7 +181,7 @@ local function create()
     window.empty:SetPoint("TOPRIGHT", -12, -40)
     window.empty:SetHeight(14)
 
-    window.legend = UI.PlaceLegend(window, G.margin + 8, 74, math.max(240, initW - 2 * G.margin - 16), { "bags", "bank", "others", "vendor" })
+    window.legend = UI.PlaceLegend(window, G.margin + 8, 74, math.max(260, initW - 2 * G.margin - 16), { "bags", "bank", "others", "remote", "vendor" })
     window.hint = UI.Text(window, nil, C.muted, "CENTER")
     window.hint:SetPoint("BOTTOMLEFT", G.margin + 8, 47)
     window.hint:SetPoint("BOTTOMRIGHT", -(G.margin + 8), 47)

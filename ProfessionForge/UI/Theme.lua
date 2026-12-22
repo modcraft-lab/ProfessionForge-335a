@@ -21,7 +21,7 @@ UI.colors = {
     segWell = { 0.042, 0.036, 0.028, 0.98 }, segActive = { 0.30, 0.18, 0.055, 0.98 }, segHover = { 0.22, 0.145, 0.055, 0.42 }, segDiv = { 0.28, 0.22, 0.12, 0.90 },
     title = { 1.00, 0.86, 0.45 }, text = { 0.90, 0.86, 0.78 }, muted = { 0.60, 0.57, 0.50 },
     star = { 1.00, 0.85, 0.20 },
-    enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, others = { 0.85, 0.65, 1.00 }, vendor = { 1.00, 0.95, 0.35 }, craft = { 0.98, 0.65, 0.25 }, short = { 0.95, 0.40, 0.32 },
+    enough = { 0.45, 0.85, 0.45 }, bank = { 0.45, 0.70, 1.00 }, others = { 0.85, 0.65, 1.00 }, remote = { 0.25, 0.90, 0.88 }, vendor = { 1.00, 0.95, 0.35 }, craft = { 0.98, 0.65, 0.25 }, short = { 0.95, 0.40, 0.32 },
     -- Recipe difficulty, as in the standard window.
     orange = { 1.00, 0.50, 0.25 }, yellow = { 1.00, 1.00, 0.00 }, green = { 0.25, 0.75, 0.25 }, grey = { 0.55, 0.55, 0.55 },
     -- Crafted item qualities for filter buttons, tuned for readability on dark bronze.
@@ -30,7 +30,7 @@ UI.colors = {
 local C = UI.colors
 
 -- One grid for every column, so fields and buttons line up across the window.
-local G = { column = 348, gap = 8, margin = 8, space = 4 }
+local G = { column = 372, gap = 8, margin = 8, space = 4 }
 G.inner = G.column - 2 * G.margin     -- width of the contents of a column
 G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
 G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row

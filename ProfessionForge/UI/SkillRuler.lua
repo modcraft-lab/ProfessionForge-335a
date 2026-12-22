@@ -6,7 +6,7 @@ local Levelling = PF.Engine.Levelling
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
-local CARD_W, CARD_H, CARD_GAP = 170, 44, 4 -- 6 * 170 + 5 * 4 = 1040 px inside 1060 px topBar (10 px left/right margin)
+local CARD_W, CARD_H, CARD_GAP = 182, 44, 4 -- 6 * 182 + 5 * 4 = 1112 px inside 1132 px topBar (10 px left/right margin)
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
@@ -427,8 +427,10 @@ function UI.ShowPlanStepTooltip(row)
             for item, cnt in PF.Engine.Recipes.Reagents(step.altRecipe) do
                 local need = cnt * (step.altCrafts or 1)
                 local p = PF.Game.Bags.PhysicalAmounts(item)
-                local near, all = p.bags + p.bank, p.bags + p.bank + p.others
-                local cr, cg, cb = unpack(near >= need and C.enough or all >= need and C.others or C.short)
+                local near = p.bags + p.bank
+                local localAll = near + p.others
+                local all = localAll + p.remote
+                local cr, cg, cb = unpack(near >= need and C.enough or localAll >= need and C.others or all >= need and C.remote or C.short)
                 GameTooltip:AddDoubleLine(UI.ItemName(item), math.min(all, need) .. " / " .. need, 1, 1, 1, cr, cg, cb)
             end
             GameTooltip:Show()

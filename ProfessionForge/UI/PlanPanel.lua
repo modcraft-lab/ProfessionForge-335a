@@ -5,7 +5,7 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local ROUTE_W = 564 -- generous left metro-route pane; right materials pane gets 488 px (564 + 8 + 488 = 1060 px, +140 px for materials)
+local ROUTE_W = 584 -- generous left metro-route pane; right materials pane gets 540 px (584 + 8 + 540 = 1132 px)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H = 104   -- summary + mode buttons + 1-450 SkillRuler + 6 horizontal Rank Stage cards (170x44 px) directly underneath
@@ -344,9 +344,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
-    local matEmpty = UI.Lines(matList, 440, nil, C.muted, "CENTER")
+    local matEmpty = UI.Lines(matList, 480, nil, C.muted, "CENTER")
     matEmpty:SetPoint("TOP", 0, -60)
-    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 464, { "bags", "bank", "others", "vendor" })
+    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 516, { "bags", "bank", "others", "remote", "vendor" })
 
     function refresh()
         line = Core.char.profession

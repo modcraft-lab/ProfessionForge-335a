@@ -535,7 +535,7 @@ function UI.RecipesView(parent)
     back = UI.Button(details, 68, function() follow(table.remove(history)) end)
     back:SetHeight(24)
     back:SetPoint("RIGHT", details.star, "LEFT", -G.space, 0)
-    legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner)
+    legend = UI.SourceLegend(left, G.margin + 4, G.lower + 4, G.inner - 8)
     empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
 
     -- extra: pixels the left column is wider than the others. The buttons stay on the grid, the list takes the rest.
@@ -553,7 +553,7 @@ function UI.RecipesView(parent)
         end
         qStrip:SetWidth(G.inner + extra)
         specChip:SetWidth(G.inner + extra)
-        legend(G.inner + extra)
+        legend(G.inner + extra - 8)
         empty:SetWidth(G.inner + extra - 40)
         if not dragging then list:Draw() end
     end

@@ -403,4 +403,9 @@ PF.Locales.strings.ruRU = {
     ["guild"] = "гильдия",
     ["With others:"] = "У других:",
     ["With others: %s"] = "У других: %s",
+    ["Acc."] = "Акк.",
+    ["On another account:"] = "На другом аккаунте:",
+    ["Another account: %s"] = "Другой акк.: %s",
+    ["More from another account"] = "Ещё с другого аккаунта",
+    ["Reagents are on another account"] = "Реагенты на другом аккаунте",
 }

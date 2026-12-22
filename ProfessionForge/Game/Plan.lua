@@ -277,12 +277,12 @@ function Plan.Checklist(line, stage)
         local shortBags = math.max(0, count - p.bags)
         local take = math.min(p.bank, shortBags)
         local missing = math.max(0, shortBags - take)
-        local have = p.bags + p.bank + p.others
+        local have = p.bags + p.bank + p.others + p.remote
         local ready = have >= count
         if ready then readyCount = readyCount + 1 end
         table.insert(items, {
             item = item, need = count,
-            bags = p.bags, bank = p.bank, others = p.others,
+            bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
             have = have, missing = missing, take = take,
             sold = Bags.Sold(item) ~= nil,
             ready = ready, tool = toolNeed[item] ~= nil,
@@ -318,10 +318,10 @@ function Plan.StepAltMaterials(line, step)
             local shortBags = math.max(0, need - p.bags)
             local take = math.min(p.bank, shortBags)
             local missing = math.max(0, shortBags - take)
-            local have = p.bags + p.bank + p.others
+            local have = p.bags + p.bank + p.others + p.remote
             table.insert(out, {
                 item = sig, need = need,
-                bags = p.bags, bank = p.bank, others = p.others,
+                bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
                 have = have, missing = missing, take = take,
                 sold = Bags.Sold(sig) ~= nil, ready = have >= need,
                 isAlt = true, altRecipe = altId, altFrom = step.from, altTo = step.to,
@@ -342,8 +342,8 @@ function Plan.PlanAltMaterials(line, stage, mainSet)
                 seen[sig] = true
                 local p = Bags.PhysicalAmounts(sig)
                 table.insert(out, {
-                    item = sig, bags = p.bags, bank = p.bank, others = p.others,
-                    have = p.bags + p.bank + p.others, take = p.bank,
+                    item = sig, bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
+                    have = p.bags + p.bank + p.others + p.remote, take = p.bank,
                     sold = Bags.Sold(sig) ~= nil, isAlt = true,
                 })
             end
@@ -425,14 +425,16 @@ function Plan.AltSummary(line, altId, from, to)
     local useStock = Core.Option("planUseStock") == true
     local rawMode = Core.Option("planMode") or "cheap"
     local isFish = rawMode == "fish" and line == 185
-    local cost, bagsCan, nearCan, allCan = 0, nil, nil, nil
+    local cost, bagsCan, nearCan, localCan, allCan = 0, nil, nil, nil, nil
     for item, count in Recipes.Reagents(altId) do
         local p = Bags.PhysicalAmounts(item)
         local b = math.floor(p.bags / count)
         local n = math.floor((p.bags + p.bank) / count)
-        local a = math.floor((p.bags + p.bank + p.others) / count)
+        local l = math.floor((p.bags + p.bank + p.others) / count)
+        local a = math.floor((p.bags + p.bank + p.others + p.remote) / count)
         bagsCan = bagsCan and math.min(bagsCan, b) or b
         nearCan = nearCan and math.min(nearCan, n) or n
+        localCan = localCan and math.min(localCan, l) or l
         allCan = allCan and math.min(allCan, a) or a
         local need = count * crafts
         local buy = useStock and math.max(0, need - (p.bags + p.bank)) or need
@@ -446,8 +448,14 @@ function Plan.AltSummary(line, altId, from, to)
         local minM, maxM = Recipes.Made(altId)
         cost = cost - (Prices.MerchantPays(prod) or 0) * ((minM + maxM) / 2) * crafts
     end
-    local bagsN, nearN, allN = bagsCan or 0, nearCan or 0, allCan or 0
-    local stock = { bags = bagsN, bank = math.max(0, nearN - bagsN), others = math.max(0, allN - nearN), near = nearN }
+    local bagsN, nearN, localN, allN = bagsCan or 0, nearCan or 0, localCan or 0, allCan or 0
+    local stock = {
+        bags = bagsN,
+        bank = math.max(0, nearN - bagsN),
+        others = math.max(0, localN - nearN),
+        remote = math.max(0, allN - localN),
+        near = nearN,
+    }
     return crafts, cost, stock, last
 end
 

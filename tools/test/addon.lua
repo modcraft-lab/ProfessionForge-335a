@@ -440,7 +440,7 @@ test("reagents that merchants sell", function()
     for id in pairs(data) do
         local s = Bags.Sources(id)
         assert(s.vendor >= 0 and s.craft >= 0, "less after buying: " .. id)
-        equal(s.bags + s.bank + s.others + s.vendor + s.craft, s.total, "the sum of " .. id)
+        equal(s.bags + s.bank + s.others + s.remote + s.vendor + s.craft, s.total, "the sum of " .. id)
         if s.vendor == math.huge then endless = endless or id end
     end
     assert(endless, "some recipes need only goods")
@@ -512,20 +512,20 @@ test("the mail and other characters", function()
     for _, r in ipairs(list().rows) do if r.value == BRONZE then row = r end end
     local shown = {}
     for i, cell in ipairs(row.sources) do shown[i] = cell.text.shown and cell.text.text or "-" end
-    equal(table.concat(shown, " "), "3 +2 +16 - +8")
+    equal(table.concat(shown, " "), "3 +2 +16 - - +8")
     assert(row.sources[3].icon.points.RIGHT[3] > row.sources[2].icon.points.RIGHT[3], "nearest place first")
     press("All")
     local function slot(line, i) return tostring(line.cells[i].text) end
     local reagent
     for _, f in ipairs(Client.frames) do if f.item == COPPER_BAR and f.shown and rawget(f, "cells") then reagent = f end end
-    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3), "1 3 10 8")
+    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3) .. " " .. slot(reagent, 4), "1 3 10 8 -")
 
     slash("forget Nobody")
     assert(not Storage.Forget("Hero"), "not the character that is played")
     -- Recipe card displays other-character holders directly without hovering, recipe-list tooltip names holders too,
     -- and global GameTooltip OnTooltipSetItem shows synced holders anywhere (bags, bank, AH).
     local holderLines = PF.UI.RecipeHolderLines(BRONZE, 3)
-    assert(#holderLines >= 1 and holderLines[1]:find("Friend", 1, true), "RecipeHolderLines groups holders by character")
+    assert(#holderLines >= 1 and holderLines[1].text:find("Friend", 1, true) and not holderLines[1].remote, "RecipeHolderLines groups same-account holders cleanly")
     PF.UI.ShowSourcesTooltip(UIParent, BRONZE)
     local srcTip = table.concat(Client.tooltip.lines, "\n")
     assert(srcTip:find("Friend", 1, true), "Recipe-list tooltip names which alt holds reagents")
@@ -990,8 +990,8 @@ test("the queue panel follows the situation", function()
         total = total + b.width
         assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
     end
-    assert(math.abs(total - (348 - 22 - 3 * 4)) < 0.01, total)
-    local wide, narrow = 1134, 778
+    assert(math.abs(total - (372 - 22 - 3 * 4)) < 0.01, total)
+    local wide, narrow = 1206, 826
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
     Queue.Add(BRONZE_TUBE, 2)
@@ -1461,7 +1461,7 @@ test("the levelling tab next to the queue", function()
     PF.UI.OpenProfession(202)
     press("Levelling")
     equal(char.tab, "plan", "the workspace tab is remembered")
-    equal(window:GetWidth(), 1134, "the plan takes the full spacious window")
+    equal(window:GetWidth(), 1206, "the plan takes the full spacious window")
     assert(Client.Visible(PF.L["Plan materials"]), "integrated materials checklist shown")
     local checklist, readyCount, totalCount = PF.Game.Plan.Checklist(202)
     assert(#checklist > 0 and Client.Visible(PF.L["Ready: %d / %d"]:format(readyCount, totalCount)), "readiness counter shown")
@@ -1518,7 +1518,7 @@ test("the levelling tab next to the queue", function()
     equal(PF.Core.char.excluded[202], nil)
     -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
-    equal(window:GetWidth(), 1134, "the plan stays open")
+    equal(window:GetWidth(), 1206, "the plan stays open")
     click(window.modes.craft)
     equal(char.tab, "craft")
     if not char.queueShown then press("Queue") end
@@ -1581,7 +1581,7 @@ test("the left column can be made wider, long names take more lines", function()
     equal(chips["Can make"].width, chips["Favourites"].width)
     assert(math.abs(Client.Rect(chips["Gives skill"]) - Client.Rect(chips["Can make"]) - chips["Can make"].width - 4) < 0.01, "the chip grid")
     press("Queue")
-    equal(window:GetWidth(), 1134 + 100, "the queue adds its column to the wider window")
+    equal(window:GetWidth(), 1206 + 100, "the queue adds its column to the wider window")
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
@@ -2266,11 +2266,11 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     assert(window.recipes:IsShown() and not window.plan:IsShown() and not window.specs:IsShown())
     click(window.modes.plan)
     equal(ProfessionForgeCharDB.tab, "plan")
-    equal(window:GetWidth(), 1134, "Levelling takes full window width")
+    equal(window:GetWidth(), 1206, "Levelling takes full window width")
     assert(window.plan:IsShown() and not window.recipes:IsShown() and not window.queue:IsShown())
     click(window.modes.specs)
     equal(ProfessionForgeCharDB.tab, "specs")
-    equal(window:GetWidth(), 1134, "Specializations takes full window width")
+    equal(window:GetWidth(), 1206, "Specializations takes full window width")
     assert(window.specs:IsShown() and not window.plan:IsShown())
     click(window.modes.craft)
 
@@ -2402,7 +2402,7 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     local prevCardR, cardTop
     for _, rName in ipairs({ "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }) do
         local c = assert(Client.Visible(PF.L[rName]), "horizontal rank card shown: " .. rName).parent
-        equal(c.width, 170, "equal horizontal rank card width: " .. rName)
+        equal(c.width, 182, "equal horizontal rank card width: " .. rName)
         local l, _, r, t = Client.Rect(c)
         assert(not cardTop or math.abs(t - cardTop) < 0.01, "all 6 rank cards share one horizontal row")
         assert(not prevCardR or l >= prevCardR + 3, "rank cards flow strictly left-to-right: " .. rName)
@@ -2627,7 +2627,21 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     }, ";")
     sendChunked("PeerOne", altPayload)
     equal(Storage.Elsewhere(2840), 25, "synced alt inventory counted in Storage.Elsewhere")
+    equal(Storage.RemoteElsewhere(2840), 25, "synced alt inventory classified under other-account RemoteElsewhere")
+    equal(Storage.LocalElsewhere(2840), 0, "synced alt inventory excluded from same-account LocalElsewhere")
     equal(Storage.Elsewhere(3576), 7, "synced alt mail counted in Storage.Elsewhere")
+    equal(Storage.RemoteElsewhere(3576), 7, "synced alt mail classified under other-account RemoteElsewhere")
+    local pRemote = PF.Game.Bags.PhysicalAmounts(2840)
+    equal(pRemote.remote .. "/" .. pRemote.others, "25/0", "PhysicalAmounts separates remote account from same-account alts")
+    local sBronze = PF.Game.Bags.Sources(BRONZE)
+    assert(sBronze.remote >= 7, "Bags.Sources reports craftable count from other-account reagents separately")
+    local remHolders = PF.UI.RecipeHolderLines(BRONZE, 4)
+    assert(#remHolders >= 1 and remHolders[1].remote and remHolders[1].text:find("AltOne", 1, true), "RecipeHolderLines tags remote account holder")
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink("item:" .. 2840)
+    GameTooltip.scripts.OnTooltipSetItem(GameTooltip)
+    local remTip = table.concat(Client.tooltip.lines, "\n")
+    assert(remTip:find(PF.L["Another account: %s"]:format("AltOne (25)"), 1, true), "Global GameTooltip shows Another account line for synced holders")
     local herbAlts = Storage.WhoHasProfession(182, 450)
     equal(#herbAlts, 2, "both Hero and synced AltOne have Herbalism 450")
 

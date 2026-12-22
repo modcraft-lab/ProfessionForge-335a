@@ -11,11 +11,18 @@ UI.sources = {
     { key = "bags", icon = MEDIA .. "Bags", color = C.enough, name = "Bags" },
     { key = "bank", icon = MEDIA .. "Bank", color = C.bank, name = "Bank" },
     { key = "others", icon = MEDIA .. "Others", color = C.others, name = "Others" },
+    { key = "remote", icon = MEDIA .. "Account", color = C.remote, name = "Acc." },
     { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "To buy" },
     { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "Crafting" },
 }
-local LONG = { bags = "From the bags", bank = "More with the bank", others = "More from the mail and other characters",
-    vendor = "More if the rest is bought from merchants", craft = "More if reagents are crafted first" }
+local LONG = {
+    bags = "From the bags",
+    bank = "More with the bank",
+    others = "More from the mail and other characters",
+    remote = "More from another account",
+    vendor = "More if the rest is bought from merchants",
+    craft = "More if reagents are crafted first",
+}
 
 -- "12" for what is ready now, "+4" for what another place adds.
 function UI.SourceAmount(key, amount)
@@ -68,8 +75,8 @@ function UI.SourceCells(row)
     return cells
 end
 
--- Icons with their names in equal parts of a container. keys: optional subset of UI.sources keys.
--- Returns a function that sets the words, and with a width also spreads the marks over it again.
+-- Icons with their names spaced with equal visual gaps across `width`. keys: optional subset of UI.sources keys.
+-- Returns a function that updates the localized words and recalculates even spacing whenever the width changes.
 function UI.PlaceLegend(parent, x, y, width, keys)
     local chosen = {}
     if keys then
@@ -79,20 +86,33 @@ function UI.PlaceLegend(parent, x, y, width, keys)
     else
         chosen = UI.sources
     end
-    local parts, marks = {}, {}
-    local function place(across)
-        for i, mark in ipairs(marks) do mark:SetPoint("BOTTOMLEFT", x + (i - 1) * across / #chosen, y) end
-    end
+    local items, lastWidth = {}, width
     for i, source in ipairs(chosen) do
-        marks[i] = icon(parent, source)
+        local mark = icon(parent, source)
         local text = UI.Text(parent, nil, C.muted)
-        text:SetPoint("LEFT", marks[i], "RIGHT", 3, 0)
-        parts[text] = source.name
+        text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
+        items[i] = { mark = mark, text = text, name = source.name }
     end
+    local function place(across)
+        lastWidth = across or lastWidth
+        local sum = 0
+        for _, it in ipairs(items) do
+            it.w = ICON + 3 + math.ceil(it.text:GetStringWidth() or 0)
+            sum = sum + it.w
+        end
+        local gap = #items > 1 and math.max(4, (lastWidth - sum) / (#items - 1)) or 0
+        local cx = x
+        for _, it in ipairs(items) do
+            it.mark:ClearAllPoints()
+            it.mark:SetPoint("BOTTOMLEFT", math.floor(cx + 0.5), y)
+            cx = cx + it.w + gap
+        end
+    end
+    for _, it in ipairs(items) do it.text:SetText(L[it.name]) end
     place(width)
     return function(across)
-        for text, name in pairs(parts) do text:SetText(L[name]) end
-        if across then place(across) end
+        for _, it in ipairs(items) do it.text:SetText(L[it.name]) end
+        place(across)
     end
 end
 
@@ -121,7 +141,7 @@ function UI.AltStockCells(row)
     check:SetHeight(12)
     check:SetPoint("RIGHT", row, "RIGHT", -58, 0)
     local slots = {}
-    for _, key in ipairs({ "others", "bank", "bags" }) do
+    for _, key in ipairs({ "remote", "others", "bank", "bags" }) do
         local src = SOURCE_BY_KEY[key]
         local ic = icon(row, src)
         local tx = UI.Text(row, nil, src.color, "RIGHT")
@@ -136,7 +156,7 @@ function UI.AltStockCells(row)
         local ready = stock and (stock.near or 0) >= (crafts or 1)
         UI.Toggle(check, ready)
         local used = 0
-        for _, key in ipairs({ "others", "bank", "bags" }) do
+        for _, key in ipairs({ "remote", "others", "bank", "bags" }) do
             local s, n = slots[key], stock and stock[key] or 0
             if n > 0 then
                 s.icon:ClearAllPoints()
@@ -170,7 +190,7 @@ function UI.MaterialCells(row)
     check:SetHeight(13)
 
     local badges = {}
-    for _, key in ipairs({ "vendor", "others", "bank", "bags" }) do
+    for _, key in ipairs({ "vendor", "remote", "others", "bank", "bags" }) do
         local src = SOURCE_BY_KEY[key]
         local ic = icon(row, src)
         local tx = UI.Text(row, nil, src.color, "RIGHT")
@@ -240,16 +260,18 @@ function UI.MaterialCells(row)
             x = x + SHORT_W + 4
         end
 
-        -- 3. Unified source icons in fixed tabular slots: Vendor coin, Others, Bank (plus Bags on optional alt rows).
+        -- 3. Unified source icons in fixed tabular slots: Vendor coin, other Account, same-account Others, Bank (+ Bags on alt rows).
         local show = {
             vendor = (not info.isAlt and missing > 0 and info.sold) and missing or 0,
-            others = ((info.isAlt or not info.ready) and (info.others or 0) > 0)
-                and (not info.isAlt and missing > 0 and math.min(info.others, missing) or info.others) or 0,
+            remote = ((info.isAlt or missing > 0) and (info.remote or 0) > 0)
+                and (not info.isAlt and math.min(info.remote, missing) or info.remote) or 0,
+            others = ((info.isAlt or missing > 0) and (info.others or 0) > 0)
+                and (not info.isAlt and math.min(info.others, missing) or info.others) or 0,
             bank = (info.take or 0) > 0 and info.take or 0,
             bags = (info.isAlt and (info.bags or 0) > 0) and info.bags or 0,
         }
         local usedBadges = 0
-        for _, key in ipairs({ "vendor", "others", "bank", "bags" }) do
+        for _, key in ipairs({ "vendor", "remote", "others", "bank", "bags" }) do
             local b, n = badges[key], show[key]
             if n and n > 0 then
                 placeRight(b.icon, x + usedBadges * BADGE_STEP)
@@ -279,10 +301,10 @@ function UI.ShowSourcesTooltip(owner, recipe)
             GameTooltip:AddDoubleLine(L[LONG[source.key]], UI.SourceAmount(source.key, amount), r, g, b, r, g, b)
         end
     end
-    if amounts.others > 0 and UI.RecipeHolderLines then
-        local r, g, b = unpack(C.others)
-        for _, line in ipairs(UI.RecipeHolderLines(recipe, 3)) do
-            GameTooltip:AddLine(line, r, g, b, true)
+    if (amounts.others > 0 or amounts.remote > 0) and UI.RecipeHolderLines then
+        for _, entry in ipairs(UI.RecipeHolderLines(recipe, 4)) do
+            local r, g, b = unpack(entry.remote and C.remote or C.others)
+            GameTooltip:AddLine(entry.text, r, g, b, true)
         end
     end
     if amounts.total == 0 then
@@ -384,7 +406,6 @@ function UI.ShowReagentTooltip(owner, item, extra)
     UI._inReagentTooltip = true
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     UI._inReagentTooltip = false
-    local r, g, b = unpack(C.others)
     local goods = PF.Game.Bags.Sold(item)
     if goods then
         local price = UI.Money(goods[1])
@@ -399,14 +420,15 @@ function UI.ShowReagentTooltip(owner, item, extra)
     end
     for _, holder in ipairs(PF.Game.Storage.Holders(item)) do
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name
-        GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, r, g, b, r, g, b)
+        local hr, hg, hb = unpack(holder.remote and C.remote or C.others)
+        GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, hr, hg, hb, hr, hg, hb)
     end
     if extra and extra.altItems and #extra.altItems > 0 then
         local parts = {}
         for i = 1, math.min(#extra.altItems, 6) do
             local ai = extra.altItems[i]
             local p = PF.Game.Bags.PhysicalAmounts(ai)
-            local have = p.bags + p.bank + p.others
+            local have = p.bags + p.bank + p.others + p.remote
             table.insert(parts, have > 0 and (UI.ItemName(ai) .. " (" .. have .. ")") or UI.ItemName(ai))
         end
         local tr, tg, tb = unpack(C.title)
@@ -417,179 +439,4 @@ function UI.ShowReagentTooltip(owner, item, extra)
     end
     addGatherTooltipLines(item)
     GameTooltip:Show()
-end
-
--- Live 3-color-bar materials checklist used in the right column of the Levelling workspace.
-function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
-    local FLAT = "Interface\\Buttons\\WHITE8X8"
-    local Shopping, Recipes = PF.Game.Shopping, PF.Engine.Recipes
-    return UI.List(parent, function(row)
-        row.track = row:CreateTexture(nil, "BORDER")
-        row.track:SetTexture(FLAT)
-        row.track:SetVertexColor(0.16, 0.13, 0.09, 1)
-        row.track:SetHeight(2)
-        row.track:SetPoint("BOTTOMLEFT", 28, 2)
-        row.parts = {}
-        for i, key in ipairs({ "enough", "bank", "others" }) do
-            local part = row:CreateTexture(nil, "ARTWORK")
-            part:SetTexture(FLAT)
-            part:SetVertexColor(unpack(C[key]))
-            part:SetHeight(2)
-            row.parts[i] = part
-        end
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetWidth(18)
-        row.icon:SetHeight(18)
-        row.icon:SetPoint("LEFT", 4, 0)
-        row.cells = UI.MaterialCells(row)
-        row.name = UI.Text(row)
-        row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self)
-            if self.value and self.value.item then UI.ShowReagentTooltip(self, self.value.item, self.value) end
-        end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    end, function(row, entry)
-        row.name:ClearAllPoints()
-        if entry.heading then
-            UI.Toggle(row.icon, false)
-            UI.Toggle(row.track, false)
-            for _, p in ipairs(row.parts) do p:Hide() end
-            row.cells:Set(nil)
-            row.name:SetPoint("LEFT", 8, 0)
-            row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText(entry.heading)
-            row.name:SetTextColor(unpack(C.title))
-            row:SetAlpha(1)
-            return
-        end
-        UI.Toggle(row.icon, true)
-        UI.Toggle(row.track, true)
-        UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        local label = UI.ItemName(entry.item)
-        if entry.altItems and #entry.altItems > 0 then
-            label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
-        end
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetText(label)
-        row.name:SetTextColor(unpack(entry.ready and not entry.isAlt and C.muted or C.text))
-        local used = row.cells:Set(entry, 6)
-        row.name:SetPoint("RIGHT", -used - 4, 0)
-        local width = math.max(40, row:GetWidth() - 28 - 6)
-        row.track:SetWidth(width)
-        local x, left = 28, entry.need or 0
-        for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0 }) do
-            local part = math.min(count, left)
-            left = left - part
-            local w = (entry.need or 0) > 0 and math.floor(part / entry.need * width + 0.5) or 0
-            row.parts[i]:ClearAllPoints()
-            row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
-            row.parts[i]:SetWidth(math.max(1, w))
-            UI.Toggle(row.parts[i], w > 0)
-            x = x + w
-        end
-        if entry.isAlt then
-            row.mark:SetVertexColor(0.24, 0.20, 0.12, 0.14)
-        elseif isStepReagent(entry.item) then
-            row.mark:SetVertexColor(1, 0.78, 0.28, 0.15)
-        end
-        row:SetAlpha(entry.isAlt and 0.88 or entry.ready and 0.72 or 1)
-    end, function(entry)
-        if not entry or entry.heading then return end
-        if UI.LinkItem(entry.item) then return end
-        if Shopping.FillSearch(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item)) then
-            Shopping.Search(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item))
-            return
-        end
-        if entry.isAlt and entry.altRecipe and onPickAlt then
-            onPickAlt(entry)
-            return
-        end
-        local maker = Recipes.Maker(entry.item)
-        if maker then onOpen(maker) end
-    end)
-end
-
--- Builds the inline expanded detail rows (cost summary, optional Fishing hint, reagents and clickable alternatives)
--- inserted directly below the selected step in the Levelling metro route.
-function UI.BuildPlanStepDetails(line, step)
-    local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Gather
-    local Plan, money = PF.Game.Plan, UI.Money
-    local parts = {}
-    if step.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(step.learn)), C.vendor)) end
-    if step.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
-    table.insert(parts, L["Reagent cost for step: %s"]:format(UI.CompactMoney(step.cost or 0)))
-    if step.save and step.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(step.save)) end
-    local rows = { { detail = step, text = table.concat(parts, "   ") } }
-    local fishHint = Gather.RecipeFishHint(step.recipe, PF.Game.Character.Side())
-    if fishHint and #fishHint.zones > 0 then
-        local zn = {}
-        for _, z in ipairs(fishHint.zones) do table.insert(zn, (Locales.Name("places", z))) end
-        table.insert(rows, { detail = step, text = UI.Paint(L["%s (%d): %s"]:format(Locales.Name("professions", 356), fishHint.skill, table.concat(zn, ", ")), C.enough) })
-    end
-    for item, count in Recipes.Reagents(step.recipe) do
-        table.insert(rows, { detail = step, item = item, need = count * (step.crafts or 1) })
-    end
-    if step.from and step.to and ((step.others and #step.others > 0) or step.pinned) then
-        table.insert(rows, { detail = step, altHeader = true, pinned = step.pinned })
-        for _, altId in ipairs(step.others or {}) do
-            local crafts, estCost, stockN, coversTo = Plan.AltSummary(line, altId, step.from, step.to)
-            table.insert(rows, {
-                detail = step, altRecipe = altId,
-                altFrom = step.from, altTo = step.to, altCoversTo = coversTo,
-                altCrafts = crafts, altCost = estCost, altStock = stockN,
-                altReagent = Levelling.PrimaryReagent(altId), altCd = Recipes.Cooldown(altId),
-            })
-        end
-    end
-    return rows
-end
-
--- Renders one inline expanded detail row (reagent, clickable alternative recipe, alternative header, or info text).
--- Route climbs bottom-to-top, so the trunk passing below an expanded step connects downward to earlier step (pos - 1).
-function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
-    local Recipes = PF.Engine.Recipes
-    local openedIdx, openedPos = step.detail._index, step.detail._pos or 0
-    local down = openedPos > 1 and (openedIdx <= covered and C.title or aheadColor) or nil
-    row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
-    row.mark:SetVertexColor(1, 0.75, 0.25, step.altRecipe and 0.14 or 0.10)
-    if step.item then
-        UI.SetIcon(row.icon, PF.Data.items[step.item][1])
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetPoint("RIGHT", -60, 0)
-        row.name:SetText(UI.ItemName(step.item))
-        row.name:SetTextColor(unpack(C.text))
-        local p = PF.Game.Bags.PhysicalAmounts(step.item)
-        local near, all = p.bags + p.bank, p.bags + p.bank + p.others
-        row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
-        row.count:SetTextColor(unpack(near >= step.need and C.enough or all >= step.need and C.others or C.short))
-    elseif step.altRecipe then
-        UI.SetIcon(row.icon, Recipes.Icon(step.altRecipe))
-        local rName = Locales.Name("recipes", step.altRecipe)
-        local suffix = step.altCd and step.altCd > 0 and UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor) or ""
-        local c = step.altCost or 0
-        row.count:SetText(c >= 0 and UI.CompactMoney(c) or UI.Paint("-" .. UI.CompactMoney(-c), C.enough))
-        row.count:SetTextColor(unpack(C.text))
-        local used = row.altCells and row.altCells:Set(step.altStock, step.altCrafts) or 74
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetPoint("RIGHT", -used - 4, 0)
-        row.name:SetText(rName .. suffix)
-        row.name:SetTextColor(unpack(C.text))
-    elseif step.altHeader then
-        row.count:SetText(L["Reagents"])
-        row.count:SetTextColor(unpack(C.muted))
-        row.range:ClearAllPoints()
-        row.range:SetPoint("RIGHT", -78, 0)
-        row.range:SetWidth(60)
-        row.range:SetText(L["Stock"])
-        row.range:SetTextColor(unpack(C.muted))
-        row.name:SetPoint("LEFT", 52, 0)
-        row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
-        row.name:SetText(step.pinned and L["Chosen manually (click — auto)"] or L["Alternatives (click to switch):"])
-        row.name:SetTextColor(unpack(step.pinned and C.enough or C.title))
-    else
-        row.name:SetPoint("LEFT", 52, 0)
-        row.name:SetPoint("RIGHT", -6, 0)
-        row.name:SetText(step.text)
-        row.name:SetTextColor(unpack(C.muted))
-    end
 end

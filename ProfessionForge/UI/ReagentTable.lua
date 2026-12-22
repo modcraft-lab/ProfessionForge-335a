@@ -3,8 +3,8 @@ local UI, L, Recipes, Bags = PF.UI, PF.L, PF.Engine.Recipes, PF.Game.Bags
 local C, G = UI.colors, UI.grid
 
 local MAX_REAGENTS = 8
-local CELL, ROW = 42, 30
-local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3] }
+local CELL, ROW = 40, 30
+local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3], UI.sources[4] }
 
 -- Even columns: the reagent, how many are needed, and how many are in the bags, in the bank and elsewhere.
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked.

@@ -50,6 +50,7 @@ UI\RecipesView.lua
 UI\QueuePanel.lua
 UI\SkillRuler.lua
 UI\GatherView.lua
+UI\PlanDetails.lua
 UI\PlanPanel.lua
 UI\SpecsPanel.lua
 UI\ShoppingWindow.lua

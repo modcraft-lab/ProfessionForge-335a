@@ -2,7 +2,7 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
 local Specs, Recipes = PF.Engine.Specs, PF.Engine.Recipes
-local Character, Bags, Storage = PF.Game.Character, PF.Game.Bags, PF.Game.Storage
+local Character, Bags = PF.Game.Character, PF.Game.Bags
 
 local LEFT_W = 416 -- spacious specialization cards on the left; quest chain & switching on the right (~636 px)
 local CARD_H = 78
@@ -115,7 +115,7 @@ local function detailRows(line, spec, who)
             local shortBags = math.max(0, need - p.bags)
             local take = math.min(p.bank, shortBags)
             local missing = math.max(0, shortBags - take)
-            local have = p.bags + p.bank + p.others
+            local have = p.bags + p.bank + p.others + p.remote
             info(UI.ItemName(item[1]), "", C.text, nil, {
                 item = item[1],
                 recipe = Recipes.Maker(item[1]),
@@ -123,7 +123,7 @@ local function detailRows(line, spec, who)
                 tlSub = true,
                 mat = {
                     need = need, have = have,
-                    bags = p.bags, bank = p.bank, others = Storage.Elsewhere(item[1]),
+                    bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
                     take = take, missing = missing,
                     sold = Bags.Sold(item[1]) ~= nil,
                     ready = have >= need,
@@ -295,7 +295,7 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
         if selectedId then onFilterSpec(selectedId) end
     end)
     filterBtn:SetPoint("BOTTOMRIGHT", -G.margin, G.lower)
-    local legend = UI.PlaceLegend(rightPane, G.margin + 8, G.lower + 4, 320, { "bags", "bank", "others", "vendor" })
+    local legend = UI.PlaceLegend(rightPane, G.margin + 8, G.lower + 4, 410, { "bags", "bank", "others", "remote", "vendor" })
 
     -- Spacious empty state for professions without specializations.
     local emptyPane = UI.Panel(view)

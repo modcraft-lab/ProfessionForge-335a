@@ -144,7 +144,8 @@ function UI.QueuePanel(parent, onOpen)
                 local miss, tk = missing[item] or 0, take[item] or 0
                 local used = row.cells:Set({
                     missing = miss, take = tk,
-                    others = Storage.Elsewhere(item),
+                    others = Storage.LocalElsewhere(item),
+                    remote = Storage.RemoteElsewhere(item),
                     sold = Bags.Sold(item) ~= nil,
                 }, 4)
                 row.name:SetText(UI.ItemName(item))

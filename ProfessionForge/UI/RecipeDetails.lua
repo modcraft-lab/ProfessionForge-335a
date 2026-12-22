@@ -109,6 +109,7 @@ local function CraftBar(view, onAmount)
             why = sources.reserved and L["Reagents are reserved by the queue"]
                 or sources.bank > 0 and L["Reagents are in the bank"]
                 or sources.others > 0 and L["Reagents are in the mail or with other characters"]
+                or sources.remote > 0 and L["Reagents are on another account"]
                 or sources.vendor > 0 and L["Buy the rest from merchants"]
                 or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
         end
@@ -135,8 +136,8 @@ local function CraftBar(view, onAmount)
     return bar
 end
 
--- Groups other-character / mail holders across all reagents of `id` into readable lines:
---   { "AltOne: Frostweave Cloth x13, Eternal Fire x2", "Mail: ..." }
+-- Groups other-character / other-account / mail holders across all reagents of `id` into color-tagged lines:
+--   { { text = "AltOne: Frostweave Cloth x13", remote = false }, { text = "PeerChar: ...", remote = true } }
 function UI.RecipeHolderLines(id, maxLines)
     local byWho, order = {}, {}
     for item in Recipes.Reagents(id) do
@@ -144,24 +145,24 @@ function UI.RecipeHolderLines(id, maxLines)
         for _, h in ipairs(PF.Game.Storage.Holders(item)) do
             local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
             if not byWho[who] then
-                byWho[who] = {}
+                byWho[who] = { items = {}, remote = h.remote == true }
                 table.insert(order, who)
             end
-            table.insert(byWho[who], itemName .. " x" .. h.amount)
+            table.insert(byWho[who].items, itemName .. " x" .. h.amount)
         end
     end
-    local lines, limit = {}, maxLines or 3
+    local lines, limit = {}, maxLines or 4
     for i = 1, math.min(#order, limit) do
         local who = order[i]
-        table.insert(lines, who .. ": " .. table.concat(byWho[who], ", "))
+        table.insert(lines, { text = who .. ": " .. table.concat(byWho[who].items, ", "), remote = byWho[who].remote })
     end
     if #order > limit then
-        table.insert(lines, L["and %d more"]:format(#order - limit))
+        table.insert(lines, { text = L["and %d more"]:format(#order - limit), remote = false })
     end
     return lines
 end
 
--- Shows cross-account / other-character reagent holders on ANY item tooltip across the game (bags, bank, AH, mail, chat).
+-- Shows same-account and other-account reagent holders on ANY item tooltip across the game (bags, bank, AH, mail, chat).
 GameTooltip:HookScript("OnTooltipSetItem", function(tip)
     if UI._inReagentTooltip or not PF.Core.Option or not PF.Core.Option("altsCount") then return end
     local _, link = tip:GetItem()
@@ -169,15 +170,20 @@ GameTooltip:HookScript("OnTooltipSetItem", function(tip)
     if not item then return end
     local holders = PF.Game.Storage.Holders(item)
     if not holders or #holders == 0 then return end
-    local parts = {}
-    for i = 1, math.min(#holders, 4) do
-        local h = holders[i]
+    local locParts, remParts = {}, {}
+    for _, h in ipairs(holders) do
         local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
-        table.insert(parts, who .. " (" .. h.amount .. ")")
+        local dst = h.remote and remParts or locParts
+        if #dst < 4 then table.insert(dst, who .. " (" .. h.amount .. ")") end
     end
-    if #holders > 4 then table.insert(parts, "+" .. (#holders - 4)) end
-    local r, g, b = unpack(C.others)
-    tip:AddLine(L["With others: %s"]:format(table.concat(parts, ", ")), r, g, b, true)
+    if #locParts > 0 then
+        local r, g, b = unpack(C.others)
+        tip:AddLine(L["With others: %s"]:format(table.concat(locParts, ", ")), r, g, b, true)
+    end
+    if #remParts > 0 then
+        local r, g, b = unpack(C.remote)
+        tip:AddLine(L["Another account: %s"]:format(table.concat(remParts, ", ")), r, g, b, true)
+    end
 end)
 
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked, onStar(recipe) by the favourites star.
@@ -284,9 +290,15 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local makeable = showReagents(toLearn and 1 or craft:Amount())
         local reagentCount = 0
         for _ in Recipes.Reagents(id) do reagentCount = reagentCount + 1 end
-        local holderLines = (not toLearn and reagentCount <= 5) and UI.RecipeHolderLines(id, 3) or {}
+        local holderLines = (not toLearn and reagentCount <= 5) and UI.RecipeHolderLines(id, 4) or {}
         if #holderLines > 0 then
-            self.holders:SetText(UI.Paint(L["With others:"], C.title) .. "\n" .. table.concat(holderLines, "\n"))
+            local painted, hasLocal, hasRemote = {}, false, false
+            for _, entry in ipairs(holderLines) do
+                if entry.remote then hasRemote = true else hasLocal = true end
+                table.insert(painted, UI.Paint(entry.text, entry.remote and C.remote or C.others))
+            end
+            local head = (hasRemote and not hasLocal) and L["On another account:"] or L["With others:"]
+            self.holders:SetText(UI.Paint(head, C.title) .. "\n" .. table.concat(painted, "\n"))
             self.holders:Show()
         else
             self.holders:SetText("")

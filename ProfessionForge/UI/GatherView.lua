@@ -4,7 +4,7 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local ROUTE_W = 564
+local ROUTE_W = 584
 local TOP_H = 104
 local RULER_Y = -34
 local CARDS_Y = -52
