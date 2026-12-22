@@ -24,6 +24,7 @@ Engine\Recipes.lua
 Engine\Craftable.lua
 Engine\Queue.lua
 Engine\Sources.lua
+Engine\Guides.lua
 Engine\Levelling.lua
 Engine\Specs.lua
 Game\TradeSkill.lua

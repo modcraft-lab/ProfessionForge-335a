@@ -1,5 +1,5 @@
 local _, PF = ...
-local Recipes = PF.Engine.Recipes
+local Recipes, Guides = PF.Engine.Recipes, PF.Engine.Guides
 PF.Engine.Levelling = {}
 local Levelling = PF.Engine.Levelling
 
@@ -16,29 +16,9 @@ local SPECIAL_PENALTY = 5000000 -- virtual copper penalty (500g) so gold recipes
 local FOCUS_PENALTY = 5000000   -- virtual 500g penalty on remote crafting stations (focus > 4: Moonwell, Black Anvil, etc.)
 local SELL_FIELD = 8            -- field of PF.Data.items: merchant sell price in copper
 
--- Verified WotLK 1-450 Wowhead guide progressions (recipe IDs and upper skill bounds only; no guide text copied).
--- Craftable profession tools (Runed Rods, Arclight Spanner, Gyromatic Micro-Adjustor) are inserted automatically.
-local GUIDES = {
-    [171] = { slug = "alchemy", steps = { {60,2330}, {110,2337}, {140,3447}, {155,7845}, {185,7181}, {210,11449}, {215,11450}, {230,11457}, {250,11460}, {265,11467}, {285,17553}, {300,17556}, {315,33732}, {325,28545}, {335,45061}, {350,28551}, {360,53838}, {365,53839}, {375,53842}, {380,53812}, {385,53900}, {395,54218}, {405,53840}, {425,53905}, {435,57427}, {450,53901} } },
-    [164] = { slug = "blacksmithing", steps = { {30,2660}, {65,3320}, {75,2665}, {90,3326}, {100,2666}, {105,7818}, {125,2668}, {140,3337}, {150,2672}, {155,14379}, {165,3506}, {190,3501}, {200,7223}, {205,9920}, {210,14380}, {225,9928}, {235,9935}, {250,9961}, {260,16641}, {280,16644}, {300,16652}, {305,34607}, {315,29547}, {325,29552}, {330,29548}, {335,32284}, {350,29556}, {360,52569}, {370,54550}, {375,52567}, {380,55835}, {385,54918}, {395,55202}, {400,55204}, {405,59438}, {415,59440}, {425,55206}, {430,55839}, {440,55307}, {450,55311} } },
-    [333] = { slug = "enchanting", steps = { {90,7418}, {100,7457}, {120,14807}, {135,7857}, {155,13501}, {185,13631}, {220,13661}, {225,13746}, {235,13887}, {245,13858}, {265,13939}, {290,20008}, {300,20028}, {310,34002}, {320,27899}, {330,33996}, {340,33990}, {350,44383}, {360,60609}, {380,60616}, {385,44555}, {395,60623}, {405,44500}, {415,44484}, {425,44508}, {440,60663}, {450,47900} } },
-    [202] = { slug = "engineering", steps = { {30,3918}, {50,3922}, {51,7430}, {75,3924}, {90,3929}, {100,3931}, {110,3973}, {125,3938}, {145,3945}, {150,3950}, {165,12584}, {175,3958}, {176,12590}, {195,12585}, {200,12589}, {215,12591}, {238,12599}, {250,12619}, {260,19788}, {285,19791}, {300,19800}, {310,30305}, {320,30304}, {335,30310}, {350,30311}, {370,56349}, {375,53281}, {385,56464}, {390,56463}, {400,56471}, {405,61471}, {415,56468}, {425,56477}, {435,56467}, {450,56462} } },
-    [773] = { slug = "inscription", steps = { {19,52738}, {35,45382}, {53,52843}, {75,52739}, {80,53462}, {90,56976}, {100,56978}, {105,57704}, {115,57029}, {125,56971}, {135,57157}, {140,57188}, {150,57167}, {155,57707}, {165,56974}, {175,57197}, {185,56981}, {190,57129}, {200,57165}, {205,57709}, {215,56982}, {225,57201}, {235,56979}, {240,57132}, {250,57154}, {255,57711}, {260,50617}, {265,50608}, {275,56957}, {285,57251}, {295,57219}, {305,57713}, {315,57026}, {325,56952}, {335,57275}, {345,56972}, {350,57172}, {355,57715}, {360,50619}, {365,50610}, {370,50603}, {375,58490}, {380,57716}, {385,56980}, {400,64053}, {405,50620}, {410,50611}, {415,50604}, {420,58491}, {430,58483}, {440,59497}, {450,69385} } },
-    [755] = { slug = "jewelcrafting", steps = { {30,25255}, {50,32179}, {80,25278}, {100,25284}, {110,25318}, {135,32807}, {150,25613}, {180,25615}, {200,25620}, {225,25621}, {245,26880}, {260,26883}, {280,26902}, {300,26908}, {325,28910}, {335,38068}, {350,31052}, {395,53831}, {405,56193}, {420,58145}, {440,56197}, {450,64726} } },
-    [165] = { slug = "leatherworking", steps = { {20,2881}, {45,2152}, {55,9058}, {85,3756}, {100,3763}, {110,20648}, {125,2167}, {150,3766}, {155,20649}, {165,3818}, {180,3780}, {190,9198}, {205,9201}, {225,10487}, {235,10507}, {250,10548}, {265,19058}, {290,19052}, {300,19071}, {310,32454}, {325,32456}, {335,32455}, {350,32473}, {375,64661}, {380,50962}, {390,50942}, {395,50936}, {405,60607}, {420,60627}, {430,60652}, {440,50965}, {450,60640} } },
-    [197] = { slug = "tailoring", steps = { {45,2963}, {70,8776}, {75,2397}, {100,2964}, {110,12046}, {125,3848}, {145,3839}, {160,8760}, {170,8762}, {175,3871}, {185,3865}, {205,8791}, {215,8799}, {220,12049}, {230,12053}, {250,12072}, {260,18401}, {280,18402}, {295,18417}, {300,18444}, {325,26745}, {335,26771}, {345,26772}, {350,26774}, {375,55899}, {380,55908}, {385,55906}, {395,55907}, {400,55914}, {405,55900}, {410,55920}, {415,55922}, {425,55924}, {440,56007}, {450,60993} } },
-    [186] = { slug = "mining", steps = { {65,2657}, {75,3304}, {115,2659}, {125,2658}, {155,3307}, {175,3308}, {230,10097}, {250,10098}, {275,16153}, {325,29356}, {340,29358}, {350,0}, {375,49252} } },
-    [185] = { slug = "cooking", steps = { {40,37836}, {75,8607}, {110,6499}, {130,2544}, {175,3376}, {225,15855}, {275,15933}, {300,18247}, {325,33284}, {350,33288}, {400,45549}, {425,45554}, {450,58528} } },
-    [129] = { slug = "first-aid", steps = { {40,3275}, {80,3276}, {115,3277}, {150,3278}, {180,7928}, {210,7929}, {240,10840}, {260,10841}, {290,18629}, {300,18630}, {330,27032}, {360,27033}, {410,45545} } },
-}
-
 -- Direct Wowhead WotLK 1-450 guide URL for a profession in the active language ("ruRU" or "enUS").
 function Levelling.GuideUrl(line, locale)
-    local g = GUIDES[line]
-    if not g then return nil end
-    local base = locale == "ruRU" and "https://www.wowhead.com/wotlk/ru/guide/professions/"
-        or "https://www.wowhead.com/wotlk/guide/professions/"
-    return base .. g.slug .. "/leveling-1-450"
+    return Guides.Url(line, locale)
 end
 
 -- Stage index 1..6 (Apprentice 1-75 .. Grand Master 375-450) for each step of a plan.
@@ -227,7 +207,7 @@ function Levelling.Plan(line, from, to, how)
 
     local ranks, plan, learned, carry, stock, haveTool = Levelling.Ranks(line), {}, {}, {}, {}, {}
     local wowhead = how.mode == "wowhead" or how.mode == "fast"
-    local guide = wowhead and GUIDES[line] or nil
+    local hasGuide = wowhead and Guides.Has(line)
     local useStock = how.Stock ~= nil
     local priceCache, guessCache = {}, {}
     local itemPrice = how.ItemPrice and function(item)
@@ -403,18 +383,6 @@ function Levelling.Plan(line, from, to, how)
         return seen.advanced == true
     end
 
-    local function guideRecipeAt(skill)
-        if not guide then return nil, nil end
-        for _, entry in ipairs(guide.steps) do
-            if skill < entry[1] then
-                local id = entry[2]
-                if id == 0 then return nil, nil end
-                local tCat = toolCatOfItem(not Recipes.IsEnchant(id) and Recipes.Product(id) or nil)
-                if not (tCat and haveTool[tCat]) then return id, tCat end
-            end
-        end
-    end
-
     -- Racial bonuses (+5 Draenei JC, +10 Blood Elf Enchanting, +15 Gnome Engineering) shift every rank cap evenly.
     local bonus = how.cap > 0 and how.cap % RANK_SIZE or 0
     local rankIndex = math.floor((how.cap - bonus) / RANK_SIZE)
@@ -428,8 +396,9 @@ function Levelling.Plan(line, from, to, how)
         end
         local activeProd = step and step.recipe and Levelling.Chance(step.recipe, skill) > 0
             and not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe) or nil
-        local scored, guideChoice = {}, nil
-        local wantedGuide, wantedToolCat = guideRecipeAt(skill)
+        local scored, guideScored = {}, {}
+        local wantedSet, wantedToolCat
+        if hasGuide then wantedSet, wantedToolCat = Guides.StepAt(line, skill, haveTool, toolCatOfItem) end
         for _, c in ipairs(candidates) do
             if c.at <= skill and skill < c.grey then
                 local toolSetup = missingToolCost(c, skill)
@@ -442,6 +411,8 @@ function Levelling.Plan(line, from, to, how)
                     local learn = learnCost / (c.grey - skill)
                     local ownedCraft = useStock and ownUsed > 0 and grossBuy == 0
                     local ownedBonus = ownedCraft and -30000 or (useStock and ownUsed > 0 and -10000 or 0)
+                    local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
+                    local greenGuard = craftsNeeded > 4 and GREEN_GUARD * (craftsNeeded - 4) * (craftsNeeded - 4) or 0
                     local score
                     if wowhead then
                         local greenPen = chance < 0.5 and GUIDE_GREEN * (craftsNeeded - 2) or 0
@@ -449,14 +420,19 @@ function Levelling.Plan(line, from, to, how)
                         score = GUIDE_CRAFT * craftsNeeded + greenPen + scarceBuy * RARE_PENALTY
                             + math.max(netCost, 0) * 0.5 + ownedBonus + switchCost + learn
                     else
-                        local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
-                        local greenGuard = craftsNeeded > 4 and GREEN_GUARD * (craftsNeeded - 4) * (craftsNeeded - 4) or 0
                         local scarceTie = (not how.auction or guessed) and scarceBuy * 15000 or 0
                         local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
                         score = math.max(netCost, 0) + extra + greenGuard + scarceTie + ownedBonus + EFFORT * craftsNeeded + switchCost + learn
                     end
                     local entry = { c = c, chance = chance, score = score }
-                    if c.id == wantedGuide then guideChoice = entry end
+                    if wantedSet and wantedSet[c.id] then
+                        local gSwitch = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
+                        local gScore = math.max(netCost, 0) + extra + greenGuard + EFFORT * craftsNeeded + gSwitch + learn
+                        table.insert(guideScored, {
+                            c = c, chance = chance, score = gScore,
+                            tier = ownedCraft and 0 or 1, order = wantedSet[c.id],
+                        })
+                    end
                     table.insert(scored, entry)
                 end
             end
@@ -466,6 +442,15 @@ function Levelling.Plan(line, from, to, how)
             if a.chance ~= b.chance then return a.chance > b.chance end
             return a.c.id < b.c.id
         end)
+        if #guideScored > 1 then
+            table.sort(guideScored, function(a, b)
+                if a.tier ~= b.tier then return a.tier < b.tier end
+                if a.score ~= b.score then return a.score < b.score end
+                if a.chance ~= b.chance then return a.chance > b.chance end
+                return a.order < b.order
+            end)
+        end
+        local guideChoice = guideScored[1]
         local best = guideChoice or scored[1]
         if not best then
             if not (step and step.gap) then
@@ -481,8 +466,14 @@ function Levelling.Plan(line, from, to, how)
                 step = { recipe = c.id, from = skill, crafts = 0, cost = 0, unitCost = c.cost, others = {} }
                 if not learned[c.id] and c.price > 0 then step.learn = c.price end
                 if not learned[c.id] and c.special then step.special = true end
-                for _, alt in ipairs(scored) do
-                    if alt.c.id ~= c.id and #step.others < 2 then table.insert(step.others, alt.c.id) end
+                local seenAlt = { [c.id] = true }
+                for _, poolList in ipairs(guideChoice and { guideScored, scored } or { scored }) do
+                    for _, alt in ipairs(poolList) do
+                        if not seenAlt[alt.c.id] and #step.others < 2 then
+                            seenAlt[alt.c.id] = true
+                            table.insert(step.others, alt.c.id)
+                        end
+                    end
                 end
                 learned[c.id] = true
                 table.insert(plan, step)

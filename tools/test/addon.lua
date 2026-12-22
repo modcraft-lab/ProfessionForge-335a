@@ -2411,5 +2411,96 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     equal(secureCount, 2, "both manual and queue StopOverlays detached from window hierarchy")
 end)
 
+test("Wowhead alternative groups: cheapest market gem, mixed stock consumption, exclude fallback and trainer width", function()
+    local Plan, Core, Levelling = PF.Game.Plan, PF.Core, PF.Engine.Levelling
+    wipe(Client.bags)
+    wipe(Client.bank)
+
+    -- 1. Market mode inside Wowhead group (JC 350-395): picks cheapest listed gem out of the 6 Northrend uncommon gems,
+    -- skipping unlisted gems via GUESS_PENALTY.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 350, max = 450, known = {} }
+    Core.SetOption("planMode", "wowhead")
+    Core.SetOption("planUseStock", false)
+    local marketPrices = {
+        [36917] = 50000, -- Bloodstone 5g
+        [36920] = 45000, -- Sun Crystal 4.5g
+        [36926] = 40000, -- Shadow Crystal 4g
+        [36929] = 35000, -- Huge Citrine 3.5g
+        [36932] = 12000, -- Dark Jade 1.2g (cheapest listed!)
+        -- Chalcedony (36923) intentionally unlisted -> must NOT win over listed Dark Jade
+    }
+    _G.TSMAPI = { GetItemValue = function(_, link, src)
+        if src ~= "DBMarket" then return end
+        return marketPrices[tonumber(link:match("%d+"))]
+    end }
+    Plan.Forget()
+    local p1 = Plan.For(JEWELCRAFTING)
+    equal(p1[1].recipe, 53894, "Wowhead JC 350-395 picks cheapest listed gem (Timeless Dark Jade)")
+    equal(p1[1].from, 350)
+    equal(p1[1].to, 395)
+
+    -- 2. Excluding the chosen gem switches cleanly to the next cheapest alternative in the same group (Huge Citrine).
+    Plan.Exclude(JEWELCRAFTING, 53894)
+    local p2 = Plan.For(JEWELCRAFTING)
+    equal(p2[1].recipe, 53872, "excluding Dark Jade switches to next cheapest group gem (Inscribed Huge Citrine)")
+    Plan.Restore(JEWELCRAFTING)
+
+    -- 3. Use stock in Wowhead mode combines multiple different owned gems from bags/bank first, then buys the cheapest.
+    Client.bags[36917] = 5 -- 5x Bloodstone
+    Client.bank[36920] = 4 -- 4x Sun Crystal
+    Core.SetOption("planUseStock", true)
+    Plan.Forget()
+    local p3 = Plan.For(JEWELCRAFTING)
+    equal(p3[1].recipe, 53831, "first spends 5 owned Bloodstones")
+    equal(p3[1].from .. "-" .. p3[1].to, "350-355")
+    equal(p3[1].crafts, 5)
+    equal(p3[2].recipe, 53852, "then spends 4 owned Sun Crystals from bank")
+    equal(p3[2].from .. "-" .. p3[2].to, "355-359")
+    equal(p3[2].crafts, 4)
+    equal(p3[3].recipe, 53894, "then finishes 359-395 with cheapest market gem (Dark Jade)")
+    equal(p3[3].from .. "-" .. p3[3].to, "359-395")
+    wipe(Client.bags)
+    wipe(Client.bank)
+    Core.SetOption("planUseStock", false)
+
+    -- 4. Outland JC 300-325 and 335-340 also choose the cheapest gem out of the 6 Outland uncommon gems.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 300, max = 375, known = {} }
+    marketPrices[23077] = 50000 -- Blood Garnet
+    marketPrices[21929] = 50000 -- Flame Spessarite
+    marketPrices[23079] = 50000 -- Deep Peridot
+    marketPrices[23107] = 50000 -- Shadow Draenite
+    marketPrices[23112] = 50000 -- Golden Draenite
+    marketPrices[23117] = 10000 -- Azure Moonstone (cheapest!)
+    Plan.Forget()
+    local p4 = Plan.For(JEWELCRAFTING)
+    equal(p4[1].recipe, 28950, "Wowhead JC 300-325 picks cheapest Outland gem (Solid Azure Moonstone)")
+    _G.TSMAPI = nil
+    Core.SetOption("planMode", "cheap")
+    Plan.Forget()
+
+    -- 5. Trainer row geometry: all 6 ranks fit their full title + cap + level text without clipping into range.
+    ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 1, max = 75, known = {} }
+    PF.UI.OpenProfession(JEWELCRAFTING)
+    click(ProfessionForgeWindow.modes.plan)
+    local planList
+    for _, f in ipairs(Client.frames) do
+        if rawget(f, "lastPos") and f:IsVisible() then planList = f; break end
+    end
+    assert(planList, "plan route list visible")
+    local ranksChecked = 0
+    for _, rank in ipairs(Levelling.Ranks(JEWELCRAFTING)) do
+        planList:SetValues({ { rank = rank, _index = 1, _pos = 1 } })
+        local row = planList.rows[1]
+        local nameL, _, nameR = Client.Rect(row.name)
+        local rangeL = Client.Rect(row.range)
+        assert(row.name:GetStringWidth() <= (nameR - nameL) + 1,
+            "trainer row name fits without truncation for cap " .. rank.cap .. ": " .. tostring(row.name.text))
+        assert(nameR <= rangeL - 7, "trainer row name stays cleanly left of location for cap " .. rank.cap)
+        ranksChecked = ranksChecked + 1
+    end
+    equal(ranksChecked, 6, "checked all 6 rank trainer rows")
+    click(ProfessionForgeWindow.modes.craft)
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

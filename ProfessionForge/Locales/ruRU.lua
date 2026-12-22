@@ -34,6 +34,7 @@ PF.Locales.strings.ruRU = {
     ["Levelling"] = "Прокачка",
     ["up to %d"] = "до %d",
     ["level %d"] = "уровень %d",
+    ["lvl %d"] = "ур. %d",
     ["Exclude"] = "Исключить",
     ["Plan without this recipe"] = "План без этого рецепта",
     ["Show recipe"] = "Показать рецепт",

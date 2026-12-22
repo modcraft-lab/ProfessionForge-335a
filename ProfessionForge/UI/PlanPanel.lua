@@ -217,13 +217,17 @@ function UI.PlanPanel(parent, onOpen)
             row.count:SetText(L["excluded"])
         elseif step.rank then
             local first = UI.TrainersForRank(step.rank)[1]
-            local level = step.rank.level > 0 and ", " .. L["level %d"]:format(step.rank.level) or ""
+            local level = step.rank.level > 0 and ", " .. L["lvl %d"]:format(step.rank.level) or ""
             row.name:SetPoint("LEFT", 32, 0)
             row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
             row.name:SetText(rankName(step.rank) .. UI.Paint("  " .. L["up to %d"]:format(step.rank.cap) .. level, C.muted))
             row.name:SetTextColor(unpack(C.title))
-            row.range:SetWidth(166)
+            row.range:SetWidth(0)
             row.range:SetText(first and first.where or "")
+            local avail = math.max(120, (row:GetWidth() or (ROUTE_W - 2 * G.margin - 12)) - 32 - 50 - 8)
+            local nameW = math.ceil(row.name:GetStringWidth()) + 4
+            local whereW = math.ceil(row.range:GetStringWidth()) + 4
+            row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))
             row.range:SetTextColor(unpack(C.muted))
             row.count:SetText(money(step.rank.price))
             row.count:SetTextColor(unpack(C.text))
