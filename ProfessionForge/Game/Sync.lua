@@ -457,6 +457,61 @@ function Sync.RemovePeer(name)
     return true
 end
 
+-- Lists selectable characters from target, party/raid, friends and guild so the player can add peers with 1 click.
+function Sync.Candidates()
+    if ShowFriends then ShowFriends() end
+    if IsInGuild and IsInGuild() and GuildRoster then GuildRoster() end
+    local peers = peerTable() or {}
+    local selfKey = fold(UnitName("player"))
+    local byKey, list = {}, {}
+    local function add(name, source, online, prio)
+        local clean = shortName(name)
+        local key = fold(clean)
+        if key == "" or key == selfKey then return end
+        local on = online == true or online == 1
+        local cur = byKey[key]
+        if cur then
+            if on then cur.online = true end
+            if prio < cur.prio then cur.source, cur.prio = source, prio end
+            return
+        end
+        local entry = { name = clean, source = source, online = on, prio = prio, trusted = peers[key] ~= nil }
+        byKey[key] = entry
+        table.insert(list, entry)
+    end
+    if UnitIsPlayer and UnitIsFriend and UnitIsPlayer("target") and UnitIsFriend("player", "target") then
+        add(UnitName("target"), "target", true, 1)
+    end
+    local raid = GetNumRaidMembers and GetNumRaidMembers() or 0
+    if raid > 0 then
+        for i = 1, raid do
+            local name, _, _, _, _, _, _, online = GetRaidRosterInfo(i)
+            if name then add(name, "group", online, 2) end
+        end
+    else
+        for i = 1, (GetNumPartyMembers and GetNumPartyMembers() or 0) do
+            local name = UnitName("party" .. i)
+            if name then add(name, "group", UnitIsConnected and UnitIsConnected("party" .. i) or true, 2) end
+        end
+    end
+    for i = 1, (GetNumFriends and GetNumFriends() or 0) do
+        local name, _, _, _, connected = GetFriendInfo(i)
+        if name then add(name, "friend", connected, 3) end
+    end
+    if IsInGuild and IsInGuild() then
+        for i = 1, (GetNumGuildMembers and GetNumGuildMembers(true) or 0) do
+            local name, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
+            if name then add(name, "guild", online, 4) end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.online ~= b.online then return a.online end
+        if a.prio ~= b.prio then return a.prio < b.prio end
+        return a.name < b.name
+    end)
+    return list
+end
+
 local function scheduleAutoSync()
     local peers = peerTable()
     if not peers or next(peers) == nil then return end

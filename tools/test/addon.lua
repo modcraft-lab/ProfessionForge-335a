@@ -2649,11 +2649,20 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     equal(#Client.addonMessages, 1, "identical digest sends only one compact D2 reply")
     assert(Client.addonMessages[1].msg:find("D2;", 1, true), "single reply is D2")
 
-    -- 7. Slash commands & Settings UI integration + cleanup.
+    -- 7. Slash commands & Settings UI integration (including 1-click Friends / Guild picker) + cleanup.
     slash("sync list")
     slash("sync now")
+    Client.guild = { { "GuildMate", true }, { "OfflineGuild", false } }
     press("Settings")
     assert(Client.Visible(PF.L["Trusted character"]), "Settings shows Account sync section")
+    press("From friends / guild")
+    assert(Client.Visible(PF.L["Pick from friends / guild"]), "Friends / guild picker opens")
+    local gmRow = assert(Client.Visible("GuildMate"), "Online guildmate appears in picker").parent
+    click(gmRow)
+    assert(Sync.IsTrusted("GuildMate"), "1-click in picker adds guildmate to trusted peers")
+    click(gmRow)
+    assert(not Sync.IsTrusted("GuildMate"), "Clicking trusted guildmate again removes them")
+    press("From friends / guild")
     press("Settings")
     slash("sync remove PeerOne")
     slash("sync remove PeerTwo")
@@ -2662,6 +2671,7 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     ProfessionForgeDB.syncPrices = {}
     wipe(Client.skills)
     wipe(Client.friends)
+    wipe(Client.guild)
     wipe(Client.addonMessages)
     Storage.Invalidate()
 end)

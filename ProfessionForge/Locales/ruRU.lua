@@ -392,4 +392,12 @@ PF.Locales.strings.ruRU = {
     ["Alternative materials (optional)"] = "Альтернативы (на замену)",
     ["Drag: resize the window"] = "Потянуть: изменить размер окна",
     ["Right click: default size"] = "Правый клик: стандартный размер",
+    ["Add"] = "Добавить",
+    ["From friends / guild"] = "Из друзей / гильдии",
+    ["Pick from friends / guild"] = "Выбрать из друзей / гильдии",
+    ["No friends or guild members found."] = "Друзей и согильдийцев не найдено.",
+    ["target"] = "цель",
+    ["group"] = "группа",
+    ["friend"] = "друзья",
+    ["guild"] = "гильдия",
 }
