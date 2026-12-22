@@ -4,6 +4,7 @@ import { Dbc } from './dbc.mjs';
 
 // Skill line -> the spell that opens the profession window (its apprentice rank).
 export const PROFESSIONS = { 171: 2259, 164: 2018, 333: 7411, 202: 4036, 773: 45357, 755: 25229, 165: 2108, 197: 3908, 186: 2656, 185: 2550, 129: 3273 };
+export const GATHER_PROFESSIONS = { 182: 9134, 393: 8613, 356: 7620 };
 const LOCALES = { enUS: 0, ruRU: 8 };
 const CREATE = new Set([24, 157]), ENCHANT = new Set([53, 54, 156]);
 const F = { focus: 18, cooldown: 29, equipClass: 68, equipSubclasses: 69, equipSlots: 70, categoryCooldown: 30, tool: 50, reagent: 52, reagentCount: 60, effect: 71, dieSides: 74, basePoints: 80,
@@ -61,12 +62,14 @@ export function readRecipes() {
     return [l, { subclass, slot, weapon: classes[l].string(classes[l].index().get(2), 3 + offset) }];
   }));
   const skill = table('SkillLine'), skillRow = skill.enUS.index();
+  const allProfIds = [...Object.keys(PROFESSIONS), ...Object.keys(GATHER_PROFESSIONS)].map(Number);
   const result = {
     recipes: all, rejected, words,
+    gatherIcons: Object.fromEntries(Object.entries({ ...GATHER_PROFESSIONS, 186: 2575 }).map(([id, sp]) => [id, { spell: sp, icon: iconName(spell.uint(row.get(sp), F.icon)) }])),
     professions: Object.fromEntries(Object.entries(PROFESSIONS).map(([id, open]) => [id, { spell: open, icon: iconName(skill.enUS.uint(skillRow.get(Number(id)), 37)) }])),
     names: {
       recipes: named(spells, all.map((r) => r.id), F.name),
-      professions: named(skill, Object.keys(PROFESSIONS).map(Number), 3),
+      professions: named(skill, allProfIds, 3),
       tools: named(table('TotemCategory'), new Set(all.flatMap((r) => r.tools)), 1),
       focuses: named(table('SpellFocusObject'), new Set(all.map((r) => r.focus).filter(Boolean)), 1),
     },

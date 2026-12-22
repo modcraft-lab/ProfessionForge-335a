@@ -1,11 +1,10 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local Recipes, Levelling = PF.Engine.Recipes, PF.Engine.Levelling
-local Plan, Prices, Queue, TradeSkill, Shopping =
-    PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill, PF.Game.Shopping
+local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Gather
+local Plan, Prices, Queue, TradeSkill =
+    PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 local STAGE_W = 236 -- left rank-stages pane (Concept 3)
 local ROUTE_W = 460 -- middle metro-route pane (Concept 5); right materials pane takes G.column = 348 (236+8+460+8+348 = 1060)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
@@ -13,12 +12,13 @@ local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H = 66    -- summary + mode switches + 1-450 skill ruler across the full width; 66 + G.gap(8) = 74 -> 464 px panes
 local RULER_Y = -35
 local AHEAD = { 0.29, 0.235, 0.13 } -- route line past what bags + bank already cover
+local GATHER_COLOR = { 0.30, 0.78, 0.66 }
 
 local money = UI.Money
 
 -- What a step is about, for its color on the ruler and its mark in the list.
 local function kindOf(step)
-    if step.gap then return "gap" end
+    if step.gap then return step._line == 186 and "gather" or "gap" end
     if step.tool then return "tool" end
     local profit, guessed = Prices.Profit(step.recipe)
     if profit and profit > 0 and not guessed then return "profit" end
@@ -33,12 +33,25 @@ local function rankName(rank) return L[RANKS[rank.cap / 75]] end
 --   Left (224 px): 6 symmetrical Rank Stage cards (Apprentice 1-75 .. Grand Master 375-450) + overall readiness button.
 --   Middle (472 px): Metro route with gold Sequential-Pool readiness line, inline opened step with reagents, and grey excluded recipes.
 --   Right (348 px = G.column): Live materials checklist (for the active rank stage or the whole plan) with 3-color bars.
-function UI.PlanPanel(parent, onOpen)
+function UI.PlanPanel(parent, onOpen, onSelectProf)
     local view = CreateFrame("Frame", nil, parent)
+    local craftView = CreateFrame("Frame", nil, view)
+    craftView:SetAllPoints()
     local plan, line, lastLine, selected, selectedStage, stepReagents = {}, nil, nil, nil, nil, {}
+    local gatherMode = false
     local refresh, list
 
-    local topBar = UI.Panel(view)
+    local gatherView = UI.GatherView(view, function()
+        gatherMode = false
+        refresh()
+    end, function(craftLine)
+        gatherMode = false
+        if onSelectProf then onSelectProf(craftLine) else refresh() end
+    end)
+    gatherView:SetAllPoints()
+    gatherView:Hide()
+
+    local topBar = UI.Panel(craftView)
     topBar:SetPoint("TOPLEFT", 0, 0)
     topBar:SetPoint("TOPRIGHT", 0, 0)
     topBar:SetHeight(TOP_H)
@@ -47,7 +60,7 @@ function UI.PlanPanel(parent, onOpen)
     local cost = UI.Text(topBar, "GameFontHighlight", C.text)
     cost:SetPoint("LEFT", summary, "RIGHT", 10, 0)
 
-    local wowheadPopup = UI.WowheadCopyBox(view)
+    local wowheadPopup = UI.WowheadCopyBox(craftView)
     wowheadPopup:SetPoint("TOP", topBar, "BOTTOM", 0, -4)
     view:HookScript("OnHide", function() wowheadPopup:Hide() end)
 
@@ -61,13 +74,19 @@ function UI.PlanPanel(parent, onOpen)
         Core.SetOption("planUseStock", not Core.Option("planUseStock"))
     end)
     stockBtn:SetPoint("RIGHT", infoBtn, "LEFT", -G.space, 0)
+    local gatherBtn = UI.Button(topBar, 58, function()
+        gatherMode = true
+        wowheadPopup:Hide()
+        refresh()
+    end)
+    gatherBtn:SetPoint("RIGHT", stockBtn, "LEFT", -G.space, 0)
     local urlBtn = UI.Button(topBar, 70, function()
         if line and line ~= UI.FAVOURITES then
             wowheadPopup:ToggleFor(line)
             refresh()
         end
     end)
-    urlBtn:SetPoint("RIGHT", stockBtn, "LEFT", -G.space, 0)
+    urlBtn:SetPoint("RIGHT", gatherBtn, "LEFT", -G.space, 0)
     urlBtn:HookScript("OnEnter", function(self)
         local url = line and Levelling.GuideUrl(line, Locales.Language())
         if url then
@@ -75,8 +94,9 @@ function UI.PlanPanel(parent, onOpen)
             GameTooltip:Show()
         end
     end)
+    local fishBtn = UI.Button(topBar, 82, function() Core.SetOption("planMode", "fish") end)
+    fishBtn:SetPoint("RIGHT", urlBtn, "LEFT", -G.space, 0)
     local wowheadBtn = UI.Button(topBar, 74, function() Core.SetOption("planMode", "wowhead") end)
-    wowheadBtn:SetPoint("RIGHT", urlBtn, "LEFT", -G.space, 0)
     local marketBtn = UI.Button(topBar, 82, function() Core.SetOption("planMode", "cheap") end)
     marketBtn:SetPoint("RIGHT", wowheadBtn, "LEFT", -G.space, 0)
 
@@ -90,7 +110,7 @@ function UI.PlanPanel(parent, onOpen)
     ruler:SetPoint("TOPRIGHT", -12, RULER_Y)
 
     -- Column 1 (Left): 6 Rank Stage cards + overall readiness / Whole plan button.
-    local stagePane = UI.Panel(view)
+    local stagePane = UI.Panel(craftView)
     stagePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
     stagePane:SetPoint("BOTTOMLEFT", 0, 0)
     stagePane:SetWidth(STAGE_W)
@@ -100,7 +120,7 @@ function UI.PlanPanel(parent, onOpen)
     end)
 
     -- Column 2 (Middle): Metro route timeline with opened step & excluded recipes.
-    local routePane = UI.Panel(view)
+    local routePane = UI.Panel(craftView)
     routePane:SetPoint("TOPLEFT", stagePane, "TOPRIGHT", G.gap, 0)
     routePane:SetPoint("BOTTOMLEFT", stagePane, "BOTTOMRIGHT", G.gap, 0)
     routePane:SetWidth(ROUTE_W)
@@ -154,6 +174,8 @@ function UI.PlanPanel(parent, onOpen)
         row.icon:SetPoint("LEFT", step.detail and 52 or 32, 0)
         row.icon:SetDesaturated(false)
         row.name:ClearAllPoints()
+        row.range:ClearAllPoints()
+        row.range:SetPoint("RIGHT", -50, 0)
         row.range:SetWidth(66)
         row.count:SetText("")
         row.range:SetText("")
@@ -190,7 +212,7 @@ function UI.PlanPanel(parent, onOpen)
                 node.shape, node.rim = "diamond", C.title
                 node.core = idx <= covered and C.title or nil
             elseif step.gap then
-                node.rim = C.short
+                node.rim = step._line == 186 and GATHER_COLOR or C.short
             else
                 local kind = kindOf(step)
                 node.rim = step == selected and C.activeEdge or kind == "tool" and C.craft or idx <= covered and C.title or C.buttonText
@@ -218,26 +240,39 @@ function UI.PlanPanel(parent, onOpen)
         elseif step.rank then
             local first = UI.TrainersForRank(step.rank)[1]
             local level = step.rank.level > 0 and ", " .. L["lvl %d"]:format(step.rank.level) or ""
+            row.count:SetText(money(step.rank.price))
+            row.count:SetTextColor(unpack(C.text))
+            row.range:ClearAllPoints()
+            row.range:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
             row.name:SetPoint("LEFT", 32, 0)
             row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
             row.name:SetText(rankName(step.rank) .. UI.Paint("  " .. L["up to %d"]:format(step.rank.cap) .. level, C.muted))
             row.name:SetTextColor(unpack(C.title))
             row.range:SetWidth(0)
             row.range:SetText(first and first.where or "")
-            local avail = math.max(120, (row:GetWidth() or (ROUTE_W - 2 * G.margin - 12)) - 32 - 50 - 8)
+            local countW = math.ceil(row.count:GetStringWidth()) + 14
+            local avail = math.max(120, (row:GetWidth() or (ROUTE_W - 2 * G.margin - 12)) - 32 - countW - 8)
             local nameW = math.ceil(row.name:GetStringWidth()) + 4
             local whereW = math.ceil(row.range:GetStringWidth()) + 4
             row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))
             row.range:SetTextColor(unpack(C.muted))
-            row.count:SetText(money(step.rank.price))
-            row.count:SetTextColor(unpack(C.text))
         elseif step.gap then
             row.name:SetPoint("LEFT", 32, 0)
             row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
-            row.name:SetText(L["No recipe gives skill here"])
-            row.name:SetTextColor(unpack(C.short))
-            row.range:SetText(step.from .. "–" .. step.to)
-            row.range:SetTextColor(unpack(C.short))
+            local miningNodes = step._line == 186 and Gather.MiningGapNodes(step.from, step.to, PF.Game.Character.Side()) or nil
+            if miningNodes then
+                local names = {}
+                for i = 1, math.min(#miningNodes.objs, 3) do table.insert(names, (Locales.Name("objects", miningNodes.objs[i].obj))) end
+                row.name:SetText(L["Mine: %s"]:format(table.concat(names, ", ")))
+                row.name:SetTextColor(unpack(C.enough))
+                row.range:SetText(step.from .. "–" .. step.to)
+                row.range:SetTextColor(unpack(GATHER_COLOR))
+            else
+                row.name:SetText(L["No recipe gives skill here"])
+                row.name:SetTextColor(unpack(C.short))
+                row.range:SetText(step.from .. "–" .. step.to)
+                row.range:SetTextColor(unpack(C.short))
+            end
         else
             UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
             row.icon:SetDesaturated(false)
@@ -287,7 +322,7 @@ function UI.PlanPanel(parent, onOpen)
     local actionRow = { excludeBtn, returnBtn, showBtn, addBtn }
 
     -- Column 3 (Right, G.column = 348 px): Live Materials Checklist (for the active rank stage or full plan).
-    local rightPane = UI.Panel(view)
+    local rightPane = UI.Panel(craftView)
     rightPane:SetPoint("TOPLEFT", routePane, "TOPRIGHT", G.gap, 0)
     rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
 
@@ -296,62 +331,7 @@ function UI.PlanPanel(parent, onOpen)
     local matHint = UI.Text(rightPane, nil, C.muted, "RIGHT")
     matHint:SetPoint("TOPRIGHT", -12, -11)
 
-    local matList = UI.List(rightPane, function(row)
-        row.track = row:CreateTexture(nil, "BORDER")
-        row.track:SetTexture(FLAT)
-        row.track:SetVertexColor(0.16, 0.13, 0.09, 1)
-        row.track:SetHeight(2)
-        row.track:SetPoint("BOTTOMLEFT", 28, 2)
-        row.parts = {}
-        for i, key in ipairs({ "enough", "bank", "others" }) do
-            local part = row:CreateTexture(nil, "ARTWORK")
-            part:SetTexture(FLAT)
-            part:SetVertexColor(unpack(C[key]))
-            part:SetHeight(2)
-            row.parts[i] = part
-        end
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetWidth(18)
-        row.icon:SetHeight(18)
-        row.icon:SetPoint("LEFT", 4, 0)
-        row.cells = UI.MaterialCells(row)
-        row.name = UI.Text(row)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetHeight(14)
-        row:SetScript("OnEnter", function(self) if self.value then UI.ShowReagentTooltip(self, self.value.item) end end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    end, function(row, entry)
-        UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        row.name:SetText(UI.ItemName(entry.item))
-        row.name:SetTextColor(unpack(entry.ready and C.muted or C.text))
-        local used = row.cells:Set(entry, 6)
-        row.name:SetPoint("RIGHT", -used - 6, 0)
-        local width = math.max(40, row:GetWidth() - 28 - 6)
-        row.track:SetWidth(width)
-        local x, left = 28, entry.need
-        for i, count in ipairs({ entry.bags, entry.bank, entry.others }) do
-            local part = math.min(count, left)
-            left = left - part
-            local w = entry.need > 0 and math.floor(part / entry.need * width + 0.5) or 0
-            row.parts[i]:ClearAllPoints()
-            row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
-            row.parts[i]:SetWidth(math.max(1, w))
-            UI.Toggle(row.parts[i], w > 0)
-            x = x + w
-        end
-        if stepReagents[entry.item] then
-            row.mark:SetVertexColor(1, 0.78, 0.28, 0.15)
-        end
-        row:SetAlpha(entry.ready and 0.72 or 1)
-    end, function(entry)
-        if UI.LinkItem(entry.item) then return end
-        if Shopping.FillSearch(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item)) then
-            Shopping.Search(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item))
-            return
-        end
-        local maker = Recipes.Maker(entry.item)
-        if maker then onOpen(maker) end
-    end)
+    local matList = UI.MaterialsChecklist(rightPane, function(item) return stepReagents[item] == true end, onOpen)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
     local matEmpty = UI.Lines(matList, G.inner - 24, nil, C.muted, "CENTER")
@@ -361,13 +341,19 @@ function UI.PlanPanel(parent, onOpen)
     function refresh()
         line = Core.char.profession
         if line ~= lastLine then
-            lastLine, selectedStage = line, nil
+            lastLine, selectedStage, gatherMode = line, nil, false
             if wowheadPopup:IsShown() then wowheadPopup:Open(line) end
+        end
+        UI.Toggle(craftView, not gatherMode)
+        UI.Toggle(gatherView, gatherMode)
+        if gatherMode then
+            gatherView:Refresh()
+            return
         end
         local state = line ~= UI.FAVOURITES and TradeSkill.State(line)
         local from = state and state.rank or 1
         plan = line ~= UI.FAVOURITES and Plan.For(line) or {}
-        for i, s in ipairs(plan) do s._index, s._pos = i, nil end
+        for i, s in ipairs(plan) do s._index, s._pos, s._line = i, nil, line end
 
         if selectedStage and (#plan == 0 or from >= selectedStage * 75) then
             selectedStage = nil
@@ -408,10 +394,24 @@ function UI.PlanPanel(parent, onOpen)
                 table.insert(parts, L["Costs: %s"]:format(money(selected.cost or 0)))
                 if selected.save and selected.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(selected.save)) end
                 local rows = { { detail = selected, text = table.concat(parts, "   ") } }
+                local fishHint = Gather.RecipeFishHint(selected.recipe, PF.Game.Character.Side())
+                if fishHint and #fishHint.zones > 0 then
+                    local zn = {}
+                    for _, z in ipairs(fishHint.zones) do table.insert(zn, (Locales.Name("places", z))) end
+                    table.insert(rows, { detail = selected, text = UI.Paint(L["%s (%d): %s"]:format(Locales.Name("professions", 356), fishHint.skill, table.concat(zn, ", ")), C.enough) })
+                end
                 for item, count in Recipes.Reagents(selected.recipe) do
                     table.insert(rows, { detail = selected, item = item, need = count * (selected.crafts or 1) })
                 end
                 for i, entry in ipairs(rows) do table.insert(values, at + i, entry) end
+            end
+        elseif selected and selected.gap and line == 186 then
+            local at, miningNodes = nil, Gather.MiningGapNodes(selected.from, selected.to, PF.Game.Character.Side())
+            for i, step in ipairs(values) do if step == selected then at = i; break end end
+            if at and miningNodes and #miningNodes.zones > 0 then
+                local zn = {}
+                for _, z in ipairs(miningNodes.zones) do table.insert(zn, (Locales.Name("places", z))) end
+                table.insert(values, at + 1, { detail = selected, text = UI.Paint(L["Best farming zones"] .. ": " .. table.concat(zn, ", "), C.enough) })
             end
         end
 
@@ -431,7 +431,8 @@ function UI.PlanPanel(parent, onOpen)
         rankCards:Set(hasPlan, from, stages, selectedStage, fullReady, fullTotal)
 
         local rawMode = Core.Option("planMode") or "cheap"
-        local wowhead = rawMode == "wowhead" or rawMode == "fast"
+        local isFish = rawMode == "fish" and line == 185
+        local wowhead = not isFish and (rawMode == "wowhead" or rawMode == "fast")
         cost:SetText("")
         if line == UI.FAVOURITES then
             summary:SetText(L["Choose a profession to see its plan."])
@@ -446,9 +447,9 @@ function UI.PlanPanel(parent, onOpen)
             local auction = Prices.HasAuctionData()
             local stale = auction and Prices.IsScanStale()
             summary:SetText(L["Skill %d to 450"]:format(from))
-            local priceTag = auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
-                or UI.Paint(L[", rough prices"], C.muted)
-            local modeTag = wowhead and UI.Paint(L[", Wowhead guide"], C.title) or ""
+            local priceTag = isFish and "" or (auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
+                or UI.Paint(L[", rough prices"], C.muted))
+            local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[", Wowhead guide"], C.title) or ""
             cost:SetText((total >= 0 and L["about %s"] or L["profit about %s"]):format(money(math.abs(total))) .. modeTag .. priceTag)
             empty:SetText("")
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
@@ -457,18 +458,33 @@ function UI.PlanPanel(parent, onOpen)
         marketBtn.label:SetText(L["By market"])
         marketBtn.hint = L["Cheapest route for Warmane market prices and reagent availability"]
         marketBtn:SetWidth(math.max(74, marketBtn.label:GetStringWidth() + 16))
-        marketBtn:SetActive(not wowhead)
+        marketBtn:SetActive(not wowhead and not isFish)
 
         wowheadBtn.label:SetText("Wowhead")
         wowheadBtn.hint = L["Follow the classic WotLK 1-450 Wowhead guide recipes"]
         wowheadBtn:SetWidth(math.max(72, wowheadBtn.label:GetStringWidth() + 16))
         wowheadBtn:SetActive(wowhead)
 
+        local showFish = hasPlan and line == 185
+        fishBtn.label:SetText(L["+ Fishing"])
+        fishBtn.hint = L["Fish-only Cooking 1-450 route paired with Fishing (0g raw fish)"]
+        fishBtn:SetWidth(math.max(76, fishBtn.label:GetStringWidth() + 16))
+        fishBtn:SetActive(isFish)
+        wowheadBtn:ClearAllPoints()
+        wowheadBtn:SetPoint("RIGHT", showFish and fishBtn or urlBtn, "LEFT", -G.space, 0)
+
         local hasGuideUrl = line ~= UI.FAVOURITES and Levelling.GuideUrl(line, Locales.Language()) ~= nil
         urlBtn.label:SetText(L["Guide link"])
         urlBtn.hint = L["Copy the Wowhead 1-450 guide link for this profession"]
         urlBtn:SetWidth(math.max(62, urlBtn.label:GetStringWidth() + 16))
         urlBtn:SetActive(wowheadPopup:IsShown())
+
+        gatherBtn.label:SetText(L["Gather"])
+        gatherBtn.hint = L["Levelling 1-450 for Herbalism, Skinning and Fishing"]
+        gatherBtn:SetWidth(math.max(54, gatherBtn.label:GetStringWidth() + 16))
+        gatherBtn:SetActive(false)
+        gatherBtn:ClearAllPoints()
+        gatherBtn:SetPoint("RIGHT", hasPlan and stockBtn or shopBtn, hasPlan and "LEFT" or "RIGHT", hasPlan and -G.space or 0, 0)
 
         stockBtn.label:SetText(L["Use stock"])
         stockBtn.hint = L["Use reagents already in bags and bank first"]
@@ -481,7 +497,9 @@ function UI.PlanPanel(parent, onOpen)
 
         UI.Toggle(marketBtn, hasPlan)
         UI.Toggle(wowheadBtn, hasPlan)
+        UI.Toggle(fishBtn, showFish)
         UI.Toggle(urlBtn, hasGuideUrl)
+        UI.Toggle(gatherBtn, true)
         UI.Toggle(stockBtn, hasPlan)
         UI.Toggle(infoBtn, hasPlan)
         UI.Toggle(shopBtn, hasPlan)

@@ -378,7 +378,23 @@ local GUIDES = {
     },
 }
 
-function Guides.Has(line)
+-- Pure fish-based Cooking 1-450 progression (Cooking + Fishing synergy: 0g raw fish caught while levelling Fishing).
+local FISH_COOKING = {
+    { 50, { 7751, 7752 } },
+    { 100, { 7753, 7754, 7827 } },
+    { 175, { 7755, 25704 } },
+    { 225, { 20916, 25954, 7828 } },
+    { 275, { 18238, 18239, 18241 } },
+    { 300, { 18247, 18246, 18245 } },
+    { 325, { 33290, 33291 } },
+    { 350, { 33293, 33294, 33295, 42296 } },
+    { 400, { 45563, 45564, 45565, 45566, 45569 } },
+    { 425, 64358 },
+    { 450, { 45567, 45568, 45570, 45571, 57433, 57437, 57439, 57441, 57442 } },
+}
+
+function Guides.Has(line, mode)
+    if mode == "fish" then return line == 185 end
     return GUIDES[line] ~= nil
 end
 
@@ -393,10 +409,16 @@ end
 
 -- Returns { [spellID] = priorityOrder } for the guide step active at `skill` (and a tool category when the step is
 -- a single craftable profession tool that has not yet been satisfied), or nil on a gap/unknown line.
-function Guides.StepAt(line, skill, haveTool, toolCatOfItem)
-    local g = GUIDES[line]
-    if not g then return nil, nil end
-    for _, entry in ipairs(g.steps) do
+function Guides.StepAt(line, skill, haveTool, toolCatOfItem, mode)
+    local steps
+    if mode == "fish" and line == 185 then
+        steps = FISH_COOKING
+    else
+        local g = GUIDES[line]
+        steps = g and g.steps
+    end
+    if not steps then return nil, nil end
+    for _, entry in ipairs(steps) do
         if skill < entry[1] then
             local spec = entry[2]
             if spec == 0 then return nil, nil end

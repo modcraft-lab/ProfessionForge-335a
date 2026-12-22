@@ -250,7 +250,9 @@ local function create()
     window.queue:SetWidth(G.column)
 
     -- Workspaces 2, 3, 4: full-width Levelling, Specializations and Settings.
-    window.plan = UI.PlanPanel(window, openInCraft)
+    window.plan = UI.PlanPanel(window, openInCraft, function(line)
+        UI.OpenProfession(line)
+    end)
     window.specs = UI.SpecsPanel(window, openInCraft, function(specId)
         window.recipes:SetSpecFilter(specId)
         if window.recipes:SpecFilter() then

@@ -5,7 +5,7 @@ import { readGossip } from './gossip.mjs';
 import { lootFinder } from './loot.mjs';
 import { openPlaces } from './places.mjs';
 import { readTable } from './sql.mjs';
-import { PROFESSIONS } from './recipes.mjs';
+import { PROFESSIONS, GATHER_PROFESSIONS } from './recipes.mjs';
 
 const LOCALES = { enUS: 0, ruRU: 8 };
 const LEARN = 36;                     // spell effect: teaches another spell
@@ -229,19 +229,22 @@ export function readAcquisition(recipes) {
 
   // What the addon needs: one list of sources for each recipe and the tables they refer to.
   const out = { sources: new Map(), trainers: [], patterns: new Map(), npcs: new Map(), objects: new Map(), quests: new Map(), costs: new Map(), factions: new Set(), events: new Set(), containers: new Set() };
-  // Ranks of each profession, Apprentice first: [price, skill, character level, trainerSetId] of the trainer spells that teach it.
+  // Ranks of each profession (11 crafting + 3 pure gathering), Apprentice first: [price, skill, character level, trainerSetId].
   out.ranks = {};
+  out.gatherRanks = {};
   const rankNpcs = new Map();
   const rankOf = new Map();
+  const allRankLines = { ...PROFESSIONS, ...GATHER_PROFESSIONS };
   for (let i = 0; i < spells.rows; i++) for (let k = 0; k < 3; k++) {
-    if (spells.uint(i, 71 + k) === SKILL && PROFESSIONS[spells.uint(i, 110 + k)]) rankOf.set(spells.uint(i, 0), [spells.uint(i, 110 + k), spells.int(i, 80 + k)]);
+    if (spells.uint(i, 71 + k) === SKILL && allRankLines[spells.uint(i, 110 + k)]) rankOf.set(spells.uint(i, 0), [spells.uint(i, 110 + k), spells.int(i, 80 + k)]);
   }
   for (const t of readTable('trainer_spell')) {
     const row = spellRow.get(t.SpellId);
     for (let k = 0; row !== undefined && k < 3; k++) {
       const rank = spells.uint(row, 71 + k) === LEARN && rankOf.get(spells.uint(row, 116 + k));
       if (rank) {
-        (out.ranks[rank[0]] ??= [])[rank[1]] ??= [t.MoneyCost, t.ReqSkillRank, t.ReqLevel];
+        const bucket = PROFESSIONS[rank[0]] ? out.ranks : out.gatherRanks;
+        (bucket[rank[0]] ??= [])[rank[1]] ??= [t.MoneyCost, t.ReqSkillRank, t.ReqLevel];
         const key = `${rank[0]}:${rank[1]}`;
         if (!rankNpcs.has(key)) rankNpcs.set(key, new Set());
         for (const npc of trainerNpcs.get(t.TrainerId) ?? []) rankNpcs.get(key).add(npc);
@@ -376,13 +379,15 @@ export function readAcquisition(recipes) {
     if (!list.length && !lost.has(id) && !lessonsFor.has(id)) list.push(['unused']);
     out.sources.set(id, list);
   }
-  for (const [line, list] of Object.entries(out.ranks)) {
-    for (let i = 0; i < list.length; i++) {
-      const npcs = [...(rankNpcs.get(`${line}:${i}`) ?? [])].filter((npc) => npcPlace(npc)).sort((x, y) => x - y);
-      if (npcs.length) {
-        const key = npcs.join();
-        if (!setIds.has(key)) setIds.set(key, out.trainers.push(npcs));
-        list[i].push(setIds.get(key));
+  for (const bucket of [out.ranks, out.gatherRanks]) {
+    for (const [line, list] of Object.entries(bucket)) {
+      for (let i = 0; i < list.length; i++) {
+        const npcs = [...(rankNpcs.get(`${line}:${i}`) ?? [])].filter((npc) => npcPlace(npc)).sort((x, y) => x - y);
+        if (npcs.length) {
+          const key = npcs.join();
+          if (!setIds.has(key)) setIds.set(key, out.trainers.push(npcs));
+          list[i].push(setIds.get(key));
+        }
       }
     }
   }

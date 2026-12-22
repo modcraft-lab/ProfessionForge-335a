@@ -2666,5 +2666,131 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     Storage.Invalidate()
 end)
 
+test("gathering synergies (Levels 1-3): Gather.lua data, Cooking+Fishing, Milling/Prospecting tooltips, Mining gaps, GatherView and alt hints", function()
+    local Gather, Plan, Core, Storage = PF.Engine.Gather, PF.Game.Plan, PF.Core, PF.Game.Storage
+    local Levelling = PF.Engine.Levelling
+
+    -- 1. Data audit: all 4 gathering professions have 6 ranks with friendly trainers for both factions,
+    -- and every stage object/place/item has bilingual names.
+    for _, line in ipairs({ 182, 186, 393, 356 }) do
+        local p = Gather.Prof(line)
+        assert(p and p.icon ~= "" and #p.stages >= 6, "gathering prof complete: " .. line)
+        assert((Locales.Name("professions", line) or "") ~= "", "gathering prof name: " .. line)
+        local ranks = Gather.Ranks(line)
+        equal(#ranks, 6, "6 ranks for gathering prof " .. line)
+        for _, r in ipairs(ranks) do
+            assert(#Levelling.RankTrainers(r, "Alliance") > 0, "Alliance gathering trainer " .. line .. "/" .. r.cap)
+            assert(#Levelling.RankTrainers(r, "Horde") > 0, "Horde gathering trainer " .. line .. "/" .. r.cap)
+        end
+        for _, st in ipairs(p.stages) do
+            assert(#Gather.ZonesForSide(st.zones, "Alliance", 3) > 0, "Alliance zones in " .. line)
+            assert(#Gather.ZonesForSide(st.zones, "Horde", 3) > 0, "Horde zones in " .. line)
+            for _, o in ipairs(st.objs or {}) do
+                assert((Locales.Name("objects", o[1]) or "") ~= "", "object name " .. o[1])
+            end
+        end
+    end
+
+    -- 2. Level 1a: Cooking + Fishing (+ Fishing mode) reaches 450 using fish recipes with 0g raw fish cost
+    -- and attaches fishing skill + faction-aware zones on steps.
+    wipe(Client.bags)
+    wipe(Client.bank)
+    ProfessionForgeCharDB.trades[185] = { rank = 1, max = 75, known = {} }
+    Core.SetOption("planMode", "fish")
+    Plan.Forget()
+    local fishPlan = Plan.For(185)
+    local fishSteps = 0
+    for _, s in ipairs(fishPlan) do
+        assert(not s.gap, "Cooking + Fishing has zero gaps 1-450")
+        if s.recipe then
+            fishSteps = fishSteps + 1
+            local hint = Gather.RecipeFishHint(s.recipe, "Horde")
+            assert(hint and #hint.zones > 0, "fish cooking step has fishing hint: " .. s.recipe)
+            if s.to <= 425 then equal(s.cost, 0, "raw fish costs 0g in + Fishing mode for " .. s.recipe) end
+        end
+    end
+    assert(fishSteps >= 8, "fish cooking covers 1-450")
+
+    -- 3. Level 1b: Reagent tooltips show gathering source, Milling/Prospecting with live price comparison,
+    -- AND Level 3 cross-account alt hints ("Can gather" / "Can craft").
+    local seen = time()
+    ProfessionForgeDB.characters.Realm.AltGather = {
+        faction = "Horde", items = {}, mail = {}, seen = seen, mailSeen = 0,
+        professions = { [182] = { 450, 450 }, [171] = { 450, 450 } },
+    }
+    Storage.Invalidate()
+    -- Herb: Goldclover (36901) -> Herbalism (350) + zones + AltGather can gather.
+    PF.UI.ShowReagentTooltip(UIParent, 36901)
+    local tipHerb = table.concat(Client.tooltip.lines, "\n")
+    assert(tipHerb:find(Locales.Name("professions", 182), 1, true), "herb tooltip mentions Herbalism")
+    assert(tipHerb:find("AltGather", 1, true), "Level 3 tooltip shows synced alt who can gather Goldclover")
+
+    -- Milling: Azure Pigment (39343) with live auction prices comparing 5x Goldclover (1g each -> 5g/3 = 1.67g) vs 3g pigment.
+    _G.TSMAPI = { GetItemValue = function(_, link, src)
+        if src ~= "DBMarket" then return end
+        local id = tonumber(link:match("%d+"))
+        if id == 36901 then return 10000 end -- Goldclover 1g -> 5g / 3 = 16667c per Azure Pigment
+        if id == 39343 then return 30000 end -- Azure Pigment 3g -> milling is cheaper!
+        if id == 36912 then return 2000 end  -- Saronite Ore 20s -> 1g / 0.44 = ~2.27g per Bloodstone
+        if id == 36917 then return 50000 end -- Bloodstone 5g -> prospecting is cheaper!
+    end }
+    PF.UI.ShowReagentTooltip(UIParent, 39343)
+    local tipMill = table.concat(Client.tooltip.lines, "\n")
+    assert(tipMill:find(PF.L["Milling"], 1, true), "pigment tooltip mentions Milling")
+    assert(tipMill:find(PF.UI.Money(30000), 1, true), "milling tooltip compares cost against pigment AH price")
+    PF.UI.ShowReagentTooltip(UIParent, 36917)
+    local tipProsp = table.concat(Client.tooltip.lines, "\n")
+    assert(tipProsp:find(PF.L["Prospecting"], 1, true), "gem tooltip mentions Prospecting")
+    assert(tipProsp:find(PF.UI.Money(50000), 1, true), "prospecting tooltip compares cost against gem AH price")
+    _G.TSMAPI = nil
+
+    -- Level 3 crafted item alt hint: Elixir of Mighty Strength product (40073) crafted by Alchemy -> AltGather can craft.
+    PF.UI.ShowReagentTooltip(UIParent, 40073)
+    local tipCraftAlt = table.concat(Client.tooltip.lines, "\n")
+    assert(tipCraftAlt:find("AltGather", 1, true), "Level 3 tooltip shows synced alt who can craft Elixir")
+
+    -- 4. Level 1c: Mining gaps (340-350 and 375-450) display real veins & zones instead of red "No recipe gives skill here".
+    local gap340 = Gather.MiningGapNodes(340, 350, "Horde")
+    local gap375 = Gather.MiningGapNodes(375, 450, "Horde")
+    assert(gap340 and #gap340.objs >= 1 and #gap340.zones >= 1, "Mining 340-350 gap covered by Adamantite veins")
+    assert(gap375 and #gap375.objs >= 3 and #gap375.zones >= 1, "Mining 375-450 gap covered by Cobalt/Saronite/Titanium veins")
+    ProfessionForgeCharDB.trades[SMELTING] = { rank = 335, max = 375, known = {} }
+    Core.SetOption("planMode", "wowhead")
+    Plan.Forget()
+    ProfessionForgeCharDB.tab = "plan"
+    PF.UI.OpenProfession(SMELTING)
+    assert(not Client.Visible(PF.L["No recipe gives skill here"]), "Mining plan replaces red gap text with real ore veins")
+
+    -- 5. Level 2: GatherView 1-450 inside Levelling tab (without changing the 11 Craft header icons),
+    -- faction-aware zones, and jumping to paired Cooking (+ Fishing).
+    equal(#ProfessionForgeWindow.order, 12, "Craft header stays untouched: star + 11 crafting professions")
+    press("Gather")
+    assert(Client.Visible(PF.L["Gathering path"]), "GatherView opens inside Levelling tab")
+    assert(Client.Visible(PF.L["Best farming zones"]), "Right column shows Best farming zones")
+    assert(Client.Visible(PF.L["Paired professions"]), "Right column shows Paired professions")
+    -- Switch to Fishing (356), verify faction-aware zones differ between Alliance and Horde at skill 1, then click paired Cooking.
+    local function findVisibleWith(needle)
+        for _, f in ipairs(Client.frames) do
+            if f.text and tostring(f.text):find(needle, 1, true) and Client.Visible(f.text) then return f end
+        end
+    end
+    local fishBtn = assert(findVisibleWith(Locales.Name("professions", 356)), "Fishing toggle visible").parent
+    click(fishBtn)
+    local aZones = Gather.Plan(356, 1, 75, "Alliance")[1].zones
+    local hZones = Gather.Plan(356, 1, 75, "Horde")[1].zones
+    assert(aZones[1] ~= hZones[1], "Faction-aware gathering zones separate Alliance and Horde starter zones")
+    -- Jump to paired Cooking (+ Fishing) from Fishing GatherView.
+    local pairBtn = assert(findVisibleWith(Locales.Name("professions", 185) .. " (" .. PF.L["+ Fishing"] .. ")"), "paired Cooking button visible").parent
+    click(pairBtn)
+    equal(ProfessionForgeCharDB.profession, 185, "Clicking paired Cooking jumps straight to Cooking plan")
+    equal(Core.Option("planMode"), "fish", "Jumping from Fishing activates Cooking + Fishing mode")
+
+    -- Cleanup
+    Core.SetOption("planMode", "cheap")
+    ProfessionForgeDB.characters.Realm.AltGather = nil
+    Storage.Invalidate()
+    click(ProfessionForgeWindow.modes.craft)
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

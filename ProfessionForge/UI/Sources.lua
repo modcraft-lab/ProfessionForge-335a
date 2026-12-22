@@ -224,7 +224,95 @@ function UI.ShowSourcesTooltip(owner, recipe)
     GameTooltip:Show()
 end
 
--- The tooltip of an item, and below it who has it and when that was seen.
+local function zoneListText(zones, side)
+    local names = {}
+    for _, place in ipairs(PF.Engine.Gather.ZonesForSide(zones, side, 3)) do
+        table.insert(names, (Locales.Name("places", place)))
+    end
+    return table.concat(names, ", ")
+end
+
+local function formatYield(v)
+    local s = string.format("%.2f", v)
+    return (s:gsub("0+$", ""):gsub("%.$", ""))
+end
+
+local function addGatherTooltipLines(item)
+    local Gather, Storage, Prices = PF.Engine.Gather, PF.Game.Storage, PF.Game.Prices
+    local side = PF.Game.Character.Side()
+    local g = Gather.Info(item)
+    if g then
+        local gr, gg, gb = unpack(C.enough)
+        if g.herb then
+            local z = zoneListText(g.herb.zones, side)
+            local obj = Locales.Name("objects", g.herb.obj)
+            GameTooltip:AddLine(L["%s (%d): %s — %s"]:format(Locales.Name("professions", 182), g.herb.skill, obj, z), gr, gg, gb, true)
+        elseif g.mine then
+            local z = zoneListText(g.mine.zones, side)
+            local obj = Locales.Name("objects", g.mine.obj)
+            GameTooltip:AddLine(L["%s (%d): %s — %s"]:format(Locales.Name("professions", 186), g.mine.skill, obj, z), gr, gg, gb, true)
+        elseif g.skin then
+            local z = zoneListText(g.skin.zones, side)
+            GameTooltip:AddLine(L["%s (lvl %d-%d): %s"]:format(Locales.Name("professions", 393), g.skin.min, g.skin.max, z), gr, gg, gb, true)
+        elseif g.fish then
+            local z = zoneListText(g.fish.zones, side)
+            GameTooltip:AddLine(L["%s (%d): %s"]:format(Locales.Name("professions", 356), g.fish.skill, z), gr, gg, gb, true)
+        end
+
+        local proc = g.mill or g.prosp
+        if proc then
+            local best = Gather.BestProcess(proc, Prices.Auction)
+            if best then
+                local act = g.mill and L["Milling"] or L["Prospecting"]
+                local line = L["%s: 5x %s -> ~%s"]:format(act, UI.ItemName(best.src), formatYield(best.yield))
+                local itemPrice = Prices.Auction(item)
+                local cr, cg, cb = unpack(C.title)
+                if best.unitCost and itemPrice and itemPrice > 0 then
+                    if best.unitCost < itemPrice then
+                        line = line .. " (" .. L["cheaper: %s vs %s"]:format(UI.Money(best.unitCost), UI.Money(itemPrice)) .. ")"
+                        cr, cg, cb = unpack(C.enough)
+                    else
+                        line = line .. " (~" .. UI.Money(best.unitCost) .. ")"
+                    end
+                end
+                GameTooltip:AddLine(line, cr, cg, cb, true)
+            end
+        end
+    end
+
+    -- Level 3 cross-account alt hints: who across all synced accounts can gather or craft this item.
+    local gLine, gSkill = Gather.PrimarySkill(item)
+    if gLine then
+        local can = Storage.WhoHasProfession(gLine, gSkill)
+        if #can > 0 then
+            local parts = {}
+            for i = 1, math.min(#can, 3) do
+                table.insert(parts, can[i].name .. " (" .. Locales.Name("professions", gLine) .. " " .. can[i].skill .. ")")
+            end
+            local or1, og1, ob1 = unpack(C.others)
+            GameTooltip:AddLine(L["Can gather: %s"]:format(table.concat(parts, ", ")), or1, og1, ob1, true)
+        end
+    else
+        local maker = PF.Engine.Recipes.Maker(item)
+        if maker and not PF.Game.TradeSkill.Knows(maker) then
+            local cLine = PF.Engine.Recipes.Profession(maker)
+            local yellow = PF.Engine.Recipes.Thresholds(maker)
+            local can = Storage.WhoHasProfession(cLine, math.max(1, yellow - 25))
+            local alts = {}
+            for _, who in ipairs(can) do
+                if not who.own and #alts < 3 then
+                    table.insert(alts, who.name .. " (" .. Locales.Name("professions", cLine) .. " " .. who.skill .. ")")
+                end
+            end
+            if #alts > 0 then
+                local cr, cg, cb = unpack(C.craft)
+                GameTooltip:AddLine(L["Can craft: %s"]:format(table.concat(alts, ", ")), cr, cg, cb, true)
+            end
+        end
+    end
+end
+
+-- The tooltip of an item, and below it who has it, where to gather/mill/prospect it, and which alts can help.
 function UI.ShowReagentTooltip(owner, item)
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     local r, g, b = unpack(C.others)
@@ -244,5 +332,68 @@ function UI.ShowReagentTooltip(owner, item)
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name
         GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, r, g, b, r, g, b)
     end
+    addGatherTooltipLines(item)
     GameTooltip:Show()
+end
+
+-- Live 3-color-bar materials checklist used in the right column of the Levelling workspace.
+function UI.MaterialsChecklist(parent, isStepReagent, onOpen)
+    local FLAT = "Interface\\Buttons\\WHITE8X8"
+    local Shopping, Recipes = PF.Game.Shopping, PF.Engine.Recipes
+    return UI.List(parent, function(row)
+        row.track = row:CreateTexture(nil, "BORDER")
+        row.track:SetTexture(FLAT)
+        row.track:SetVertexColor(0.16, 0.13, 0.09, 1)
+        row.track:SetHeight(2)
+        row.track:SetPoint("BOTTOMLEFT", 28, 2)
+        row.parts = {}
+        for i, key in ipairs({ "enough", "bank", "others" }) do
+            local part = row:CreateTexture(nil, "ARTWORK")
+            part:SetTexture(FLAT)
+            part:SetVertexColor(unpack(C[key]))
+            part:SetHeight(2)
+            row.parts[i] = part
+        end
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetWidth(18)
+        row.icon:SetHeight(18)
+        row.icon:SetPoint("LEFT", 4, 0)
+        row.cells = UI.MaterialCells(row)
+        row.name = UI.Text(row)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetHeight(14)
+        row:SetScript("OnEnter", function(self) if self.value then UI.ShowReagentTooltip(self, self.value.item) end end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end, function(row, entry)
+        UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
+        row.name:SetText(UI.ItemName(entry.item))
+        row.name:SetTextColor(unpack(entry.ready and C.muted or C.text))
+        local used = row.cells:Set(entry, 6)
+        row.name:SetPoint("RIGHT", -used - 6, 0)
+        local width = math.max(40, row:GetWidth() - 28 - 6)
+        row.track:SetWidth(width)
+        local x, left = 28, entry.need
+        for i, count in ipairs({ entry.bags, entry.bank, entry.others }) do
+            local part = math.min(count, left)
+            left = left - part
+            local w = entry.need > 0 and math.floor(part / entry.need * width + 0.5) or 0
+            row.parts[i]:ClearAllPoints()
+            row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
+            row.parts[i]:SetWidth(math.max(1, w))
+            UI.Toggle(row.parts[i], w > 0)
+            x = x + w
+        end
+        if isStepReagent(entry.item) then
+            row.mark:SetVertexColor(1, 0.78, 0.28, 0.15)
+        end
+        row:SetAlpha(entry.ready and 0.72 or 1)
+    end, function(entry)
+        if UI.LinkItem(entry.item) then return end
+        if Shopping.FillSearch(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item)) then
+            Shopping.Search(GetItemInfo(entry.item) or Locales.ClientName("items", entry.item))
+            return
+        end
+        local maker = Recipes.Maker(entry.item)
+        if maker then onOpen(maker) end
+    end)
 end

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAcquisition } from './lib/acquire.mjs';
+import { readGathering } from './lib/gather.mjs';
 import { readSpecs } from './lib/specs.mjs';
 import { readRecipes } from './lib/recipes.mjs';
 import { groupOf } from './lib/groups.mjs';
@@ -10,12 +11,14 @@ import { readTable } from './lib/sql.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const addon = path.join(root, 'ProfessionForge');
-const { recipes, rejected, professions, names, words, displayIcon } = readRecipes();
+const { recipes, rejected, professions, gatherIcons, names, words, displayIcon } = readRecipes();
 
 const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagents.map(([id]) => id)]).filter(Boolean));
 const acquisition = readAcquisition(recipes);
 for (const id of acquisition.toolItems) ids.add(id);
 const specs = readSpecs(recipes, acquisition);
+const gathering = readGathering(ids, gatherIcons, acquisition.gatherRanks, acquisition.ranks[186], new Set(acquisition.goods.keys()));
+for (const id of gathering.extraItems) ids.add(id);
 const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
 // Items that only need a name: recipe items, what they are found in, what they cost, and specialization quest turn-ins.
@@ -34,6 +37,9 @@ names.items = {
   ruRU: Object.fromEntries(namedItems.map((r) => [r.entry, russian(r.entry)]).filter(([, n]) => n)),
 };
 Object.assign(names, acquisition.names, specs.names);
+for (const kind of ['objects', 'places']) {
+  for (const locale of ['enUS', 'ruRU']) Object.assign(names[kind][locale], gathering.names[kind][locale]);
+}
 
 const str = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 const itemRow = new Map(items.map((r) => [r.entry, r]));
@@ -153,6 +159,23 @@ ${rows(specs.byLine)}
 --   needsItem, forbidsItem, needsSpell, forbidsSpell, givers, items = { { item, count }, ... } }
 PF.Data.specQuests = {
 ${rows(specs.quests)}
+}
+`);
+
+write('Data/Gather.lua', `${head}
+-- Gathering & processing sources for profession reagents (Lock.dbc + AzerothCore SQL + ADT zones).
+-- [item] = { mine/herb = { obj, skill, zones = { { place, side? }, ... } },
+--   skin = { min, max, skill, zones }, fish = { skill, zones },
+--   mill/prosp = { { srcItem, avgYieldPer5 }, ... } }
+PF.Data.gather = {
+${rows(gathering.gather)}
+}
+
+-- Gathering professions (Herbalism 182, Mining 186, Skinning 393, Fishing 356):
+-- [skill line] = { spell, icon, paired = { craftLine, ... }, ranks = { { price, skill, level, trainersIdx }, ... },
+--   stages = { { from, to, objs/items, min?, max?, zones }, ... } }
+PF.Data.gatherProfs = {
+${rows(new Map(Object.entries(gathering.gatherProfs).map(([k, v]) => [Number(k), v])))}
 }
 `);
 

@@ -19,7 +19,7 @@ end
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
 local SEGMENT = {
     learn = { 0.54, 0.48, 0.11 }, profit = { 0.18, 0.48, 0.20 }, tool = { 0.60, 0.38, 0.12 },
-    gap = { 0.55, 0.20, 0.16 }, plain = { 0.42, 0.35, 0.23 },
+    gather = { 0.18, 0.50, 0.44 }, gap = { 0.55, 0.20, 0.16 }, plain = { 0.42, 0.35, 0.23 },
 }
 
 -- The skill from 1 to 450 as one bar: a colored piece for each step, a mark at each rank, the current skill,
@@ -469,9 +469,43 @@ function UI.ShowPlanStepTooltip(row)
                 GameTooltip:AddLine(L["and %d more"]:format(#trainers - MAX_TRAINERS), 0.7, 0.7, 0.7)
             end
         end
+    elseif step.gather then
+        GameTooltip:SetText(L["Gathering"] .. " (" .. step.from .. "–" .. step.to .. ")", unpack(C.enough))
+        if step.objs then
+            for _, o in ipairs(step.objs) do
+                GameTooltip:AddDoubleLine(Locales.Name("objects", o[1]), L["Skill %d"]:format(o[2]), 1, 1, 1, 0.7, 0.7, 0.7)
+            end
+        elseif step.items then
+            if step.min and step.max then
+                GameTooltip:AddLine(L["Creatures of level %d-%d"]:format(step.min, step.max), 1, 1, 1)
+            end
+            for _, it in ipairs(step.items) do
+                GameTooltip:AddLine(UI.ItemName(it), 1, 1, 1)
+            end
+        end
+        if step.zones and #step.zones > 0 then
+            local zNames = {}
+            for _, z in ipairs(step.zones) do table.insert(zNames, (Locales.Name("places", z))) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Best farming zones"] .. ": " .. table.concat(zNames, ", "), 0.75, 0.92, 0.75, true)
+        end
     elseif step.gap then
-        GameTooltip:SetText(L["No recipe gives skill here"], unpack(C.short))
-        GameTooltip:AddLine(L["Recipes from drops, quests and reputation are not in the plan."], 1, 1, 1, true)
+        local miningNodes = step._line == 186 and PF.Engine.Gather.MiningGapNodes(step.from, step.to, PF.Game.Character.Side()) or nil
+        if miningNodes then
+            GameTooltip:SetText(L["Mine ore veins (%d-%d)"]:format(step.from, step.to), unpack(C.enough))
+            for _, o in ipairs(miningNodes.objs) do
+                GameTooltip:AddDoubleLine(Locales.Name("objects", o.obj), L["Skill %d"]:format(o.skill), 1, 1, 1, 0.7, 0.7, 0.7)
+            end
+            if #miningNodes.zones > 0 then
+                local zNames = {}
+                for _, z in ipairs(miningNodes.zones) do table.insert(zNames, (Locales.Name("places", z))) end
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(L["Best farming zones"] .. ": " .. table.concat(zNames, ", "), 0.75, 0.92, 0.75, true)
+            end
+        else
+            GameTooltip:SetText(L["No recipe gives skill here"], unpack(C.short))
+            GameTooltip:AddLine(L["Recipes from drops, quests and reputation are not in the plan."], 1, 1, 1, true)
+        end
     else
         GameTooltip:SetText((Locales.Name("recipes", step.recipe)), unpack(C.title))
         if step.tool then
@@ -483,6 +517,12 @@ function UI.ShowPlanStepTooltip(row)
             GameTooltip:AddLine(L["1 craft"], 1, 1, 1)
         end
         GameTooltip:AddLine(L["Costs: %s"]:format(money(step.cost)), 1, 1, 1)
+        local fishHint = PF.Engine.Gather.RecipeFishHint(step.recipe, PF.Game.Character.Side())
+        if fishHint and #fishHint.zones > 0 then
+            local zNames = {}
+            for _, z in ipairs(fishHint.zones) do table.insert(zNames, (Locales.Name("places", z))) end
+            GameTooltip:AddLine(L["%s (%d): %s"]:format(Locales.Name("professions", 356), fishHint.skill, table.concat(zNames, ", ")), 0.45, 0.85, 0.95, true)
+        end
         if step.learn then GameTooltip:AddLine(L["Learn first: %s"]:format(money(step.learn)), unpack(C.vendor)) end
         if step.special then GameTooltip:AddLine(L["Learn first, for a special currency"], unpack(C.vendor)) end
         if step.save and step.save > 0 then

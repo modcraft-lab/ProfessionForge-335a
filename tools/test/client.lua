@@ -82,7 +82,7 @@ function Widget:SetAllPoints()
 end
 
 -- Position of a widget on a screen of 1365 x 768: left, bottom, right, top. Text sizes are estimates.
-local function plain(text) return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function plain(text) return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "  ")) end
 local function textSize(w)
     local widest, lines = 0, 0
     for line in (plain(w.text or "") .. "\n"):gmatch("(.-)\n") do

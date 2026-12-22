@@ -153,6 +153,25 @@ local scenes = {
         ProfessionForgeCharDB.tab = "specs"
         PF.UI.OpenProfession(164)
     end,
+    plan_cook = function()
+        ProfessionForgeCharDB.trades[185] = { rank = 1, max = 75, known = {} }
+        PF.Core.SetOption("planMode", "fish")
+        PF.Game.Plan.Forget()
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(185)
+    end,
+    plan_mining = function()
+        ProfessionForgeCharDB.trades[186] = { rank = 330, max = 375, known = {} }
+        PF.Core.SetOption("planMode", "wowhead")
+        PF.Game.Plan.Forget()
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(186)
+    end,
+    gather = function()
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(JEWELCRAFTING)
+        press("Gather")
+    end,
     shopping = function() press("Shopping list") end,
 }
 function Scene(name)

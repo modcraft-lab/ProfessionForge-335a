@@ -206,8 +206,8 @@ function Levelling.Plan(line, from, to, how)
     end
 
     local ranks, plan, learned, carry, stock, haveTool = Levelling.Ranks(line), {}, {}, {}, {}, {}
-    local wowhead = how.mode == "wowhead" or how.mode == "fast"
-    local hasGuide = wowhead and Guides.Has(line)
+    local wowhead = how.mode == "wowhead" or how.mode == "fast" or (how.mode == "fish" and line == 185)
+    local hasGuide = wowhead and Guides.Has(line, how.mode)
     local useStock = how.Stock ~= nil
     local priceCache, guessCache = {}, {}
     local itemPrice = how.ItemPrice and function(item)
@@ -398,7 +398,7 @@ function Levelling.Plan(line, from, to, how)
             and not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe) or nil
         local scored, guideScored = {}, {}
         local wantedSet, wantedToolCat
-        if hasGuide then wantedSet, wantedToolCat = Guides.StepAt(line, skill, haveTool, toolCatOfItem) end
+        if hasGuide then wantedSet, wantedToolCat = Guides.StepAt(line, skill, haveTool, toolCatOfItem, how.mode) end
         for _, c in ipairs(candidates) do
             if c.at <= skill and skill < c.grey then
                 local toolSetup = missingToolCost(c, skill)

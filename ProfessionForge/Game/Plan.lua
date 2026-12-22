@@ -88,7 +88,7 @@ function Plan.For(line)
     local from, cap = state and state.rank or 1, state and state.max or 75
     local excluded = Core.char.excluded[line] or {}
     local rawMode = Core.Option("planMode") or "cheap"
-    local mode = rawMode == "fast" and "wowhead" or rawMode
+    local mode = rawMode == "fast" and "wowhead" or (rawMode == "fish" and line ~= 185) and "cheap" or rawMode
     local useStock = Core.Option("planUseStock") == true
     local playerClass = select(2, UnitClass("player")) or ""
     local known = 0
@@ -99,20 +99,38 @@ function Plan.For(line)
     }, ":")
     if cache.key ~= key then
         local auction = Prices.HasAuctionData()
+        local isFishMode = mode == "fish" and line == 185
+        local function isCaughtFish(item)
+            return isFishMode and PF.Data.gather and PF.Data.gather[item] and PF.Data.gather[item].fish ~= nil
+        end
         local how = {
             mode = mode,
             auction = auction,
             Learn = learn,
             LearnTool = learnTool,
             Cost = function(id)
+                if isFishMode then
+                    local total, guessed = 0, false
+                    for item, count in Recipes.Reagents(id) do
+                        if not isCaughtFish(item) then
+                            local price, kind = Prices.Item(item, 0, nil, line)
+                            total = total + price * count
+                            if kind == "guess" and auction then guessed = true end
+                        end
+                    end
+                    local prod = not Recipes.IsEnchant(id) and Recipes.Product(id)
+                    local back = prod and Prices.MerchantPays(prod) or 0
+                    return total - back, guessed
+                end
                 local cost, guessed = Prices.Craft(id)
                 return cost, guessed and auction
             end,
             ItemPrice = function(item)
+                if isCaughtFish(item) then return 0, false end
                 local price, kind = Prices.Item(item, 0, nil, line)
                 return price, kind == "guess" and auction
             end,
-            Sell = Prices.MerchantPays,
+            Sell = isFishMode and function() return 0 end or Prices.MerchantPays,
             Stock = useStock and Bags.CountWithBank or nil,
             HasTool = hasTool,
             HasItem = hasItem,
