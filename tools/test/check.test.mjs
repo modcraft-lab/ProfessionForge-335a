@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { lintAddon } from '../lib/lint_addon.mjs';
 import { lintDocs } from '../lib/lint_docs.mjs';
+import { lintPrivacy } from '../lib/lint_privacy.mjs';
+import { assertWritablePath } from '../lib/client.mjs';
 import { REQUIRED_DOCS, SESSION_SECTIONS } from '../rules.mjs';
 
 const HEAD = 'local _, PF = ...\n';
@@ -95,4 +97,79 @@ test('documentation rules', () => {
   assert.deepEqual(rules(run(lintDocs, { ...good, 'README.md': '[x](nope.md)\n' }, '0.1.0')), ['doc-link']);
   const { 'docs/UI.md': _, ...without } = good;
   assert.deepEqual(rules(run(lintDocs, without, '0.1.0')), ['docs']);
+});
+
+test('privacy linter blocks local paths, secrets and dynamic local identifiers without leaking values', () => {
+  const baseOpts = { skipSystem: true, skipClientScan: true, localConfig: {}, username: '' };
+  const clean = {
+    'docs/NOTE.md': 'Use `<wow335Dir>` or `C:/Path/To/World of Warcraft 3.3.5a` and https://example.com/guide\n',
+    'tools/local.example.json': '{ "wow335Dir": "C:/Path/To/World of Warcraft 3.3.5a" }\n',
+  };
+  assert.deepEqual(run(lintPrivacy, clean, baseOpts), []);
+
+  // Local Windows and POSIX home paths (assembled dynamically so this test file itself stays clean)
+  const fakeWin = ['D:', 'Games', 'WoW335', 'AddOns'].join('\\');
+  const fakePosix = ['', 'Users', 'alice', 'projects', 'pf'].join('/');
+  assert.deepEqual(rules(run(lintPrivacy, { 'docs/LEAK.md': `Path: ${fakeWin}\n` }, baseOpts)), ['privacy-path']);
+  assert.deepEqual(rules(run(lintPrivacy, { 'docs/LEAK.md': `Home: ${fakePosix}\n` }, baseOpts)), ['privacy-path']);
+  assert.deepEqual(run(lintPrivacy, { 'docs/OK.md': 'Template: /Users/<name>/projects\n' }, baseOpts), []);
+
+  // Tokens, private keys, and URL passwords (assembled dynamically to avoid false scanner alerts)
+  const fakeTok = 'ghp_' + 'a1b2c3d4e5'.repeat(3);
+  const fakePem = '-----BEGIN RSA ' + 'PRIVATE KEY-----';
+  const fakeUrl = 'https://user:' + 'supersecret@example.com/repo.git';
+  assert.deepEqual(rules(run(lintPrivacy, { 'docs/KEY.md': `token=${fakeTok}\n` }, baseOpts)), ['privacy-secret']);
+  assert.deepEqual(rules(run(lintPrivacy, { 'docs/KEY.md': `${fakePem}\n` }, baseOpts)), ['privacy-secret']);
+  assert.deepEqual(rules(run(lintPrivacy, { 'docs/KEY.md': `${fakeUrl}\n` }, baseOpts)), ['privacy-secret']);
+  assert.deepEqual(run(lintPrivacy, { 'docs/OK.md': 'https://modcraft-lab@github.com/modcraft-lab/repo.git\n' }, baseOpts), []);
+
+  // Dynamic OS username, local.json protectedDirs/privateTerms, and WTF/Account discovery (values redacted in output)
+  const mockWow = tree({
+    'WTF/Account/SECRETACC9/SavedVariables/TradeSkillMaster_AuctionDB.lua':
+      'TradeSkillMaster_AuctionDBDB = {\n  ["profileKeys"] = {\n    ["MyRealHero - Realm"] = "Default",\n  },\n}\n',
+  });
+  try {
+    const dynOpts = {
+      skipSystem: false,
+      skipClientScan: false,
+      username: 'MockWinUser',
+      localConfig: {
+        wow335Dir: mockWow,
+        protectedDirs: [path.join(mockWow, '_do_not_touch_')],
+        privateTerms: ['SecretGuild'],
+      },
+    };
+    const hits = run(lintPrivacy, {
+      'docs/A.md': 'User MockWinUser played SECRETACC9 on MyRealHero in SecretGuild near _do_not_touch_\n',
+    }, dynOpts);
+    assert.equal(hits.length, 5);
+    assert.deepEqual(rules(hits), ['privacy-local']);
+    for (const h of hits) {
+      for (const secret of ['MockWinUser', 'SECRETACC9', 'MyRealHero', 'SecretGuild', '_do_not_touch_']) {
+        assert.ok(!h.msg.includes(secret), `diagnostic must redact ${secret}`);
+      }
+    }
+  } finally {
+    fs.rmSync(mockWow, { recursive: true, force: true });
+  }
+});
+
+test('assertWritablePath enforces addon, savedvars and protectedDirs boundaries', () => {
+  const wow = path.resolve(os.tmpdir(), 'pf-mock-wow');
+  const prot = path.resolve(os.tmpdir(), 'pf-mock-protected');
+  const cfg = { wow335Dir: wow, protectedDirs: [prot] };
+
+  // Allowed targets
+  assert.ok(assertWritablePath(path.join(wow, 'Interface', 'AddOns', 'ProfessionForge', 'Core', 'Init.lua'), { kind: 'addon', config: cfg }));
+  assert.ok(assertWritablePath(path.join(wow, 'Interface', 'AddOns', 'ProfessionForge_Sync', 'Data.lua'), { kind: 'addon', config: cfg }));
+  assert.ok(assertWritablePath(path.join(wow, 'WTF', 'Account', 'ACC1', 'SavedVariables', 'TradeSkillMaster_AuctionDB.lua'), { kind: 'savedvars', config: cfg }));
+  assert.ok(assertWritablePath(path.join(wow, 'WTF', 'Account', 'ACC1', 'SavedVariables', 'TradeSkillMaster_AuctionDB.lua.bak'), { kind: 'savedvars', config: cfg }));
+
+  // Blocked targets: foreign addons, client MPQ, traversal, protected dir, unlisted SavedVariables
+  assert.throws(() => assertWritablePath(path.join(wow, 'Interface', 'AddOns', 'TradeSkillMaster', 'AppData.lua'), { kind: 'addon', config: cfg }));
+  assert.throws(() => assertWritablePath(path.join(wow, 'Interface', 'AddOns', 'Skillet', 'Skillet.lua'), { kind: 'addon', config: cfg }));
+  assert.throws(() => assertWritablePath(path.join(wow, 'Data', 'common.MPQ'), { kind: 'addon', config: cfg }));
+  assert.throws(() => assertWritablePath(path.join(wow, 'Interface', 'AddOns', 'ProfessionForge', '..', 'Skillet', 'x.lua'), { kind: 'addon', config: cfg }));
+  assert.throws(() => assertWritablePath(path.join(prot, 'Interface', 'AddOns', 'ProfessionForge', 'x.lua'), { kind: 'addon', config: cfg }));
+  assert.throws(() => assertWritablePath(path.join(wow, 'WTF', 'Account', 'ACC1', 'SavedVariables', 'TradeSkillMaster.lua'), { kind: 'savedvars', config: cfg }));
 });

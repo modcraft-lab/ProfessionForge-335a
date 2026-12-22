@@ -4,7 +4,7 @@
 
 ---
 
-Ти продовжуєш роботу над **ProfessionForge**, аддоном професій для World of Warcraft 3.3.5a (build 12340, сервер Warmane, клієнт ruRU з ElvUI). Власниця проєкту Ольга. Пиши їй українською, простою технічною мовою, звертайся на «ви».
+Ти продовжуєш роботу над **ProfessionForge**, аддоном професій для World of Warcraft 3.3.5a (build 12340, сервер Warmane, клієнт ruRU з ElvUI). З власницею проєкту спілкуйся українською, простою технічною мовою, звертайся на «ви».
 
 ## Головне правило
 
@@ -13,14 +13,14 @@
 ## Що це і звідки взялося
 
 - Аддон замінює два старі аддони: **Skillet** (вікно крафту й черга) та **Ackis Recipe List** (де взяти невивчені рецепти). Додає план прокачки 1–450 та вкладку спеціалізацій із квестами.
-- Проєкт виріс поруч із **DungeonJourney**, іншим аддоном власниці (`<repoDir>`). Звідти взято стиль документації (AGENTS, STATUS, журнал сесій, рішення Р-N), підхід до даних з AzerothCore і лінтер на Node.js. Код DungeonJourney не копіювали.
+- Проєкт виріс поруч із **DungeonJourney**, іншим аддоном власниці (сусідній локальний репозиторій `DungeonJourney`). Звідти взято стиль документації (AGENTS, STATUS, журнал сесій, рішення Р-N), підхід до даних з AzerothCore і лінтер на Node.js. Код DungeonJourney не копіювали.
 - Наше вікно відкривається замість стандартного вікна професії. Стандартне лишається за кнопкою «Стандартное окно».
 
 ## Референси і що з ними можна
 
 | Референс                            | Де лежить                                                                                                                | Що з нього беремо                                                | Чого не можна                                      |
 | :---------------------------------- | :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------- | :------------------------------------------------- |
-| Skillet                             | `<wow335Dir>\Interface\AddOns\Skillet`                                                          | Вивчаємо помилки й поведінку черги (`ARCHITECTURE.md`, розділ 4) | Копіювати код: GPL v3 (Р-4)                        |
+| Skillet                             | `<wow335Dir>/Interface/AddOns/Skillet` (шлях у `tools/local.json`)                                                       | Вивчаємо помилки й поведінку черги (`ARCHITECTURE.md`, розділ 4) | Копіювати код: GPL v3 (Р-4)                        |
 | Ackis Recipe List                   | `...\Interface\AddOns\AckisRecipeList`                                                                                   | Можна вручну звірити підсумки кількості джерел                   | Копіювати код чи дані: «All Rights Reserved» (Р-5) |
 | Посібники прокачки Wowhead          | інтернет                                                                                                                 | Взірець подачі й контрольний приклад для плану ювелірки (F4)     | Копіювати тексти й таблиці (Р-6)                   |
 | TradeSkillMaster 2.8.3, Auctionator | `...\Interface\AddOns\TradeSkillMaster*`, дані в `WTF\Account\<акаунт>\SavedVariables\`                                  | Ціни через їхні відкриті функції під час гри (Р-29)              | Копіювати їхній код                                |
@@ -32,16 +32,16 @@
 
 | Що                                                                              | Де                                                                                                                                                                                                  |
 | :------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Репозиторій (git, гілка `main`, `origin` → `modcraft-lab/ProfessionForge-335a`) | `<repoDir>`                                                                                                                                                  |
-| Код аддона                                                                      | `ProfessionForge\` у репозиторії: `Core`, `Locales`, `Data`, `Engine`, `Game`, `UI`, `Media`, `ProfessionForge.toc`                                                                                 |
-| Аддон у грі (копія коду)                                                        | `<wow335Dir>\Interface\AddOns\ProfessionForge`                                                                                                                             |
-| Тестовий аддон M0                                                               | `tools/probe/ProfessionForgeProbe`, у грі `...\AddOns\ProfessionForgeProbe`                                                                                                                         |
+| Репозиторій (git, гілка `main`, `origin` → `modcraft-lab/ProfessionForge-335a`) | корінь цього репозиторію (`<repo>`)                                                                                                                                                                  |
+| Код аддона                                                                      | `ProfessionForge/` у репозиторії: `Core`, `Locales`, `Data`, `Engine`, `Game`, `UI`, `Media`, `ProfessionForge.toc`                                                                                 |
+| Аддон у грі (копія коду)                                                        | `<wow335Dir>/Interface/AddOns/ProfessionForge` (`wow335Dir` у `tools/local.json`)                                                                                                                    |
+| Тестовий аддон M0                                                               | `tools/probe/ProfessionForgeProbe`, у грі `<wow335Dir>/Interface/AddOns/ProfessionForgeProbe`                                                                                                        |
 | Генератори даних                                                                | `tools/build_data.mjs`, `tools/lib/*.mjs` (`acquire.mjs` джерела й ранги, `specs.mjs` спеціалізації й квести, `recipes.mjs`, `loot.mjs`, `places.mjs`, `gossip.mjs`, `groups.mjs`) |
-| Лінтер                                                                          | `tools/check.mjs`, правила `tools/rules.mjs`, `tools/lib/lint_addon.mjs`, `tools/lib/lint_docs.mjs`, плюс `luacheck`                                                                                |
+| Лінтер і перевірка безпеки                                                      | `tools/check.mjs` (та `--privacy`), правила `tools/rules.mjs`, `tools/lib/lint_addon.mjs`, `tools/lib/lint_docs.mjs`, `tools/lib/lint_privacy.mjs`, плюс `luacheck`, хук `tools/install_hooks.mjs`   |
 | Тести аддона поза грою                                                          | `tools/test/addon.lua` (самі тести), `tools/test/client.lua` (заглушка клієнта), `tools/test/scene.lua` (сцени для малюнків), запуск через `addon_ruRU.test.mjs` і `addon_enUS.test.mjs` на fengari |
 | Малюнок вікна поза грою                                                         | `node tools/preview.mjs <сцена> <файл.html>`, сцени в `tools/test/scene.lua`                                                                                                                        |
-| Документи                                                                       | `ARCHITECTURE.md`, `CHANGELOG.md`, `docs/STATUS.md`, `ROADMAP.md`, `FEATURES.md`, `DATA.md`, `UI.md`, `DECISIONS.md`, `IDEAS.md`, журнал `docs/sessions/`                                           |
-| Збереження гри                                                                  | `<wow335Dir>\WTF\Account\<акаунт>\SavedVariables\ProfessionForge.lua`                                                                                                      |
+| Документи                                                                       | `ARCHITECTURE.md`, `CHANGELOG.md`, `docs/SECURITY.md`, `docs/STATUS.md`, `ROADMAP.md`, `FEATURES.md`, `DATA.md`, `UI.md`, `DECISIONS.md`, `IDEAS.md`, журнал `docs/sessions/`                        |
+| Збереження гри                                                                  | `<wow335Dir>/WTF/Account/<акаунт>/SavedVariables/ProfessionForge.lua`                                                                                                                               |
 
 ## Будова коду коротко
 
@@ -64,7 +64,8 @@
 - Сесії 26–27 (2026-12-21): шкала навику й новий вигляд маршруту «Прокачка» за концептами 1 і 5, які вибрала власниця. Хід думок і невиконані частини концептів у [LEVELLING_TAB_DESIGN.md](LEVELLING_TAB_DESIGN.md).
 - Сесія 28 (2026-12-21): режими прокачки, перемикач `Из запасов`, кнопка `?` із віком скану `TSM AuctionDB`, еталонні групи TSM 2.8.3 ([TSM_GROUPS.md](TSM_GROUPS.md)), висококонтрастний текст `OUTLINE` на `CraftBar` і винесення `UI.StopOverlay` у `UIParent` для роботи в рейдовому бою. Подробиці в `docs/sessions/2026-12-21-28-levelling-modes-info-craftbar-contrast.md`.
 - Сесія 29 (2026-12-22): триколонкова симетрична вкладка «Прокачка» (`1 + 3 + 5` із 6 картками рангів-етапів і фільтрацією за рангом), консолідація режимів `По рынку` / `Wowhead` для всіх 11 професій із прямим копійованим URL гайду конкретної професії, послідовний пул готовності `Plan.Coverage` та аудит доступності рецептів і станцій крафту. Подробиці в `docs/sessions/2026-12-22-29-rank-stages-wowhead-guides.md`.
-- Перевірка: `node tools/check.mjs` 0 помилок (43 Lua-файли), тести 151 зі 151.
+- Сесія 30 (2026-12-22): затверджено правила безпеки й конфіденційності ([SECURITY.md](SECURITY.md), Р-41), додано динамічний лінтер конфіденційності (`tools/lib/lint_privacy.mjs`), програмний бар'єр шляхів `assertWritablePath` у `tools/lib/client.mjs`, Git `pre-commit` хук (`tools/install_hooks.mjs`) та очищено локальні шляхи ПК із відстежуваних документів. Подробиці в `docs/sessions/2026-12-22-30-security-privacy-policy.md`.
+- Перевірка: `node tools/check.mjs` 0 помилок (43 Lua-файли, privacy-сканер активний), тести 153 зі 153.
 
 ## Що треба зробити
 
@@ -89,7 +90,8 @@
 
 ## Заборони
 
-- Клієнт WoW і чужі аддони лише читати. Писати можна тільки в `...\AddOns\ProfessionForge` і `...\AddOns\ProfessionForgeProbe`. Не чіпати `<protectedDir>`.
+- Клієнт WoW і чужі аддони лише читати. Писати можна тільки в `<wow335Dir>/Interface/AddOns/ProfessionForge*` (а в `WTF/` — лише коли жоден `WoW.exe` не запущений і тільки за правилами `docs/SECURITY.md`). Не чіпати каталоги з `protectedDirs` у `tools/local.json`.
+- **Конфіденційність (`docs/SECURITY.md`, Р-41):** ніколи не комітити в Git локальні шляхи ПК, ім'я користувача ОС, назви WoW-акаунтів, реальні ніки персонажів, файли `SavedVariables` чи секрети; перед комітом завжди проходить `node tools/check.mjs --privacy`.
 - Не завантажувати нові файли без дозволу власниці (назвати файл, джерело й розмір).
 - Без `git push`, тегів і релізів без її прямого дозволу. Коміти від імені `modcraft-lab` (`git -c user.name=modcraft-lab commit`) і без рядків про авторство ШІ.
 - Не зупиняти процеси, які запустив не ти (зокрема `WoW.exe`).

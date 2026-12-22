@@ -1,1 +1,7 @@
-{ "wow335Dir": "C:/Path/To/World of Warcraft 3.3.5a" }
+{
+  "wow335Dir": "C:/Path/To/World of Warcraft 3.3.5a",
+  "protectedDirs": [
+    "C:/Path/To/Other WoW Client"
+  ],
+  "privateTerms": []
+}

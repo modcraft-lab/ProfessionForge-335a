@@ -9,7 +9,7 @@
 ## Зроблено
 
 - **GitHub і документація (стиль `DungeonJourney`):**
-  - Підключено `origin` → `http<localPath>` (`credential.usehttppath=true`).
+  - Підключено `origin` → `modcraft-lab/ProfessionForge-335a` (`credential.usehttppath=true`).
   - Написано двомовні `README.md` і `README.en.md` із бейджами, таблицею джерел, точними числами бази, описом безпеки Warmane, командами й структурою; додано `LICENSE` (MIT, Р-34).
   - Детально оновлено `CHANGELOG.md`, `ARCHITECTURE.md`, `docs/DATA.md`, `docs/DECISIONS.md` (Р-31, Р-32, Р-33), `docs/ROADMAP.md`, `docs/STATUS.md`, `docs/HANDOFF.md`.
 - **Генератори й дані (`tools/sources.json`, `tools/lib/*.mjs`, `tools/build_data.mjs`, `ProfessionForge/Data/*`, `Locales/*_Names.lua`):**
@@ -40,7 +40,7 @@
 - `node tools/check.mjs`: 0 помилок, 0 попереджень, `luacheck: ok` (39 Lua-файлів, 19 сесій).
 - `node --test "tools/test/*.test.mjs"`: 133 зі 133 тестів зелені (`enUS`, `ruRU`, лінтер), включно з 6 новими наборами перевірок (резервування черги, дані, прокачка + расові бонуси, професійні сумки, геометрія UI без накладань, пасивний аудитор).
 - `node tools/preview.mjs`: згенеровано офлайн-прев'ю сцен `recipes`, `plan`, `crafting`, `wide`.
-- Скопійовано в `<wow335Dir>\Interface\AddOns\ProfessionForge` і звірено хешами (0 відмінностей).
+- Скопійовано в `<wow335Dir>/Interface/AddOns/ProfessionForge` і звірено хешами (0 відмінностей).
 - **У грі ще не перевірено:** потрібен **повний перезапуск WoW** (додано новий файл `Game/Audit.lua` у `.toc`), потім перевірка резервування черги, прокачки, професійних сумок і `/pf audit`.
 
 ## Відкриті питання

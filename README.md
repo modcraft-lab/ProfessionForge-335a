@@ -85,9 +85,9 @@
 
 - **Шари**: `Core → Locales → Data → Engine → Game → UI`. Шари `Data/` та `Engine/` не використовують API гри, що дозволяє запускати офлайн-тести обома мовами.
 - **Безпека на Warmane**: єдиний `OnUpdate` у `Core/Timer.lua` (ховається при простої); єдиний `SetHyperlink` у `Core/ItemQuery.lua` із тротлінгом `>= 0.35 с`, по одному предмету за наведенням і кешем спроб на сесію.
-- **Контроль якості**: власний лінтер `node tools/check.mjs` (Lua 5.1, перевірка всіх глобалів/методів/подій по `WoW.exe 12340`, шари, локалізація, документація) + `luacheck 1.2.0` + офлайн-тести на `fengari` (`enUS` і `ruRU`).
+- **Контроль якості й конфіденційності**: власний лінтер `node tools/check.mjs` (Lua 5.1, перевірка всіх глобалів/методів/подій по `WoW.exe 12340`, шари, локалізація, документація, перевірка відсутності локальних шляхів/секретів `lint_privacy.mjs`) + `luacheck 1.2.0` + офлайн-тести на `fengari` (`enUS` і `ruRU`).
 
-Деталі див. у [ARCHITECTURE.md](ARCHITECTURE.md), [docs/DATA.md](docs/DATA.md), [docs/UI.md](docs/UI.md) та [docs/DECISIONS.md](docs/DECISIONS.md).
+Деталі див. у [ARCHITECTURE.md](ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/DATA.md](docs/DATA.md), [docs/UI.md](docs/UI.md) та [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ---
 

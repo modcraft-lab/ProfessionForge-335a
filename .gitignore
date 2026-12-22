@@ -1,6 +1,11 @@
 tools/local.json
+tools/local.*.json
 tools/sources/
+ProfessionForge_Sync/
+SavedVariables/
 /node_modules/
+.env
+.env.*
 *.zip
 *.bak
 *.tmp

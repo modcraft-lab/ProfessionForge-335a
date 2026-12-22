@@ -85,9 +85,9 @@ Designed in the same visual language and engineering discipline as **[DungeonJou
 
 - **Layers**: `Core → Locales → Data → Engine → Game → UI`. `Data/` and `Engine/` contain pure Lua 5.1 with zero WoW API calls for fast offline testing.
 - **Warmane safety**: single `OnUpdate` in `Core/Timer.lua` (hidden when idle); single `SetHyperlink` in `Core/ItemQuery.lua` with `>= 0.35s` single-item hover throttling and per-session negative cache.
-- **Verification**: custom linter `node tools/check.mjs` (Lua 5.1 syntax, `WoW.exe 12340` globals/methods/events, layer boundaries, localization, docs) + `luacheck 1.2.0` + bilingual offline test suite on `fengari`.
+- **Verification & Privacy**: custom linter `node tools/check.mjs` (Lua 5.1 syntax, `WoW.exe 12340` globals/methods/events, layer boundaries, localization, docs, Zero-PII & secret guard `lint_privacy.mjs`) + `luacheck 1.2.0` + bilingual offline test suite on `fengari`.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [docs/DATA.md](docs/DATA.md), [docs/UI.md](docs/UI.md), and [docs/DECISIONS.md](docs/DECISIONS.md).
+See [ARCHITECTURE.md](ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/DATA.md](docs/DATA.md), [docs/UI.md](docs/UI.md), and [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ---
 

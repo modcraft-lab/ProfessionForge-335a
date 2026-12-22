@@ -51,6 +51,6 @@ export const LIMITS = {
   fileLines: 600, // hand-written files; Data/ and Locales/ are generated
 };
 
-export const REQUIRED_DOCS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'ARCHITECTURE.md', 'CHANGELOG.md', 'docs/STATUS.md', 'docs/ROADMAP.md',
+export const REQUIRED_DOCS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'ARCHITECTURE.md', 'CHANGELOG.md', 'docs/SECURITY.md', 'docs/STATUS.md', 'docs/ROADMAP.md',
   'docs/FEATURES.md', 'docs/IDEAS.md', 'docs/DATA.md', 'docs/UI.md', 'docs/DECISIONS.md', 'docs/sessions/TEMPLATE.md'];
 export const SESSION_SECTIONS = ['Мета', 'Зроблено', 'Перевірено', 'Відкриті питання', 'Наступний крок'];
