@@ -168,9 +168,24 @@ local scenes = {
         PF.UI.OpenProfession(186)
     end,
     gather = function()
+        PF.UI.OpenProfession(182)
+    end,
+    plan_jc_alts = function()
+        ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 346, max = 375, known = {} }
+        Client.bank[36917] = 18 -- Bloodstone
+        Client.bank[36926] = 19 -- Shadow Crystal
+        Client.Fire("BANKFRAME_OPENED")
+        Client.Fire("BANKFRAME_CLOSED")
+        PF.Core.SetOption("planMode", "wowhead")
+        PF.Core.SetOption("planUseStock", false)
+        PF.Game.Plan.Forget()
         ProfessionForgeCharDB.tab = "plan"
         PF.UI.OpenProfession(JEWELCRAFTING)
-        press("Gather")
+        -- Click the 350-375 gem step so its 5 gem alternatives expand in the preview.
+        local target = Client.Visible("350–375")
+        if target and target.parent and target.parent.scripts and target.parent.scripts.OnClick then
+            target.parent.scripts.OnClick(target.parent, "LeftButton")
+        end
     end,
     shopping = function() press("Shopping list") end,
 }

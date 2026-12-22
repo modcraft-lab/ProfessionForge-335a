@@ -5,8 +5,13 @@ local Gather = PF.Engine.Gather
 
 local RANK_SIZE = 75
 
--- Pure gathering professions (Herbalism, Skinning, Fishing) toggled inside the Levelling workspace.
+-- Pure gathering professions (Herbalism, Skinning, Fishing) shown in the top profession bar.
 Gather.PURE_LINES = { 182, 393, 356 }
+local PURE_SET = { [182] = true, [393] = true, [356] = true }
+
+function Gather.IsPure(line)
+    return line ~= nil and PURE_SET[line] == true
+end
 
 function Gather.Info(item)
     return PF.Data.gather and PF.Data.gather[item] or nil

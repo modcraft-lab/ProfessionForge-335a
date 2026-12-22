@@ -399,6 +399,7 @@ function UI.PlanInfoButton(parent)
             addLine(L["Price source: rough estimate (no auction addon)"], C.muted)
         end
         GameTooltip:AddLine(L["TSM scan tip: every 1-3 days run AuctionDB -> Run GetAll Scan (+ /reload) or Scan Selected Groups for reagent groups."], 0.78, 0.76, 0.70, true)
+        GameTooltip:AddLine(L["Click any step with +N alt. to compare and pick alternative reagents or recipes manually."], 0.78, 0.76, 0.70, true)
         GameTooltip:AddLine(L["Use Exclude on any inconvenient recipe to recalculate immediately."], 0.78, 0.76, 0.70, true)
         GameTooltip:Show()
     end)
@@ -442,7 +443,32 @@ function UI.ShowPlanStepTooltip(row)
     local step = row.value
     if not step or step.heading then return end
     if step.detail then
-        if step.item then UI.ShowReagentTooltip(row, step.item) end
+        if step.item then
+            UI.ShowReagentTooltip(row, step.item)
+        elseif step.altRecipe then
+            local money = UI.Money
+            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            GameTooltip:SetText((Locales.Name("recipes", step.altRecipe)), unpack(C.title))
+            GameTooltip:AddLine(L["Click: use this recipe for skill %d-%d"]:format(step.altFrom, step.altTo), unpack(C.enough))
+            GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.altFrom, step.altCoversTo or step.altTo, step.altCrafts or 1), 1, 1, 1)
+            GameTooltip:AddLine(L["Costs: %s"]:format(money(step.altCost or 0)), 1, 1, 1)
+            if step.altCd and step.altCd > 0 then
+                GameTooltip:AddLine(L["Cooldown: %d h"]:format(math.floor(step.altCd / 3600 + 0.5)), unpack(C.vendor))
+            end
+            GameTooltip:AddLine(" ")
+            for item, cnt in PF.Engine.Recipes.Reagents(step.altRecipe) do
+                local need = cnt * (step.altCrafts or 1)
+                local p = PF.Game.Bags.PhysicalAmounts(item)
+                local near, all = p.bags + p.bank, p.bags + p.bank + p.others
+                local cr, cg, cb = unpack(near >= need and C.enough or all >= need and C.others or C.short)
+                GameTooltip:AddDoubleLine(UI.ItemName(item), math.min(all, need) .. " / " .. need, 1, 1, 1, cr, cg, cb)
+            end
+            GameTooltip:Show()
+        elseif step.altHeader and step.pinned then
+            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Click to restore automatic selection for this step"], unpack(C.title))
+            GameTooltip:Show()
+        end
         return
     end
     local Prices, money = PF.Game.Prices, UI.Money

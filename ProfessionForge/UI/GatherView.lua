@@ -37,8 +37,8 @@ local function stepTitle(step)
 end
 
 -- Full 3-column Levelling 1-450 view for the 3 pure gathering professions (Herbalism, Skinning, Fishing),
--- sharing the exact 1 + 3 + 5 geometry (236 + 8 + 460 + 8 + 348 = 1060 px) without adding icons to the Craft header.
-function UI.GatherView(parent, onExitGather, onJumpCraft)
+-- opened directly from the top profession bar and sharing the exact 1 + 3 + 5 geometry (236 + 8 + 460 + 8 + 348 = 1060 px).
+function UI.GatherView(parent, onJumpCraft)
     local view = CreateFrame("Frame", nil, parent)
     local activeLine = Gather.PURE_LINES[1]
     local selectedStage, selectedStep, plan = nil, nil, {}
@@ -53,22 +53,8 @@ function UI.GatherView(parent, onExitGather, onJumpCraft)
     summary:SetPoint("TOPLEFT", 12, -11)
     local subInfo = UI.Text(topBar, "GameFontHighlight", C.muted)
     subInfo:SetPoint("LEFT", summary, "RIGHT", 10, 0)
-
-    local backBtn = UI.Button(topBar, 110, function() onExitGather() end)
-    backBtn:SetPoint("TOPRIGHT", -8, -6)
-
-    local profBtns = {}
-    local rightAnchor = backBtn
-    for i = #Gather.PURE_LINES, 1, -1 do
-        local gLine = Gather.PURE_LINES[i]
-        local b = UI.Button(topBar, 108, function()
-            activeLine, selectedStage, selectedStep = gLine, nil, nil
-            refresh()
-        end)
-        b:SetPoint("RIGHT", rightAnchor, "LEFT", -G.space, 0)
-        profBtns[gLine] = b
-        rightAnchor = b
-    end
+    local topHint = UI.Text(topBar, nil, C.muted, "RIGHT")
+    topHint:SetPoint("TOPRIGHT", -12, -11)
 
     local ruler = UI.SkillRuler(topBar, function() return "gather" end, function(step)
         if selectedStage and step._stage ~= selectedStage then selectedStage = step._stage end
@@ -239,7 +225,10 @@ function UI.GatherView(parent, onExitGather, onJumpCraft)
         pairBtns[i] = b
     end
 
-    function refresh()
+    function refresh(gLine)
+        if gLine and Gather.IsPure(gLine) and gLine ~= activeLine then
+            activeLine, selectedStage, selectedStep = gLine, nil, nil
+        end
         local ownRank, ownMax = Storage.OwnSkill(activeLine)
         local from, cap = ownRank or 1, ownMax or 75
         local side = Character.Side()
@@ -273,17 +262,7 @@ function UI.GatherView(parent, onExitGather, onJumpCraft)
             empty:SetText("")
         end
 
-        backBtn.label:SetText(L["Crafting plans"])
-        backBtn.hint = L["Return to crafting profession levelling plans"]
-        backBtn:SetWidth(math.max(96, backBtn.label:GetStringWidth() + 18))
-        for _, gLine in ipairs(Gather.PURE_LINES) do
-            local b = profBtns[gLine]
-            local sk = Storage.OwnSkill(gLine)
-            local lbl = Locales.Name("professions", gLine)
-            b.label:SetText(sk and (lbl .. " (" .. sk .. ")") or lbl)
-            b:SetWidth(math.max(92, b.label:GetStringWidth() + 16))
-            b:SetActive(gLine == activeLine)
-        end
+        topHint:SetText(L["Click a stage on the left to filter zones and targets"])
 
         local stages = Gather.StageStats(plan)
         rankCards:Set(#plan > 0, from, stages, selectedStage, 0, 0)
@@ -344,6 +323,6 @@ function UI.GatherView(parent, onExitGather, onJumpCraft)
         selectedStage, selectedStep = nil, nil
         refresh()
     end
-    view.Refresh = refresh
+    function view:Refresh(gLine) refresh(gLine) end
     return view
 end

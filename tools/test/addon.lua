@@ -2761,34 +2761,148 @@ test("gathering synergies (Levels 1-3): Gather.lua data, Cooking+Fishing, Millin
     PF.UI.OpenProfession(SMELTING)
     assert(not Client.Visible(PF.L["No recipe gives skill here"]), "Mining plan replaces red gap text with real ore veins")
 
-    -- 5. Level 2: GatherView 1-450 inside Levelling tab (without changing the 11 Craft header icons),
-    -- faction-aware zones, and jumping to paired Cooking (+ Fishing).
-    equal(#ProfessionForgeWindow.order, 12, "Craft header stays untouched: star + 11 crafting professions")
-    press("Gather")
-    assert(Client.Visible(PF.L["Gathering path"]), "GatherView opens inside Levelling tab")
+    -- 5. Level 2: Pure gathering professions live directly in the top profession bar (star + 11 crafting + 3 gathering = 15),
+    -- show their own name & skill bar at the top, faction-aware zones, and jump smoothly to paired Cooking (+ Fishing).
+    equal(#ProfessionForgeWindow.order, 15, "Top profession bar holds star + 11 crafting + 3 gathering professions")
+    equal(ProfessionForgeWindow.craftCount, 12, "Divider sits cleanly after star + 11 crafting professions")
+    click(ProfessionForgeWindow.professions[182])
+    equal(ProfessionForgeCharDB.profession, 182, "Clicking Herbalism icon in top bar opens Herbalism directly")
+    assert(Client.Visible(PF.L["Gathering path"]), "GatherView opens directly when clicking Herbalism at top")
     assert(Client.Visible(PF.L["Best farming zones"]), "Right column shows Best farming zones")
     assert(Client.Visible(PF.L["Paired professions"]), "Right column shows Paired professions")
-    -- Switch to Fishing (356), verify faction-aware zones differ between Alliance and Horde at skill 1, then click paired Cooking.
+    -- Switch to Fishing (356) via top bar, verify faction-aware zones differ between Alliance and Horde at skill 1, then click paired Cooking.
+    click(ProfessionForgeWindow.professions[356])
+    equal(ProfessionForgeCharDB.profession, 356, "Clicking Fishing icon in top bar opens Fishing directly")
+    local aZones = Gather.Plan(356, 1, 75, "Alliance")[1].zones
+    local hZones = Gather.Plan(356, 1, 75, "Horde")[1].zones
+    assert(aZones[1] ~= hZones[1], "Faction-aware gathering zones separate Alliance and Horde starter zones")
     local function findVisibleWith(needle)
         for _, f in ipairs(Client.frames) do
             if f.text and tostring(f.text):find(needle, 1, true) and Client.Visible(f.text) then return f end
         end
     end
-    local fishBtn = assert(findVisibleWith(Locales.Name("professions", 356)), "Fishing toggle visible").parent
-    click(fishBtn)
-    local aZones = Gather.Plan(356, 1, 75, "Alliance")[1].zones
-    local hZones = Gather.Plan(356, 1, 75, "Horde")[1].zones
-    assert(aZones[1] ~= hZones[1], "Faction-aware gathering zones separate Alliance and Horde starter zones")
-    -- Jump to paired Cooking (+ Fishing) from Fishing GatherView.
     local pairBtn = assert(findVisibleWith(Locales.Name("professions", 185) .. " (" .. PF.L["+ Fishing"] .. ")"), "paired Cooking button visible").parent
     click(pairBtn)
     equal(ProfessionForgeCharDB.profession, 185, "Clicking paired Cooking jumps straight to Cooking plan")
     equal(Core.Option("planMode"), "fish", "Jumping from Fishing activates Cooking + Fishing mode")
+    -- Clicking Craft tab from a gathering profession smoothly returns to the last crafting profession.
+    click(ProfessionForgeWindow.professions[182])
+    click(ProfessionForgeWindow.modes.craft)
+    equal(ProfessionForgeCharDB.profession, 185, "Clicking Craft while viewing a gathering profession returns to last crafting profession")
 
     -- Cleanup
     Core.SetOption("planMode", "cheap")
     ProfessionForgeDB.characters.Realm.AltGather = nil
     Storage.Invalidate()
+end)
+
+test("visible & interactive step alternatives: distinct materials, manual choice, cooldown option, and reset across modes and professions", function()
+    local Plan, Core = PF.Game.Plan, PF.Core
+    local JC, ALCH = 755, 171
+    local BLOODSTONE_REC, SHADOW_REC, CITRINE_REC, ICY_PRISM = 53831, 53859, 53872, 62242
+
+    -- 1. Jewelcrafting 350-395 WITHOUT Use stock: shows ALL 5 other Northrend gems as visible clickable alternatives,
+    -- and clicking Bloodstone switches ONLY the 350-375 step manually (independently of Use stock!).
+    wipe(Client.bags)
+    wipe(Client.bank)
+    Client.bank[36917] = 18 -- 18 Bloodstone in bank
+    Client.bank[36926] = 19 -- 19 Shadow Crystal in bank
+    Client.Fire("BANKFRAME_OPENED")
+    ProfessionForgeCharDB.trades[JC] = { rank = 346, max = 375, known = {} }
+    Plan.Restore(JC)
+    Plan.ClearChoice(JC)
+    Core.SetOption("planMode", "wowhead")
+    Core.SetOption("planUseStock", false)
+    _G.TSMAPI = { GetItemValue = function(_, link, src)
+        if src ~= "DBMarket" then return end
+        local id = tonumber(link:match("%d+"))
+        if id == 36926 then return 10000 end -- Shadow Crystal cheapest (1g)
+        if id == 36917 then return 25000 end -- Bloodstone (2.5g)
+        if id == 36929 then return 30000 end -- Huge Citrine (3g)
+        if id == 36920 then return 35000 end -- Sun Crystal (3.5g)
+        if id == 36932 then return 40000 end -- Dark Jade (4g)
+        if id == 36923 then return 45000 end -- Chalcedony (4.5g)
+        if id == 41334 then return 80000 end -- Earthsiege Diamond
+        if id == 41266 then return 85000 end -- Skyflare Diamond
+        if id == 41163 then return 50000 end -- Titanium Bar
+        if id == 36924 then return 40000 end -- Sky Sapphire
+        if id == 36918 then return 45000 end -- Scarlet Ruby
+        if id == 36927 then return 45000 end -- Twilight Opal
+        if id == 36933 then return 45000 end -- Forest Emerald
+        if id == 35624 then return 20000 end -- Eternal Earth
+    end }
+    Plan.Forget()
+    ProfessionForgeCharDB.tab = "plan"
+    PF.UI.OpenProfession(JC)
+
+    local plan = Plan.For(JC)
+    local step350, step375, step440
+    for _, s in ipairs(plan) do
+        if s.from == 350 then step350 = s end
+        if s.from == 375 then step375 = s end
+        if s.from and s.to == 450 and s.recipe then step440 = s end
+    end
+    assert(step350 and step350.recipe == SHADOW_REC, "Cheapest Shadow Crystal auto-selected on 350-375")
+    assert(#step350.others >= 5, "All 5 other Northrend gems listed as alternatives on 350-375: got " .. #step350.others)
+    -- Verify 440-450 NEVER auto-picks 20h CD Icy Prism, yet lists it as an optional alternative.
+    assert(step440 and step440.recipe ~= ICY_PRISM, "Icy Prism (20h CD) is never auto-picked")
+    local hasPrism = false
+    for _, alt in ipairs(step440.others or {}) do if alt == ICY_PRISM then hasPrism = true end end
+    assert(hasPrism, "Icy Prism (20h CD) is offered as an optional alternative on 440-450")
+
+    -- Click the 350-375 step in the UI: alternatives header + Bloodstone row with "have 18" appear visibly!
+    local row350 = assert(Client.Visible("350–375"), "350-375 step visible").parent
+    click(row350)
+    assert(Client.Visible(PF.L["Alternatives (click to switch):"]), "Alternatives header is visible when step is expanded")
+    assert(Client.Visible(PF.L["have %d"]:format(18)), "Bloodstone alternative shows owned bank count (have 18)")
+    local bloodAltRow = assert(Client.Visible(Locales.Name("recipes", BLOODSTONE_REC)), "Bloodstone alternative clickable row visible").parent
+    click(bloodAltRow)
+
+    -- Immediately switches 350-375 to Bloodstone (pinned), while 375-395 stays Shadow Crystal, and updates checklist!
+    local updated = Plan.For(JC)
+    local new350, new375
+    for _, s in ipairs(updated) do
+        if s.from == 350 then new350 = s end
+        if s.from == 375 then new375 = s end
+    end
+    equal(new350.recipe, BLOODSTONE_REC, "Clicking Bloodstone alternative switches 350-375 to Bloodstone")
+    assert(new350.pinned, "Manually chosen step is marked pinned")
+    equal(new375.recipe, SHADOW_REC, "Next range 375-395 stays independent on Shadow Crystal")
+    assert(Client.Visible(PF.L["Chosen manually"]), "Pinned step displays Chosen manually header")
+    assert(Client.Visible(PF.L["Reset to auto"]), "Pinned step displays one-click Reset to auto")
+
+    -- Clicking the Chosen manually header resets 350-375 back to automatic cheapest (Shadow Crystal).
+    click(assert(Client.Visible(PF.L["Chosen manually"])).parent)
+    local resetPlan = Plan.For(JC)
+    for _, s in ipairs(resetPlan) do
+        if s.from == 350 then equal(s.recipe, SHADOW_REC, "Reset to auto restores Shadow Crystal on 350-375") end
+    end
+
+    -- 2. Also works in "By market" mode (diversified across distinct materials!) and in other professions (Alchemy).
+    Core.SetOption("planMode", "cheap")
+    Plan.Forget()
+    local marketPlan = Plan.For(JC)
+    local marketAltFound = false
+    for _, s in ipairs(marketPlan) do
+        if s.from and s.from >= 350 and s.others and #s.others >= 3 then marketAltFound = true; break end
+    end
+    assert(marketAltFound, "By market mode also surfaces multiple distinct-material alternatives")
+
+    ProfessionForgeCharDB.trades[ALCH] = { rank = 350, max = 375, known = {} }
+    Core.SetOption("planMode", "wowhead")
+    Plan.Forget()
+    local alchPlan = Plan.For(ALCH)
+    local alchAlts = false
+    for _, s in ipairs(alchPlan) do
+        if s.others and #s.others >= 2 then alchAlts = true; break end
+    end
+    assert(alchAlts, "Other professions (Alchemy) also expose clickable multi-reagent alternatives")
+
+    -- Cleanup
+    _G.TSMAPI = nil
+    Plan.ClearChoice(JC)
+    Core.SetOption("planMode", "cheap")
+    Plan.Forget()
     click(ProfessionForgeWindow.modes.craft)
 end)
 

@@ -118,6 +118,7 @@ function Core.LoadDatabase()
     char.queue = char.queue or {}
     char.favourites = char.favourites or {}
     char.excluded = char.excluded or {}
+    char.chosen = char.chosen or {}
     char.tab = char.tab or "queue"
     Core.account, Core.char = account, char
     choose(char.profile or FIRST)

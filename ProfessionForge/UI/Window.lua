@@ -1,9 +1,10 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local TradeSkill, Queue, Shopping = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping
+local Gather = PF.Engine.Gather
+local TradeSkill, Queue, Shopping, Storage = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping, PF.Game.Storage
 
-local EDGE, HEADER, MODE_BAR, HEIGHT, ICON = 12, 56, 30, 636, 26
+local EDGE, HEADER, MODE_BAR, HEIGHT, ICON = 12, 56, 30, 636, 22
 local CONTENT_TOP = HEADER + MODE_BAR
 local WIDTH = 3 * G.column + 2 * G.gap + 2 * EDGE -- three equal columns (also full width for Plan, Specs, Settings)
 local NARROW = WIDTH - G.column - G.gap          -- Craft without the queue drawer
@@ -14,7 +15,7 @@ local MODES = {
     { key = "plan", label = "Levelling" },
     { key = "specs", label = "Specializations" },
 }
-local window, drag
+local window, drag, lastCraftLine
 
 local function currentMode()
     local tab = Core.char and Core.char.tab
@@ -27,8 +28,16 @@ local function base(wide) return wide and WIDTH or NARROW end
 
 -- Everything that depends on the width of the window and left column.
 local function layout(wide, more)
-    local step = (G.column + more - ICON) / (#window.order - 1)
-    for i, line in ipairs(window.order) do window.professions[line]:SetPoint("TOPLEFT", EDGE + (i - 1) * step, -17) end
+    local count, split = #window.order, window.craftCount
+    local gap = (G.column + more - count * ICON - 5) / (count - 1)
+    for i, line in ipairs(window.order) do
+        local x = EDGE + (i - 1) * (ICON + gap) + (i > split and 5 or 0)
+        window.professions[line]:ClearAllPoints()
+        window.professions[line]:SetPoint("TOPLEFT", math.floor(x + 0.5), -19)
+    end
+    local divX = EDGE + split * ICON + (split - 1) * gap + math.floor((gap + 5) / 2)
+    window.profDiv:ClearAllPoints()
+    window.profDiv:SetPoint("TOPLEFT", math.floor(divX + 0.5), -21)
     local middle = EDGE + G.column + more + G.gap + G.column / 2
     window.title:ClearAllPoints()
     window.title:SetPoint("TOP", window, "TOPLEFT", middle, -13)
@@ -75,7 +84,14 @@ end
 
 local function refreshHeader()
     local profession = Core.char.profession
-    local state = not isFavourites() and TradeSkill.State(profession)
+    local isGather = Gather.IsPure(profession)
+    local state
+    if isGather then
+        local gRank, gMax = Storage.OwnSkill(profession)
+        state = gRank and { rank = gRank, max = gMax } or nil
+    elseif not isFavourites() then
+        state = TradeSkill.State(profession)
+    end
     local settings = window.settings:IsShown()
     local mode = currentMode()
     local wide = arrange(settings)
@@ -106,9 +122,17 @@ local function refreshHeader()
     local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
         local favourites = line == UI.FAVOURITES
-        button.hint = favourites and L["Favourites"] or Locales.Name("professions", line)
-        button:SetActive(line == profession and not settings)
-        button:SetAlpha((favourites or learned[line] or line == profession) and 1 or 0.4)
+        if Gather.IsPure(line) then
+            local gRank, gMax = Storage.OwnSkill(line)
+            local lbl = Locales.Name("professions", line)
+            button.hint = gRank and ("%s (%d/%d)"):format(lbl, gRank, gMax) or lbl
+            button:SetActive(line == profession and not settings)
+            button:SetAlpha((gRank ~= nil or line == profession) and 1 or 0.4)
+        else
+            button.hint = favourites and L["Favourites"] or Locales.Name("professions", line)
+            button:SetActive(line == profession and not settings)
+            button:SetAlpha((favourites or learned[line] or line == profession) and 1 or 0.4)
+        end
     end
 end
 
@@ -134,6 +158,11 @@ local function refresh()
 end
 
 local function setMode(key)
+    if (key == "craft" or key == "specs") and Gather.IsPure(Core.char.profession) then
+        local back = lastCraftLine or next(TradeSkill.Learned()) or next(PF.Data.professions)
+        Core.char.profession = back
+        window.recipes:SetProfession(back)
+    end
     Core.char.tab = key
     window.settings:Hide()
     refresh()
@@ -147,21 +176,31 @@ local function create()
     window:SetFrameStrata("HIGH")
     UI.Movable(window, "position", { "CENTER", "CENTER", 0, 0 })
 
-    -- Left: favourites and professions, exactly as wide as the first column.
+    -- Left: favourites, 11 crafting professions, a 1 px divider, and 3 pure gathering professions, spanning column 1.
     local lines = {}
     for line in pairs(PF.Data.professions) do table.insert(lines, line) end
     table.sort(lines)
     table.insert(lines, 1, UI.FAVOURITES)
+    window.craftCount = #lines
+    for _, gLine in ipairs(Gather.PURE_LINES) do table.insert(lines, gLine) end
+    window.profDiv = window:CreateTexture(nil, "ARTWORK")
+    window.profDiv:SetTexture("Interface\\Buttons\\WHITE8X8")
+    window.profDiv:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.85)
+    window.profDiv:SetWidth(1)
+    window.profDiv:SetHeight(18)
     window.professions, window.order = {}, lines
     for _, line in ipairs(lines) do
         local button = UI.IconButton(window, ICON, function()
             window.settings:Hide()
             UI.OpenProfession(line)
-            if line ~= UI.FAVOURITES then TradeSkill.Open(line) end
+            if line ~= UI.FAVOURITES and not Gather.IsPure(line) then TradeSkill.Open(line) end
         end)
         if line == UI.FAVOURITES then
             button.icon:SetTexture(UI.STAR)
             button.icon:SetVertexColor(unpack(C.star))
+        elseif Gather.IsPure(line) then
+            local gp = Gather.Prof(line)
+            if gp then UI.SetIcon(button.icon, gp.icon) end
         else
             UI.SetIcon(button.icon, PF.Data.professions[line][2])
         end
@@ -181,9 +220,14 @@ local function create()
     end)
     window.skill:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        local learned = TradeSkill.State(Core.char.profession)
-        GameTooltip:SetText(link() and L["Click: a link to the profession in the chat"]
-            or learned and L["Open the profession to link it"] or L["Profession not learned"])
+        if Gather.IsPure(Core.char.profession) then
+            local gRank = Storage.OwnSkill(Core.char.profession)
+            GameTooltip:SetText(gRank and Locales.Name("professions", Core.char.profession) or L["Profession not learned"])
+        else
+            local learned = TradeSkill.State(Core.char.profession)
+            GameTooltip:SetText(link() and L["Click: a link to the profession in the chat"]
+                or learned and L["Open the profession to link it"] or L["Profession not learned"])
+        end
         GameTooltip:Show()
     end)
     window.skill:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -204,6 +248,11 @@ local function create()
     end)
     window.options:SetPoint("RIGHT", window.standard, "LEFT", -G.space, 0)
     window.toggle = UI.Button(window, wide, function()
+        if Gather.IsPure(Core.char.profession) then
+            local back = lastCraftLine or next(TradeSkill.Learned()) or next(PF.Data.professions)
+            Core.char.profession = back
+            window.recipes:SetProfession(back)
+        end
         if window.settings:IsShown() or currentMode() ~= "craft" then
             Core.char.tab = "craft"
             Core.char.queueShown = true
@@ -321,14 +370,26 @@ local function create()
     applyLook()
 end
 
--- line: a skill line or UI.FAVOURITES. recipe: optional, the recipe to select.
+-- line: a skill line (crafting or gathering) or UI.FAVOURITES. recipe: optional, the recipe to select.
 function UI.OpenProfession(line, recipe)
     if not window then create() end
-    Core.char.profession = line
+    local isGather = Gather.IsPure(line)
+    if isGather then
+        if Core.char.profession and not Gather.IsPure(Core.char.profession) then
+            lastCraftLine = Core.char.profession
+        end
+        Core.char.profession = line
+        Core.char.tab = "plan"
+    else
+        lastCraftLine = line
+        Core.char.profession = line
+    end
     window:Show()
     refreshHeader()
     if window.settings:IsShown() then
         window.settings:Refresh()
+    elseif isGather then
+        window.plan:Refresh()
     else
         window.recipes:SetProfession(line, recipe)
         if currentMode() == "craft" and window.queue:IsShown() then window.queue:Refresh() end

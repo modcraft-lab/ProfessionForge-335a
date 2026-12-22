@@ -397,3 +397,104 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen)
         if maker then onOpen(maker) end
     end)
 end
+
+-- Builds the inline expanded detail rows (cost summary, optional Fishing hint, reagents and clickable alternatives)
+-- inserted directly below the selected step in the Levelling metro route.
+function UI.BuildPlanStepDetails(line, step)
+    local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Gather
+    local Plan, money = PF.Game.Plan, UI.Money
+    local parts = {}
+    if step.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(step.learn)), C.vendor)) end
+    if step.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
+    table.insert(parts, L["Costs: %s"]:format(money(step.cost or 0)))
+    if step.save and step.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(step.save)) end
+    local rows = { { detail = step, text = table.concat(parts, "   ") } }
+    local fishHint = Gather.RecipeFishHint(step.recipe, PF.Game.Character.Side())
+    if fishHint and #fishHint.zones > 0 then
+        local zn = {}
+        for _, z in ipairs(fishHint.zones) do table.insert(zn, (Locales.Name("places", z))) end
+        table.insert(rows, { detail = step, text = UI.Paint(L["%s (%d): %s"]:format(Locales.Name("professions", 356), fishHint.skill, table.concat(zn, ", ")), C.enough) })
+    end
+    for item, count in Recipes.Reagents(step.recipe) do
+        table.insert(rows, { detail = step, item = item, need = count * (step.crafts or 1) })
+    end
+    if step.from and step.to and ((step.others and #step.others > 0) or step.pinned) then
+        table.insert(rows, { detail = step, altHeader = true, pinned = step.pinned })
+        for _, altId in ipairs(step.others or {}) do
+            local crafts, estCost, stockN, coversTo = Plan.AltSummary(line, altId, step.from, step.to)
+            table.insert(rows, {
+                detail = step, altRecipe = altId,
+                altFrom = step.from, altTo = step.to, altCoversTo = coversTo,
+                altCrafts = crafts, altCost = estCost, altStock = stockN,
+                altReagent = Levelling.PrimaryReagent(altId), altCd = Recipes.Cooldown(altId),
+            })
+        end
+    end
+    return rows
+end
+
+-- Renders one inline expanded detail row (reagent, clickable alternative recipe, alternative header, or info text).
+function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
+    local Recipes, money = PF.Engine.Recipes, UI.Money
+    local openedIdx, openedPos = step.detail._index, step.detail._pos or 0
+    local down = openedPos < lastPos and (openedIdx < covered and C.title or aheadColor) or nil
+    row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
+    row.mark:SetVertexColor(1, 0.75, 0.25, step.altRecipe and 0.14 or 0.10)
+    if step.item then
+        UI.SetIcon(row.icon, PF.Data.items[step.item][1])
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -60, 0)
+        row.name:SetText(UI.ItemName(step.item))
+        row.name:SetTextColor(unpack(C.text))
+        local p = PF.Game.Bags.PhysicalAmounts(step.item)
+        local near, all = p.bags + p.bank, p.bags + p.bank + p.others
+        row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
+        row.count:SetTextColor(unpack(near >= step.need and C.enough or all >= step.need and C.others or C.short))
+    elseif step.altRecipe then
+        UI.SetIcon(row.icon, Recipes.Icon(step.altRecipe))
+        local rName = Locales.Name("recipes", step.altRecipe)
+        local suffix = ""
+        if step.altCd and step.altCd > 0 then
+            suffix = UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor)
+        elseif step.altReagent then
+            local regName = UI.ItemName(step.altReagent)
+            if not Locales.Lower(rName):find(Locales.Lower(regName), 1, true) then
+                suffix = UI.Paint(" (" .. regName .. ")", C.muted)
+            end
+        end
+        local c = step.altCost or 0
+        row.count:SetText(c >= 0 and money(c) or UI.Paint("-" .. money(-c), C.enough))
+        row.count:SetTextColor(unpack(C.text))
+        if (step.altStock or 0) > 0 then
+            row.range:ClearAllPoints()
+            row.range:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+            row.range:SetWidth(0)
+            row.range:SetText(L["have %d"]:format(step.altStock))
+            row.range:SetTextColor(unpack(step.altStock >= (step.altCrafts or 1) and C.enough or C.bank))
+            row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
+        else
+            row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+        end
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetText(rName .. suffix)
+        row.name:SetTextColor(unpack(C.text))
+    elseif step.altHeader then
+        row.name:SetPoint("LEFT", 52, 0)
+        if step.pinned then
+            row.count:SetText(L["Reset to auto"])
+            row.count:SetTextColor(unpack(C.title))
+            row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+            row.name:SetText(L["Chosen manually"])
+            row.name:SetTextColor(unpack(C.enough))
+        else
+            row.name:SetPoint("RIGHT", -6, 0)
+            row.name:SetText(L["Alternatives (click to switch):"])
+            row.name:SetTextColor(unpack(C.title))
+        end
+    else
+        row.name:SetPoint("LEFT", 52, 0)
+        row.name:SetPoint("RIGHT", -6, 0)
+        row.name:SetText(step.text)
+        row.name:SetTextColor(unpack(C.muted))
+    end
+end

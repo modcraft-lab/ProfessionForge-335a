@@ -37,15 +37,10 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local view = CreateFrame("Frame", nil, parent)
     local craftView = CreateFrame("Frame", nil, view)
     craftView:SetAllPoints()
-    local plan, line, lastLine, selected, selectedStage, stepReagents = {}, nil, nil, nil, nil, {}
-    local gatherMode = false
+    local plan, line, lastLine, selected, selectedFrom, selectedStage, stepReagents = {}, nil, nil, nil, nil, nil, {}
     local refresh, list
 
-    local gatherView = UI.GatherView(view, function()
-        gatherMode = false
-        refresh()
-    end, function(craftLine)
-        gatherMode = false
+    local gatherView = UI.GatherView(view, function(craftLine)
         if onSelectProf then onSelectProf(craftLine) else refresh() end
     end)
     gatherView:SetAllPoints()
@@ -74,19 +69,13 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         Core.SetOption("planUseStock", not Core.Option("planUseStock"))
     end)
     stockBtn:SetPoint("RIGHT", infoBtn, "LEFT", -G.space, 0)
-    local gatherBtn = UI.Button(topBar, 58, function()
-        gatherMode = true
-        wowheadPopup:Hide()
-        refresh()
-    end)
-    gatherBtn:SetPoint("RIGHT", stockBtn, "LEFT", -G.space, 0)
     local urlBtn = UI.Button(topBar, 70, function()
         if line and line ~= UI.FAVOURITES then
             wowheadPopup:ToggleFor(line)
             refresh()
         end
     end)
-    urlBtn:SetPoint("RIGHT", gatherBtn, "LEFT", -G.space, 0)
+    urlBtn:SetPoint("RIGHT", stockBtn, "LEFT", -G.space, 0)
     urlBtn:HookScript("OnEnter", function(self)
         local url = line and Levelling.GuideUrl(line, Locales.Language())
         if url then
@@ -138,13 +127,27 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end
     local profitKey = UI.Text(routePane, nil, C.enough)
 
-    local function badge(row, file, color, number)
+    local function badge(row, file, color, number, rightEdge)
         UI.Toggle(row.badge, file ~= nil)
-        if file then
-            row.badge:SetTexture(MEDIA .. file)
-            row.badge:SetVertexColor(unpack(color))
+        if not file then
+            row.badgeText:SetText("")
+            return rightEdge or 106
         end
-        row.badgeText:SetText(number and tostring(number) or "")
+        local edge = rightEdge or 106
+        row.badge:SetTexture(MEDIA .. file)
+        row.badge:SetVertexColor(unpack(color))
+        row.badge:ClearAllPoints()
+        row.badgeText:ClearAllPoints()
+        if number then
+            row.badgeText:SetText(tostring(number))
+            row.badgeText:SetPoint("RIGHT", row, "RIGHT", -edge, 0)
+            local tw = math.ceil(row.badgeText:GetStringWidth()) + 2
+            row.badge:SetPoint("RIGHT", row, "RIGHT", -(edge + tw), 0)
+            return edge + tw + 16
+        end
+        row.badgeText:SetText("")
+        row.badge:SetPoint("RIGHT", row, "RIGHT", -edge, 0)
+        return edge + 16
     end
 
     list = UI.List(routePane, function(row)
@@ -157,50 +160,32 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.count:SetPoint("RIGHT", -6, 0)
         row.range = UI.Text(row, nil, C.text, "RIGHT")
         row.range:SetPoint("RIGHT", -50, 0)
+        row.altTag = UI.Text(row, nil, C.title, "RIGHT")
+        row.altTag:SetPoint("RIGHT", -110, 0)
         row.badge = row:CreateTexture(nil, "ARTWORK")
         row.badge:SetWidth(14)
         row.badge:SetHeight(14)
-        row.badge:SetPoint("CENTER", row, "RIGHT", -142, 0)
-        row.badgeText = UI.Text(row, nil, C.muted)
-        row.badgeText:SetPoint("LEFT", row, "RIGHT", -133, 0)
+        row.badgeText = UI.Text(row, nil, C.muted, "RIGHT")
         row.name = UI.Text(row)
         row.name:SetHeight(14)
         row:SetScript("OnEnter", UI.ShowPlanStepTooltip)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, step)
         local idx, pos, lastPos = step._index, step._pos, list.lastPos or 0
-        UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil or step.item ~= nil)
+        UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil or step.item ~= nil or step.altRecipe ~= nil)
         row.icon:ClearAllPoints()
         row.icon:SetPoint("LEFT", step.detail and 52 or 32, 0)
         row.icon:SetDesaturated(false)
         row.name:ClearAllPoints()
         row.range:ClearAllPoints()
         row.range:SetPoint("RIGHT", -50, 0)
-        row.range:SetWidth(66)
+        row.range:SetWidth(54)
         row.count:SetText("")
         row.range:SetText("")
+        row.altTag:SetText("")
         badge(row)
         if step.detail then
-            local openedIdx, openedPos, covered = step.detail._index, step.detail._pos or 0, list.covered or 0
-            local down = openedPos < lastPos and (openedIdx < covered and C.title or AHEAD) or nil
-            row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
-            row.mark:SetVertexColor(1, 0.75, 0.25, 0.10)
-            row.name:SetPoint("RIGHT", -60, 0)
-            if step.item then
-                UI.SetIcon(row.icon, PF.Data.items[step.item][1])
-                row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-                row.name:SetText(UI.ItemName(step.item))
-                row.name:SetTextColor(unpack(C.text))
-                local p = PF.Game.Bags.PhysicalAmounts(step.item)
-                local near, all = p.bags + p.bank, p.bags + p.bank + p.others
-                row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
-                row.count:SetTextColor(unpack(near >= step.need and C.enough or all >= step.need and C.others or C.short))
-            else
-                row.name:SetPoint("LEFT", 52, 0)
-                row.name:SetPoint("RIGHT", -6, 0)
-                row.name:SetText(step.text)
-                row.name:SetTextColor(unpack(C.muted))
-            end
+            UI.PaintPlanDetailRow(row, step, list.covered or 0, lastPos, AHEAD)
             return
         end
         if idx and pos then
@@ -277,35 +262,49 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
             row.icon:SetDesaturated(false)
             local kind = kindOf(step)
-            row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-            row.name:SetPoint("RIGHT", -154, 0)
-            row.name:SetText((Locales.Name("recipes", step.recipe)))
-            row.name:SetTextColor(unpack(kind == "tool" and C.craft or kind == "profit" and C.enough
-                or kind == "learn" and C.vendor or C.text))
-            if step.tool then
-                badge(row, "Craft", C.craft)
-            elseif step.save and step.save > 0 then
-                badge(row, "Keep", C.text, step.save)
-            elseif kind == "learn" then
-                badge(row, "Learn", C.vendor)
-            end
             row.range:SetText(step.from and (step.from .. "–" .. step.to) or "")
             row.range:SetTextColor(unpack(C.text))
             row.count:SetText("x" .. (step.crafts or 1))
             row.count:SetTextColor(unpack(C.muted))
+            local rightEdge = 110
+            local altN = step.others and #step.others or 0
+            if altN > 0 or step.pinned then
+                row.altTag:SetText(altN > 0 and (step.pinned and ("* " .. L["+%d alt."]:format(altN)) or L["+%d alt."]:format(altN)) or L["chosen"])
+                row.altTag:SetTextColor(unpack(step.pinned and C.enough or C.title))
+                rightEdge = rightEdge + math.ceil(row.altTag:GetStringWidth()) + 8
+            end
+            if step.tool then
+                rightEdge = badge(row, "Craft", C.craft, nil, rightEdge)
+            elseif step.save and step.save > 0 then
+                rightEdge = badge(row, "Keep", C.text, step.save, rightEdge)
+            elseif kind == "learn" then
+                rightEdge = badge(row, "Learn", C.vendor, nil, rightEdge)
+            end
+            row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+            row.name:SetPoint("RIGHT", -rightEdge - 4, 0)
+            row.name:SetText((Locales.Name("recipes", step.recipe)))
+            row.name:SetTextColor(unpack(kind == "tool" and C.craft or kind == "profit" and C.enough
+                or kind == "learn" and C.vendor or C.text))
         end
         if step == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.20) end
     end, function(step)
         if step.heading then return end
         if step.detail then
-            if step.item and not UI.LinkItem(step.item) then
+            if step.altHeader and step.pinned then
+                selectedFrom = step.detail.from
+                Plan.ClearChoice(line, step.detail.from, step.detail.to)
+            elseif step.altRecipe then
+                if UI.LinkRecipe(step.altRecipe) then return end
+                selectedFrom = step.altFrom
+                Plan.Choose(line, step.altFrom, step.altTo, step.altRecipe)
+            elseif step.item and not UI.LinkItem(step.item) then
                 local maker = Recipes.Maker(step.item)
                 if maker then onOpen(maker) end
             end
             return
         end
         if step.recipe and UI.LinkRecipe(step.recipe) then return end
-        selected = step
+        selected, selectedFrom = step, step.from
         refresh()
     end)
     list:SetPoint("TOPLEFT", G.margin, -32)
@@ -316,7 +315,10 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local excludeBtn = UI.Button(routePane, 96, function()
         if selected.excluded then Plan.Restore(line, selected.excluded) else Plan.Exclude(line, selected.recipe) end
     end)
-    local returnBtn = UI.Button(routePane, 92, function() Plan.Restore(line) end)
+    local returnBtn = UI.Button(routePane, 92, function()
+        Plan.Restore(line)
+        Plan.ClearChoice(line)
+    end)
     local showBtn = UI.Button(routePane, 108, function() onOpen(selected.recipe or selected.excluded) end)
     local addBtn = UI.Button(routePane, 148, function() Queue.Add(selected.recipe, selected.crafts) end)
     local actionRow = { excludeBtn, returnBtn, showBtn, addBtn }
@@ -341,13 +343,15 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     function refresh()
         line = Core.char.profession
         if line ~= lastLine then
-            lastLine, selectedStage, gatherMode = line, nil, false
+            lastLine, selectedStage, selectedFrom = line, nil, nil
             if wowheadPopup:IsShown() then wowheadPopup:Open(line) end
         end
-        UI.Toggle(craftView, not gatherMode)
-        UI.Toggle(gatherView, gatherMode)
-        if gatherMode then
-            gatherView:Refresh()
+        local isGather = Gather.IsPure(line)
+        UI.Toggle(craftView, not isGather)
+        UI.Toggle(gatherView, isGather)
+        if isGather then
+            wowheadPopup:Hide()
+            gatherView:Refresh(line)
             return
         end
         local state = line ~= UI.FAVOURITES and TradeSkill.State(line)
@@ -376,34 +380,22 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         if #excluded > 0 then table.insert(values, { heading = true }) end
         for _, entry in ipairs(excluded) do table.insert(values, entry) end
 
-        local found, first
+        local found, byFrom, first
         for _, step in ipairs(values) do
             if selected and selected.excluded and step.excluded == selected.excluded then selected = step end
+            if selectedFrom and step.from == selectedFrom and step.recipe then byFrom = byFrom or step end
             found = found or step == selected
             first = first or (step.recipe or step.gap or step.rank) and step
         end
-        if not found then selected = first end
+        if not found then selected = byFrom or first end
 
         if selected and selected.recipe then
             local at
             for i, step in ipairs(values) do if step == selected then at = i; break end end
             if at then
-                local parts = {}
-                if selected.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(selected.learn)), C.vendor)) end
-                if selected.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
-                table.insert(parts, L["Costs: %s"]:format(money(selected.cost or 0)))
-                if selected.save and selected.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(selected.save)) end
-                local rows = { { detail = selected, text = table.concat(parts, "   ") } }
-                local fishHint = Gather.RecipeFishHint(selected.recipe, PF.Game.Character.Side())
-                if fishHint and #fishHint.zones > 0 then
-                    local zn = {}
-                    for _, z in ipairs(fishHint.zones) do table.insert(zn, (Locales.Name("places", z))) end
-                    table.insert(rows, { detail = selected, text = UI.Paint(L["%s (%d): %s"]:format(Locales.Name("professions", 356), fishHint.skill, table.concat(zn, ", ")), C.enough) })
+                for i, entry in ipairs(UI.BuildPlanStepDetails(line, selected)) do
+                    table.insert(values, at + i, entry)
                 end
-                for item, count in Recipes.Reagents(selected.recipe) do
-                    table.insert(rows, { detail = selected, item = item, need = count * (selected.crafts or 1) })
-                end
-                for i, entry in ipairs(rows) do table.insert(values, at + i, entry) end
             end
         elseif selected and selected.gap and line == 186 then
             local at, miningNodes = nil, Gather.MiningGapNodes(selected.from, selected.to, PF.Game.Character.Side())
@@ -479,13 +471,6 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         urlBtn:SetWidth(math.max(62, urlBtn.label:GetStringWidth() + 16))
         urlBtn:SetActive(wowheadPopup:IsShown())
 
-        gatherBtn.label:SetText(L["Gather"])
-        gatherBtn.hint = L["Levelling 1-450 for Herbalism, Skinning and Fishing"]
-        gatherBtn:SetWidth(math.max(54, gatherBtn.label:GetStringWidth() + 16))
-        gatherBtn:SetActive(false)
-        gatherBtn:ClearAllPoints()
-        gatherBtn:SetPoint("RIGHT", hasPlan and stockBtn or shopBtn, hasPlan and "LEFT" or "RIGHT", hasPlan and -G.space or 0, 0)
-
         stockBtn.label:SetText(L["Use stock"])
         stockBtn.hint = L["Use reagents already in bags and bank first"]
         stockBtn:SetWidth(math.max(82, stockBtn.label:GetStringWidth() + 16))
@@ -499,7 +484,6 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         UI.Toggle(wowheadBtn, hasPlan)
         UI.Toggle(fishBtn, showFish)
         UI.Toggle(urlBtn, hasGuideUrl)
-        UI.Toggle(gatherBtn, true)
         UI.Toggle(stockBtn, hasPlan)
         UI.Toggle(infoBtn, hasPlan)
         UI.Toggle(shopBtn, hasPlan)
@@ -543,8 +527,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         excludeBtn.label:SetText(back and L["Return recipe"] or L["Exclude"])
         excludeBtn.hint = back and L["Plan with this recipe again"] or L["Plan without this recipe"]
         excludeBtn:SetUsable(back or usable and not selected.tool)
-        returnBtn.label:SetText(L["Return: %d"]:format(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) or 0))
-        returnBtn:SetUsable(line ~= UI.FAVOURITES and Plan.ExcludedCount(line) > 0)
+        local resetN = line ~= UI.FAVOURITES and (Plan.ExcludedCount(line) + Plan.ChosenCount(line)) or 0
+        returnBtn.label:SetText(L["Return: %d"]:format(resetN))
+        returnBtn:SetUsable(resetN > 0)
         showBtn.label:SetText(L["Show recipe"])
         showBtn:SetUsable(usable or back)
         addBtn.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])

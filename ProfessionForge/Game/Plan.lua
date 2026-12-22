@@ -135,6 +135,7 @@ function Plan.For(line)
             HasTool = hasTool,
             HasItem = hasItem,
             excluded = excluded,
+            chosen = Core.char.chosen and Core.char.chosen[line] or nil,
             cap = math.max(cap, 75),
         }
         cache.key = key
@@ -287,6 +288,76 @@ function Plan.Shopping(line, stage)
         if entry.missing > 0 then missing[entry.item] = entry.missing end
     end
     return missing, take
+end
+
+-- Manually pins an alternative recipe for skill range [from, to) on a profession.
+function Plan.Choose(line, from, to, recipe)
+    Core.char.chosen = Core.char.chosen or {}
+    local list = Core.char.chosen[line] or {}
+    local kept = {}
+    for _, pin in ipairs(list) do
+        if pin.to <= from or pin.from >= to then table.insert(kept, pin) end
+    end
+    table.insert(kept, { from = from, to = to, recipe = recipe })
+    Core.char.chosen[line] = kept
+    Plan.stamp = (Plan.stamp or 0) + 1
+    Core.Emit("PLAN_CHANGED")
+end
+
+-- Clears manual alternative pin(s) overlapping [from, to), or all pins on `line` when `from` is nil.
+function Plan.ClearChoice(line, from, to)
+    local list = Core.char.chosen and Core.char.chosen[line]
+    if not list then return end
+    if not from then
+        Core.char.chosen[line] = nil
+    else
+        local kept = {}
+        for _, pin in ipairs(list) do
+            if pin.to <= from or pin.from >= to then table.insert(kept, pin) end
+        end
+        Core.char.chosen[line] = #kept > 0 and kept or nil
+    end
+    Plan.stamp = (Plan.stamp or 0) + 1
+    Core.Emit("PLAN_CHANGED")
+end
+
+function Plan.ChosenCount(line)
+    local list = Core.char.chosen and Core.char.chosen[line]
+    return list and #list or 0
+end
+
+-- Estimates crafts, gold cost and owned-stock crafts if `altId` is used for skill range [from, to).
+function Plan.AltSummary(line, altId, from, to)
+    local crafts, last = 0, from
+    for s = from, to - 1 do
+        local ch = Levelling.Chance(altId, s)
+        if ch > 0 then
+            crafts = crafts + 1 / ch
+            last = s + 1
+        end
+    end
+    crafts = math.max(1, math.ceil(crafts - 0.001))
+    local useStock = Core.Option("planUseStock") == true
+    local rawMode = Core.Option("planMode") or "cheap"
+    local isFish = rawMode == "fish" and line == 185
+    local cost, stockCrafts = 0, nil
+    for item, count in Recipes.Reagents(altId) do
+        local own = Bags.CountWithBank(item)
+        local can = math.floor(own / count)
+        stockCrafts = stockCrafts and math.min(stockCrafts, can) or can
+        local need = count * crafts
+        local buy = useStock and math.max(0, need - own) or need
+        local isRawFish = isFish and PF.Data.gather and PF.Data.gather[item] and PF.Data.gather[item].fish ~= nil
+        if buy > 0 and not isRawFish then
+            cost = cost + buy * (Prices.Item(item, 0, nil, line) or 0)
+        end
+    end
+    local prod = not Recipes.IsEnchant(altId) and Recipes.Product(altId)
+    if prod and not isFish then
+        local minM, maxM = Recipes.Made(altId)
+        cost = cost - (Prices.MerchantPays(prod) or 0) * ((minM + maxM) / 2) * crafts
+    end
+    return crafts, cost, stockCrafts or 0, last
 end
 
 -- Excluded recipes are left out of the plan of their profession.

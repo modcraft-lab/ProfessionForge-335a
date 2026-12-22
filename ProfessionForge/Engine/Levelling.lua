@@ -38,20 +38,39 @@ end
 -- How many active recipes use each reagent across all professions (built once from PF.Data.recipes).
 -- Items used by <= 2 recipes, not sold by merchants and not crafted (e.g. Jaggal/Shadow Pearls, obscure drops) are scarce.
 local reagentUses
+local function ensureReagentUses()
+    if reagentUses then return reagentUses end
+    reagentUses = {}
+    for id in pairs(PF.Data.recipes) do
+        for reagent in Recipes.Reagents(id) do
+            reagentUses[reagent] = (reagentUses[reagent] or 0) + 1
+        end
+    end
+    return reagentUses
+end
 local function isScarce(item)
     if PF.Data.goods and PF.Data.goods[item] then return false end
     if Recipes.Maker(item) then return false end
-    if not reagentUses then
-        reagentUses = {}
-        for id in pairs(PF.Data.recipes) do
-            for reagent in Recipes.Reagents(id) do
-                reagentUses[reagent] = (reagentUses[reagent] or 0) + 1
+    local uses = ensureReagentUses()
+    local info = PF.Data.items[item]
+    if info and info[3] == 12 then return true end -- quest-class drops (Black Diamond, etc.)
+    return (uses[item] or 0) <= 2
+end
+
+-- Signature (rarest non-vendor) reagent of a recipe, used to diversify alternatives across distinct materials.
+function Levelling.PrimaryReagent(id)
+    local uses = ensureReagentUses()
+    local best, bestUses, fallback
+    for item in Recipes.Reagents(id) do
+        fallback = fallback or item
+        if not (PF.Data.goods and PF.Data.goods[item]) then
+            local u = uses[item] or 0
+            if not best or u < bestUses or (u == bestUses and item < best) then
+                best, bestUses = item, u
             end
         end
     end
-    local info = PF.Data.items[item]
-    if info and info[3] == 12 then return true end -- quest-class drops (Black Diamond, etc.)
-    return (reagentUses[item] or 0) <= 2
+    return best or fallback
 end
 
 local function avgMade(id)
@@ -190,14 +209,14 @@ end
 function Levelling.Plan(line, from, to, how)
     local candidates = {}
     for _, id in ipairs(Recipes.List(line)) do
-        if not how.excluded[id] and not Recipes.Cooldown(id) then
+        if not how.excluded[id] then
             local price, at, special, travel = how.Learn(id)
             if price then
                 local yellow, _, grey = Recipes.Thresholds(id)
                 local cost, guessed = how.Cost(id)
                 local stationPen = (Recipes.Focus(id) or 0) > 4 and FOCUS_PENALTY or 0
                 table.insert(candidates, {
-                    id = id, price = price, at = at, special = special,
+                    id = id, price = price, at = at, special = special, cd = Recipes.Cooldown(id),
                     travel = (travel or 0) + stationPen, reqCats = (Recipes.Tools(id)),
                     cost = cost, guessed = guessed, yellow = yellow, grey = grey,
                 })
@@ -396,44 +415,56 @@ function Levelling.Plan(line, from, to, how)
         end
         local activeProd = step and step.recipe and Levelling.Chance(step.recipe, skill) > 0
             and not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe) or nil
-        local scored, guideScored = {}, {}
+        local scored, guideScored, guideCds = {}, {}, {}
         local wantedSet, wantedToolCat
         if hasGuide then wantedSet, wantedToolCat = Guides.StepAt(line, skill, haveTool, toolCatOfItem, how.mode) end
+        local pinnedId
+        for _, pin in ipairs(how.chosen or {}) do
+            if skill >= pin.from and skill < pin.to then pinnedId = pin.recipe; break end
+        end
+        local pinnedEntry
         for _, c in ipairs(candidates) do
             if c.at <= skill and skill < c.grey then
                 local toolSetup = missingToolCost(c, skill)
                 if toolSetup ~= nil then
                     local chance = skill < c.yellow and 1 or (c.grey - skill) / (c.grey - c.yellow)
-                    local craftsNeeded = 1 / chance
-                    local hold = activeProd and c.id ~= step.recipe and activeProd or nil
-                    local netCost, guessed, grossBuy, scarceBuy, ownUsed = effectiveCost(c, craftsNeeded, hold)
-                    local learnCost = (learned[c.id] and 0 or (c.price + c.travel + (c.special and SPECIAL_PENALTY or 0))) + toolSetup
-                    local learn = learnCost / (c.grey - skill)
-                    local ownedCraft = useStock and ownUsed > 0 and grossBuy == 0
-                    local ownedBonus = ownedCraft and -30000 or (useStock and ownUsed > 0 and -10000 or 0)
-                    local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
-                    local greenGuard = craftsNeeded > 4 and GREEN_GUARD * (craftsNeeded - 4) * (craftsNeeded - 4) or 0
-                    local score
-                    if wowhead then
-                        local greenPen = chance < 0.5 and GUIDE_GREEN * (craftsNeeded - 2) or 0
-                        local switchCost = (step and step.recipe and c.id ~= step.recipe) and (ownedCraft and SWITCH_EFFORT or GUIDE_SWITCH) or 0
-                        score = GUIDE_CRAFT * craftsNeeded + greenPen + scarceBuy * RARE_PENALTY
-                            + math.max(netCost, 0) * 0.5 + ownedBonus + switchCost + learn
+                    if pinnedId and c.id == pinnedId then
+                        pinnedEntry = { c = c, chance = chance, pinned = true }
+                    end
+                    if c.cd then
+                        if wantedSet and wantedSet[c.id] then table.insert(guideCds, { c = c, chance = chance, order = wantedSet[c.id] }) end
                     else
-                        local scarceTie = (not how.auction or guessed) and scarceBuy * 15000 or 0
-                        local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
-                        score = math.max(netCost, 0) + extra + greenGuard + scarceTie + ownedBonus + EFFORT * craftsNeeded + switchCost + learn
+                        local craftsNeeded = 1 / chance
+                        local hold = activeProd and c.id ~= step.recipe and activeProd or nil
+                        local netCost, guessed, grossBuy, scarceBuy, ownUsed = effectiveCost(c, craftsNeeded, hold)
+                        local learnCost = (learned[c.id] and 0 or (c.price + c.travel + (c.special and SPECIAL_PENALTY or 0))) + toolSetup
+                        local learn = learnCost / (c.grey - skill)
+                        local ownedCraft = useStock and ownUsed > 0 and grossBuy == 0
+                        local ownedBonus = ownedCraft and -30000 or (useStock and ownUsed > 0 and -10000 or 0)
+                        local extra = guessed and GUESS_PENALTY * craftsNeeded or 0
+                        local greenGuard = craftsNeeded > 4 and GREEN_GUARD * (craftsNeeded - 4) * (craftsNeeded - 4) or 0
+                        local score
+                        if wowhead then
+                            local greenPen = chance < 0.5 and GUIDE_GREEN * (craftsNeeded - 2) or 0
+                            local switchCost = (step and step.recipe and c.id ~= step.recipe) and (ownedCraft and SWITCH_EFFORT or GUIDE_SWITCH) or 0
+                            score = GUIDE_CRAFT * craftsNeeded + greenPen + scarceBuy * RARE_PENALTY
+                                + math.max(netCost, 0) * 0.5 + ownedBonus + switchCost + learn
+                        else
+                            local scarceTie = (not how.auction or guessed) and scarceBuy * 15000 or 0
+                            local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
+                            score = math.max(netCost, 0) + extra + greenGuard + scarceTie + ownedBonus + EFFORT * craftsNeeded + switchCost + learn
+                        end
+                        local entry = { c = c, chance = chance, score = score }
+                        if wantedSet and wantedSet[c.id] then
+                            local gSwitch = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
+                            local gScore = math.max(netCost, 0) + extra + greenGuard + EFFORT * craftsNeeded + gSwitch + learn
+                            table.insert(guideScored, {
+                                c = c, chance = chance, score = gScore,
+                                tier = ownedCraft and 0 or 1, order = wantedSet[c.id],
+                            })
+                        end
+                        table.insert(scored, entry)
                     end
-                    local entry = { c = c, chance = chance, score = score }
-                    if wantedSet and wantedSet[c.id] then
-                        local gSwitch = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
-                        local gScore = math.max(netCost, 0) + extra + greenGuard + EFFORT * craftsNeeded + gSwitch + learn
-                        table.insert(guideScored, {
-                            c = c, chance = chance, score = gScore,
-                            tier = ownedCraft and 0 or 1, order = wantedSet[c.id],
-                        })
-                    end
-                    table.insert(scored, entry)
                 end
             end
         end
@@ -451,32 +482,53 @@ function Levelling.Plan(line, from, to, how)
             end)
         end
         local guideChoice = guideScored[1]
-        local best = guideChoice or scored[1]
+        local best = pinnedEntry or guideChoice or scored[1]
         if not best then
             if not (step and step.gap) then
                 step = { gap = true, from = skill, to = skill }
                 table.insert(plan, step)
             end
             step.to = skill + 1
-        elseif guideChoice and wantedToolCat and ensureToolCat(wantedToolCat, skill, {}) then
+        elseif not pinnedEntry and guideChoice and wantedToolCat and ensureToolCat(wantedToolCat, skill, {}) then
             step = nil
         elseif not ensureRecipeTools(best.c.id, skill) then
             local c = best.c
-            if not (step and step.recipe == c.id) then
-                step = { recipe = c.id, from = skill, crafts = 0, cost = 0, unitCost = c.cost, others = {} }
+            if not (step and step.recipe == c.id and (step.pinned == true) == (best.pinned == true)) then
+                step = { recipe = c.id, from = skill, crafts = 0, cost = 0, unitCost = c.cost, others = {}, pinned = best.pinned or nil }
                 if not learned[c.id] and c.price > 0 then step.learn = c.price end
                 if not learned[c.id] and c.special then step.special = true end
-                local seenAlt = { [c.id] = true }
-                for _, poolList in ipairs(guideChoice and { guideScored, scored } or { scored }) do
-                    for _, alt in ipairs(poolList) do
-                        if not seenAlt[alt.c.id] and #step.others < 2 then
-                            seenAlt[alt.c.id] = true
-                            table.insert(step.others, alt.c.id)
-                        end
+                local seenAlt, seenSig = { [c.id] = true }, {}
+                local ownSig = Levelling.PrimaryReagent(c.id)
+                if ownSig then seenSig[ownSig] = true end
+                local function pushAlt(id, requireUniqueSig, limit)
+                    if seenAlt[id] or #step.others >= limit then return end
+                    local sig = Levelling.PrimaryReagent(id)
+                    if requireUniqueSig and sig and seenSig[sig] then return end
+                    seenAlt[id] = true
+                    if sig then seenSig[sig] = true end
+                    table.insert(step.others, id)
+                end
+                for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, true, 6) end
+                for _, alt in ipairs(scored) do
+                    if alt.chance >= 0.25 and alt.c.travel < FOCUS_PENALTY and (not alt.c.special or learned[alt.c.id]) then
+                        pushAlt(alt.c.id, true, 6)
                     end
+                end
+                for _, alt in ipairs(guideCds) do pushAlt(alt.c.id, false, 7) end
+                for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, false, 6) end
+                if #step.others == 0 then
+                    for _, alt in ipairs(scored) do pushAlt(alt.c.id, false, 3) end
                 end
                 learned[c.id] = true
                 table.insert(plan, step)
+            else
+                for _, alt in ipairs(guideCds) do
+                    if alt.c.id ~= step.recipe then
+                        local exists = false
+                        for _, id in ipairs(step.others) do if id == alt.c.id then exists = true; break end end
+                        if not exists then step.others[math.min(#step.others + 1, 7)] = alt.c.id end
+                    end
+                end
             end
             step.to = skill + 1
             local craftsNeeded = 1 / best.chance

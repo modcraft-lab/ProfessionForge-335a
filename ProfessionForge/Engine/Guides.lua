@@ -234,15 +234,16 @@ local GUIDES = {
             { 335, 38068 },
             { 340, { 28905, 28914, 28917, 28936, 28948, 28953 } },
             { 350, { 31052, 31051 } },
-            -- All 6 Northrend uncommon gems (Bloodstone, Sun Crystal, Shadow Crystal, Huge Citrine, Dark Jade, Chalcedony).
-            { 395, { 53831, 53852, 53859, 53872, 53894, 53934 } },
-            -- Northrend green-gem rings/necklaces (2x Crystallized Earth + 1x uncommon gem).
-            { 405, { 56193, 56194, 58141, 58142 } },
+            -- All 6 Northrend uncommon gems (Bloodstone, Huge Citrine, Sun Crystal, Dark Jade, Chalcedony, Shadow Crystal).
+            { 395, { 53831, 53872, 53852, 53894, 53934, 53859 } },
+            -- Northrend green-gem rings/necklaces (Bloodstone Band, Crystal Citrine Necklace, Crystal Chalcedony Amulet, Sun Rock Ring).
+            { 400, { 56193, 56194, 58141, 58142 } },
             -- Stoneguard Band / Shadowmight Ring + all 6 Northrend rare gems.
             { 420, { 58145, 58146, 53947, 53953, 53956, 53969, 53989, 54007 } },
-            -- Meta diamonds (Skyflare / Earthsiege) + Titanium rings/amulets (Dream Signet, Emerald Choker, Sky Sapphire Amulet, Runed Mana Band, Scarlet Signet).
-            { 440, { 56197, 55386, 55399, 64725, 64726, 64727, 64728 } },
-            { 450, { 64726, 55386, 55399, 56197, 64725, 64727, 64728 } },
+            -- Meta diamonds (Persistent/Powerful Earthsiege, Swift/Tireless Skyflare) + Titanium rings/amulets.
+            { 440, { 55402, 55399, 55394, 55386, 56197, 64725, 64726, 64727, 64728 } },
+            -- Meta diamonds, Titanium rings/amulets, plus optional 20h-CD Icy Prism (shown as alternative, never auto-picked).
+            { 450, { 55402, 55399, 55394, 55386, 64726, 56197, 64725, 64727, 64728, 62242 } },
         },
     },
     [165] = {
