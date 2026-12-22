@@ -2880,11 +2880,12 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     equal(new350.recipe, BLOODSTONE_REC, "Clicking Bloodstone alternative switches 350-375 to Bloodstone")
     assert(new350.pinned, "Manually chosen step is marked pinned")
     equal(new375.recipe, SHADOW_REC, "Next range 375-395 stays independent on Shadow Crystal")
-    assert(Client.Visible(PF.L["Chosen manually"]), "Pinned step displays Chosen manually header")
-    assert(Client.Visible(PF.L["Reset to auto"]), "Pinned step displays one-click Reset to auto")
+    assert(Client.Visible(PF.L["Chosen manually (click — auto)"]), "Pinned step displays Chosen manually header")
+    assert(Client.Visible(PF.L["Stock"]), "Alternatives header labels Stock column")
+    assert(Client.Visible(PF.L["Reagents"]), "Alternatives header labels Reagents purchase column")
 
     -- Clicking the Chosen manually header resets 350-375 back to automatic cheapest (Shadow Crystal).
-    click(assert(Client.Visible(PF.L["Chosen manually"])).parent)
+    click(assert(Client.Visible(PF.L["Chosen manually (click — auto)"])).parent)
     local resetPlan = Plan.For(JC)
     for _, s in ipairs(resetPlan) do
         if s.from == 350 then equal(s.recipe, SHADOW_REC, "Reset to auto restores Shadow Crystal on 350-375") end

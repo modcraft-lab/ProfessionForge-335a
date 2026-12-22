@@ -5,8 +5,8 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local STAGE_W = 236 -- left rank-stages pane (Concept 3)
-local ROUTE_W = 460 -- middle metro-route pane (Concept 5); right materials pane takes G.column = 348 (236+8+460+8+348 = 1060)
+local STAGE_W = 176 -- compact left rank-stages pane
+local ROUTE_W = 520 -- generous middle metro-route pane; right materials pane takes G.column = 348 (176+8+520+8+348 = 1060)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H = 66    -- summary + mode switches + 1-450 skill ruler across the full width; 66 + G.gap(8) = 74 -> 464 px panes
@@ -453,7 +453,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             local priceTag = isFish and "" or (auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
                 or UI.Paint(L[", rough prices"], C.muted))
             local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[", Wowhead guide"], C.title) or ""
-            cost:SetText((total >= 0 and L["about %s"] or L["profit about %s"]):format(money(math.abs(total))) .. modeTag .. priceTag)
+            cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(money(math.abs(total))) .. modeTag .. priceTag)
             empty:SetText("")
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
         end

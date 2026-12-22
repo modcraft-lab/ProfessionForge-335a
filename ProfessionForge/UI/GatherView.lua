@@ -4,8 +4,8 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local STAGE_W = 236
-local ROUTE_W = 460
+local STAGE_W = 176
+local ROUTE_W = 520
 local TOP_H = 66
 local RULER_Y = -35
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }

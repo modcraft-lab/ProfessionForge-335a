@@ -509,7 +509,7 @@ function UI.BuildPlanStepDetails(line, step)
     local parts = {}
     if step.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(step.learn)), C.vendor)) end
     if step.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
-    table.insert(parts, L["Costs: %s"]:format(money(step.cost or 0)))
+    table.insert(parts, L["Reagent cost for step: %s"]:format(UI.CompactMoney(step.cost or 0)))
     if step.save and step.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(step.save)) end
     local rows = { { detail = step, text = table.concat(parts, "   ") } }
     local fishHint = Gather.RecipeFishHint(step.recipe, PF.Game.Character.Side())
@@ -556,15 +556,7 @@ function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
     elseif step.altRecipe then
         UI.SetIcon(row.icon, Recipes.Icon(step.altRecipe))
         local rName = Locales.Name("recipes", step.altRecipe)
-        local suffix = ""
-        if step.altCd and step.altCd > 0 then
-            suffix = UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor)
-        elseif step.altReagent then
-            local regName = UI.ItemName(step.altReagent)
-            if not Locales.Lower(rName):find(Locales.Lower(regName), 1, true) then
-                suffix = UI.Paint(" (" .. regName .. ")", C.muted)
-            end
-        end
+        local suffix = step.altCd and step.altCd > 0 and UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor) or ""
         local c = step.altCost or 0
         row.count:SetText(c >= 0 and UI.CompactMoney(c) or UI.Paint("-" .. UI.CompactMoney(-c), C.enough))
         row.count:SetTextColor(unpack(C.text))
@@ -574,18 +566,17 @@ function UI.PaintPlanDetailRow(row, step, covered, lastPos, aheadColor)
         row.name:SetText(rName .. suffix)
         row.name:SetTextColor(unpack(C.text))
     elseif step.altHeader then
+        row.count:SetText(L["Reagents"])
+        row.count:SetTextColor(unpack(C.muted))
+        row.range:ClearAllPoints()
+        row.range:SetPoint("RIGHT", -78, 0)
+        row.range:SetWidth(60)
+        row.range:SetText(L["Stock"])
+        row.range:SetTextColor(unpack(C.muted))
         row.name:SetPoint("LEFT", 52, 0)
-        if step.pinned then
-            row.count:SetText(L["Reset to auto"])
-            row.count:SetTextColor(unpack(C.title))
-            row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
-            row.name:SetText(L["Chosen manually"])
-            row.name:SetTextColor(unpack(C.enough))
-        else
-            row.name:SetPoint("RIGHT", -6, 0)
-            row.name:SetText(L["Alternatives (click to switch):"])
-            row.name:SetTextColor(unpack(C.title))
-        end
+        row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
+        row.name:SetText(step.pinned and L["Chosen manually (click — auto)"] or L["Alternatives (click to switch):"])
+        row.name:SetTextColor(unpack(step.pinned and C.enough or C.title))
     else
         row.name:SetPoint("LEFT", 52, 0)
         row.name:SetPoint("RIGHT", -6, 0)

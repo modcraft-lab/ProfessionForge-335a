@@ -9,13 +9,6 @@ local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
 local CARD_H, CARD_GAP = 62, 4
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
-
--- Compact stage summary money (as in Concept 3): whole gold from 10g up, gold + silver from 1g to 10g.
-local function stageMoney(copper)
-    if copper >= 100000 then return UI.Money(math.floor(copper / 10000 + 0.5) * 10000) end
-    if copper >= 10000 then return UI.Money(math.floor(copper / 100 + 0.5) * 100) end
-    return UI.Money(copper)
-end
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
 local SEGMENT = {
     learn = { 0.54, 0.48, 0.11 }, profit = { 0.18, 0.48, 0.20 }, tool = { 0.60, 0.38, 0.12 },
@@ -176,30 +169,30 @@ function UI.RankCards(parent, onPick)
         card.fill:SetPoint("BOTTOMRIGHT", -1, 1)
 
         card.title = UI.Text(card, "GameFontNormalSmall", C.title)
-        card.title:SetPoint("TOPLEFT", 10, -8)
+        card.title:SetPoint("TOPLEFT", 7, -8)
         card.span = UI.Text(card, nil, C.muted, "RIGHT")
-        card.span:SetPoint("TOPRIGHT", -10, -9)
+        card.span:SetPoint("TOPRIGHT", -7, -9)
         card.span:SetText(low .. "–" .. high)
 
         card.check = card:CreateTexture(nil, "ARTWORK")
         card.check:SetTexture(UI.CHECK)
         card.check:SetWidth(12)
         card.check:SetHeight(12)
-        card.check:SetPoint("BOTTOMLEFT", 10, 13)
+        card.check:SetPoint("BOTTOMLEFT", 7, 13)
         card.meta = UI.Text(card, nil, C.muted)
         card.price = UI.Text(card, nil, C.text, "RIGHT")
-        card.price:SetPoint("BOTTOMRIGHT", -10, 13)
+        card.price:SetPoint("BOTTOMRIGHT", -7, 13)
 
         card.track = card:CreateTexture(nil, "ARTWORK")
         card.track:SetTexture(FLAT)
         card.track:SetVertexColor(0.16, 0.13, 0.09, 1)
         card.track:SetHeight(2)
-        card.track:SetPoint("BOTTOMLEFT", 10, 5)
-        card.track:SetPoint("BOTTOMRIGHT", -10, 5)
+        card.track:SetPoint("BOTTOMLEFT", 7, 5)
+        card.track:SetPoint("BOTTOMRIGHT", -7, 5)
         card.bar = card:CreateTexture(nil, "OVERLAY")
         card.bar:SetTexture(FLAT)
         card.bar:SetHeight(2)
-        card.bar:SetPoint("BOTTOMLEFT", 10, 5)
+        card.bar:SetPoint("BOTTOMLEFT", 7, 5)
 
         card:SetScript("OnClick", function()
             if card.disabledStage then
@@ -216,6 +209,9 @@ function UI.RankCards(parent, onPick)
             if self.passed then
                 GameTooltip:AddLine(L["This rank stage is already completed."], unpack(C.enough))
             else
+                if self.stageCost and self.stageCost > 0 then
+                    GameTooltip:AddLine(L["Reagent & training cost: %s"]:format(UI.Money(self.stageCost)), 1, 1, 1)
+                end
                 GameTooltip:AddLine(self.active and L["Click again to show the whole plan"]
                     or L["Click to filter route and materials to this rank"], 1, 1, 1, true)
             end
@@ -238,10 +234,11 @@ function UI.RankCards(parent, onPick)
     function box:Set(hasPlan, skill, stages, activeStage, readyCount, totalCount)
         title:SetText(L["Skill stages"])
         rangeHint:SetText("1–450")
-        local barMax = math.max(40, (parent:GetWidth() or 224) - 2 * G.margin - 20)
+        local barMax = math.max(40, (parent:GetWidth() or 176) - 2 * G.margin - 14)
         for i, card in ipairs(self.cards) do
             card.title:SetText(L[card.rankKey])
             local st = stages and stages[i] or { steps = 0, readySteps = 0, trainer = false, cost = 0 }
+            card.stageCost = st.cost
             local passed = hasPlan and skill >= card.high
             card.passed = passed
             card.disabledStage = not hasPlan or passed
@@ -250,7 +247,7 @@ function UI.RankCards(parent, onPick)
             UI.Toggle(card.check, passed)
             card.meta:ClearAllPoints()
             if not hasPlan then
-                card.meta:SetPoint("BOTTOMLEFT", 10, 13)
+                card.meta:SetPoint("BOTTOMLEFT", 7, 13)
                 card.meta:SetText("—")
                 card.meta:SetTextColor(unpack(C.muted))
                 card.price:SetText("")
@@ -264,7 +261,7 @@ function UI.RankCards(parent, onPick)
                 card.bar:SetVertexColor(unpack(C.enough))
                 card.bar:Show()
             else
-                card.meta:SetPoint("BOTTOMLEFT", 10, 13)
+                card.meta:SetPoint("BOTTOMLEFT", 7, 13)
                 if st.steps == 0 and not st.trainer then
                     card.meta:SetText(L["Gathering"])
                 else
@@ -273,7 +270,7 @@ function UI.RankCards(parent, onPick)
                 end
                 card.meta:SetTextColor(unpack(card.active and C.text or C.muted))
                 if st.steps > 0 or st.trainer then
-                    card.price:SetText(st.cost >= 0 and stageMoney(st.cost) or ("+" .. stageMoney(-st.cost)))
+                    card.price:SetText(st.cost >= 0 and UI.CompactMoney(st.cost) or ("+" .. UI.CompactMoney(-st.cost)))
                     card.price:SetTextColor(unpack(st.cost >= 0 and C.text or C.enough))
                 else
                     card.price:SetText("")
@@ -451,7 +448,7 @@ function UI.ShowPlanStepTooltip(row)
             GameTooltip:SetText((Locales.Name("recipes", step.altRecipe)), unpack(C.title))
             GameTooltip:AddLine(L["Click: use this recipe for skill %d-%d"]:format(step.altFrom, step.altTo), unpack(C.enough))
             GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.altFrom, step.altCoversTo or step.altTo, step.altCrafts or 1), 1, 1, 1)
-            GameTooltip:AddLine(L["Costs: %s"]:format(money(step.altCost or 0)), 1, 1, 1)
+            GameTooltip:AddLine(L["Reagent cost for step: %s"]:format(money(step.altCost or 0)), 1, 1, 1)
             if step.altCd and step.altCd > 0 then
                 GameTooltip:AddLine(L["Cooldown: %d h"]:format(math.floor(step.altCd / 3600 + 0.5)), unpack(C.vendor))
             end

@@ -454,7 +454,7 @@ function Levelling.Plan(line, from, to, how)
                             local switchCost = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
                             score = math.max(netCost, 0) + extra + greenGuard + scarceTie + ownedBonus + EFFORT * craftsNeeded + switchCost + learn
                         end
-                        local entry = { c = c, chance = chance, score = score }
+                        local entry = { c = c, chance = chance, score = score, scarce = scarceBuy, own = ownUsed }
                         if wantedSet and wantedSet[c.id] then
                             local gSwitch = (step and step.recipe and c.id ~= step.recipe) and SWITCH_EFFORT or 0
                             local gScore = math.max(netCost, 0) + extra + greenGuard + EFFORT * craftsNeeded + gSwitch + learn
@@ -508,16 +508,20 @@ function Levelling.Plan(line, from, to, how)
                     if sig then seenSig[sig] = true end
                     table.insert(step.others, id)
                 end
-                for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, true, 6) end
-                for _, alt in ipairs(scored) do
-                    if alt.chance >= 0.25 and alt.c.travel < FOCUS_PENALTY and (not alt.c.special or learned[alt.c.id]) then
-                        pushAlt(alt.c.id, true, 6)
+                if #guideScored > 0 then
+                    for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, true, 6) end
+                    for _, alt in ipairs(guideCds) do pushAlt(alt.c.id, false, 7) end
+                    for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, false, 6) end
+                else
+                    local bestScore = scored[1] and scored[1].score or 0
+                    local maxScore = math.max(bestScore * 3, bestScore + 500000)
+                    for _, alt in ipairs(scored) do
+                        if alt.chance >= 0.25 and alt.c.travel < FOCUS_PENALTY and alt.scarce == 0
+                            and (not alt.c.special or learned[alt.c.id])
+                            and ((alt.own or 0) > 0 or alt.score <= maxScore) then
+                            pushAlt(alt.c.id, true, 5)
+                        end
                     end
-                end
-                for _, alt in ipairs(guideCds) do pushAlt(alt.c.id, false, 7) end
-                for _, alt in ipairs(guideScored) do pushAlt(alt.c.id, false, 6) end
-                if #step.others == 0 then
-                    for _, alt in ipairs(scored) do pushAlt(alt.c.id, false, 3) end
                 end
                 learned[c.id] = true
                 table.insert(plan, step)
