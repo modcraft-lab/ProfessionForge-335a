@@ -74,7 +74,7 @@ function VendorHints.MerchantScan()
                         faction = pat.faction, standing = pat.standing,
                     } or { skill = 0, level = 0 }
                     local missing = Sources.Missing(src, Character.ForProfession(line))
-                    local canLearn = missing == nil and usable ~= false
+                    local canLearn = missing == nil and (usable and true or false)
                     local limited = available and available > 0 or false
                     local entry = {
                         slot = i, item = itemID, recipe = recipe, line = line,

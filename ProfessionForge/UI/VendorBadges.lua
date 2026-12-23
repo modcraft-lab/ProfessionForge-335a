@@ -42,6 +42,7 @@ end
 local function updateMerchantSlots(scan)
     clearSlotMarks()
     if not scan or scan.total == 0 or not Core.Option("vendorHints") then return end
+    if MerchantFrame and MerchantFrame.selectedTab == 2 then return end
     local perPage = MERCHANT_ITEMS_PER_PAGE or 10
     local page = (MerchantFrame and MerchantFrame.page) or 1
     local offset = (page - 1) * perPage
@@ -105,6 +106,9 @@ local function updateMerchant()
         hooksecurefunc("MerchantFrame_UpdateMerchantInfo", function()
             if VendorHints.MerchantOpen() then updateMerchantSlots(VendorHints.MerchantScan()) end
         end)
+        if type(MerchantFrame_UpdateBuybackInfo) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateBuybackInfo", clearSlotMarks)
+        end
     end
 end
 

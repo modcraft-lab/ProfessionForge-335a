@@ -436,6 +436,10 @@ function UI.OpenProfession(line, recipe, showUnknown)
     else
         lastCraftLine = line
         Core.char.profession = line
+        if recipe then
+            window.settings:Hide()
+            Core.char.tab = "craft"
+        end
     end
     window:Show()
     refreshHeader()

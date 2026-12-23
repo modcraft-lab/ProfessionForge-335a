@@ -565,7 +565,7 @@ function UI.RecipesView(parent)
     function view:SetProfession(line, recipe, showUnknown)
         if line ~= profession then specFilter = nil end
         profession = line
-        if showUnknown and scope == "Known" then scope = "Unknown" end
+        if showUnknown and (scope or (TradeSkill.State(profession) and "Known" or "All")) == "Known" then scope = "Unknown" end
         if not recipe then wipe(history) end
         if recipe then select(recipe) end
         refresh()

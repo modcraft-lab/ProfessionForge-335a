@@ -14,7 +14,10 @@ local PIN_SIZE = 18
 local pins = {}
 local hooked = false
 
+local function mapTooltip() return WorldMapTooltip or GameTooltip end
+
 local function closeFullscreenMap()
+    if InCombatLockdown() then return end
     if WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame.GetFrameStrata and WorldMapFrame:GetFrameStrata() == "FULLSCREEN" then
         if ToggleFrame then ToggleFrame(WorldMapFrame) else WorldMapFrame:Hide() end
     end
@@ -23,14 +26,15 @@ end
 local function onPinEnter(self)
     local group = self.group
     if not group or #group.npcs == 0 then return end
-    GameTooltip:SetOwner(self, group.x > 55 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+    local tip = mapTooltip()
+    tip:SetOwner(self, group.x > 55 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
     for idx, entry in ipairs(group.npcs) do
         local npcName = Locales.Name("npcs", entry.npc)
         if idx == 1 then
-            GameTooltip:SetText(npcName, unpack(C.title))
+            tip:SetText(npcName, unpack(C.title))
         else
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(npcName, unpack(C.title))
+            tip:AddLine(" ")
+            tip:AddLine(npcName, unpack(C.title))
         end
         local shown = math.min(#entry.list, 6)
         for i = 1, shown do
@@ -40,19 +44,19 @@ local function onPinEnter(self)
             local right = r.skill > 0 and (prof .. " (" .. r.skill .. ")") or prof
             if r.limited then right = right .. " · " .. L["Limited stock"] end
             local col = r.canLearn and C.enough or C.vendor
-            GameTooltip:AddDoubleLine(rName, right, col[1], col[2], col[3], C.muted[1], C.muted[2], C.muted[3])
+            tip:AddDoubleLine(rName, right, col[1], col[2], col[3], C.muted[1], C.muted[2], C.muted[3])
         end
         if #entry.list > shown then
-            GameTooltip:AddLine(L["and %d more"]:format(#entry.list - shown), unpack(C.muted))
+            tip:AddLine(L["and %d more"]:format(#entry.list - shown), unpack(C.muted))
         end
     end
-    GameTooltip:AddLine(string.format("%.1f, %.1f", group.x, group.y), unpack(C.muted))
-    GameTooltip:AddLine(L["Click: open in ProfessionForge"], unpack(C.enough))
-    GameTooltip:Show()
+    tip:AddLine(string.format("%.1f, %.1f", group.x, group.y), unpack(C.muted))
+    tip:AddLine(L["Click: open in ProfessionForge"], unpack(C.enough))
+    tip:Show()
 end
 
 local function onPinLeave()
-    GameTooltip:Hide()
+    mapTooltip():Hide()
 end
 
 local function onPinClick(self)
@@ -129,6 +133,7 @@ local function refresh()
     local mapFile = GetMapInfo and GetMapInfo() or nil
     releaseAll()
     if type(mapFile) ~= "string" or mapFile == "" then return end
+    if GetCurrentMapDungeonLevel and (GetCurrentMapDungeonLevel() or 0) > 1 then return end
     local w, h = canvas:GetWidth() or 0, canvas:GetHeight() or 0
     if w <= 0 or h <= 0 then return end
 
