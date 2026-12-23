@@ -28,7 +28,35 @@ Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556
 
 ## Screenshots
 
-> Release screenshots are being added to [`docs/screenshots/`](docs/screenshots/README.md).
+| Craft & Queue (6 reagent sources) | 1–450 Leveling with clickable alternatives (`+N alt.`) |
+| :---: | :---: |
+| ![Craft and Queue](docs/screenshots/02-craft-queue.jpg) | ![Leveling with alternatives](docs/screenshots/07-levelling-alternatives.jpg) |
+
+| Cooking `+ Fishing` synergy | Gathering 1–450 (farming zones & paired professions) |
+| :---: | :---: |
+| ![Cooking + Fishing](docs/screenshots/08-levelling-cooking-fishing.jpg) | ![Fishing 1-450](docs/screenshots/09-gathering-fishing.jpg) |
+
+| World Map unlearned recipe pins | Settings & cross-account sync |
+| :---: | :---: |
+| ![World Map pins](docs/screenshots/16-worldmap-pins.jpg) | ![Settings and sync](docs/screenshots/17-settings-sync.jpg) |
+
+<details>
+<summary>More screenshots (merchant buy, unlearned badges, cooldowns, specializations, checklist)</summary>
+
+| Merchant: one-click Buy reagents & Shopping list | Merchant: unlearned recipe badge & icons |
+| :---: | :---: |
+| ![Merchant buy](docs/screenshots/06-merchant-buy.jpg) | ![Vendor unlearned recipes](docs/screenshots/15-vendor-unlearned.jpg) |
+
+| Specializations & quest chain | Standalone plan materials & alternatives |
+| :---: | :---: |
+| ![Specializations](docs/screenshots/14-specializations.jpg) | ![Plan materials](docs/screenshots/12-plan-materials.jpg) |
+
+| Queue & Shopping list | Profession rail ready-cooldown tooltip |
+| :---: | :---: |
+| ![Queue and shopping](docs/screenshots/05-queue-shopping.jpg) | ![Cooldown tooltip](docs/screenshots/03-cooldown-tooltip.jpg) |
+
+Full 17-screenshot index: [`docs/screenshots/`](docs/screenshots/README.md).
+</details>
 
 ---
 

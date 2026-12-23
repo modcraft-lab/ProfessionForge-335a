@@ -28,7 +28,35 @@
 
 ## Скріншоти
 
-> Добірка скріншотів додається в [`docs/screenshots/`](docs/screenshots/README.md).
+| Крафт і черга (6 джерел реагентів) | Прокачка 1–450 з вибором альтернатив (`+N alt.`) |
+| :---: | :---: |
+| ![Крафт і черга](docs/screenshots/02-craft-queue.jpg) | ![Прокачка з альтернативами](docs/screenshots/07-levelling-alternatives.jpg) |
+
+| Синергія Кулінарії `+ Fishing` | Прокачка збиральної професії (зони й парні профи) |
+| :---: | :---: |
+| ![Кулінарія + Рибальство](docs/screenshots/08-levelling-cooking-fishing.jpg) | ![Рибальство 1-450](docs/screenshots/09-gathering-fishing.jpg) |
+
+| Мітки невивчених рецептів на карті світу | Налаштування й між-акаунтна синхронізація |
+| :---: | :---: |
+| ![Карта світу](docs/screenshots/16-worldmap-pins.jpg) | ![Налаштування і синхронізація](docs/screenshots/17-settings-sync.jpg) |
+
+<details>
+<summary>Більше скріншотів (закупівля, торговці, КД, спеціалізації, план матеріалів)</summary>
+
+| Торговець: кнопка закупівлі й список | Торговець: позначка невивчених рецептів |
+| :---: | :---: |
+| ![Закупівля в торговця](docs/screenshots/06-merchant-buy.jpg) | ![Невивчені рецепти в торговця](docs/screenshots/15-vendor-unlearned.jpg) |
+
+| Спеціалізації та квести | План матеріалів + альтернативи |
+| :---: | :---: |
+| ![Спеціалізації](docs/screenshots/14-specializations.jpg) | ![План матеріалів](docs/screenshots/12-plan-materials.jpg) |
+
+| Черга і список закупок | Підказка готового КД на рейці |
+| :---: | :---: |
+| ![Черга і закупки](docs/screenshots/05-queue-shopping.jpg) | ![Готовий КД](docs/screenshots/03-cooldown-tooltip.jpg) |
+
+Усі 17 скріншотів: [`docs/screenshots/`](docs/screenshots/README.md).
+</details>
 
 ---
 
