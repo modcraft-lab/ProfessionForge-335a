@@ -23,7 +23,7 @@ end
 local function onPinEnter(self)
     local group = self.group
     if not group or #group.npcs == 0 then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetOwner(self, group.x > 55 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
     for idx, entry in ipairs(group.npcs) do
         local npcName = Locales.Name("npcs", entry.npc)
         if idx == 1 then
