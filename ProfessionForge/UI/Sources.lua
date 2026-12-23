@@ -176,7 +176,7 @@ function UI.AltStockCells(row)
     return cells
 end
 
-local OFFER_W, RATIO_W, SHORT_W, CHECK_W, BADGE_STEP = 62, 54, 34, 16, 44
+local OFFER_W, RATIO_W, SHORT_W, CHECK_W, BADGE_STEP = 60, 50, 34, 14, 40
 
 -- Unified icon-based material readiness cells on fixed tabular right-side columns (Plan checklist, Shopping, Queue, Specs).
 -- Every ratio, ready checkmark, merchant price and source icon aligns vertically across rows without horizontal shifts.

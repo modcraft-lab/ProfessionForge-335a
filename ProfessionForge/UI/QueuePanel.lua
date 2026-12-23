@@ -181,6 +181,27 @@ function UI.QueuePanel(parent, onOpen)
         secondary.Skip.hint = L["Move this craft to the end of the queue"]
         secondary.Skip:SetUsable(not crafting and nextRow ~= nil and #entries > 1)
     end
+    local TOOL_KEYS = { "Up", "Down", "-", "+", "Remove" }
+    local SEC_KEYS = { "Shopping list", "Skip" }
+    local function fitRow(row, keys, y, inner)
+        local w = (inner - (#keys - 1) * G.space) / #keys
+        for i, k in ipairs(keys) do
+            local b = row[k]
+            b:SetWidth(w)
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", G.margin + (i - 1) * (w + G.space), y)
+        end
+    end
+    function panel:SetColumnWidth(w)
+        local inner = math.max(240, w - 2 * G.margin)
+        self:SetWidth(w)
+        empty:SetWidth(inner - 32)
+        status:SetWidth(inner - 8)
+        go:SetWidth(inner)
+        progress:SetWidth(inner)
+        fitRow(tools, TOOL_KEYS, 206, inner)
+        fitRow(secondary, SEC_KEYS, G.upper, inner)
+    end
     panel.Refresh = refresh
     return panel
 end

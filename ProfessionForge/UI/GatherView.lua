@@ -4,10 +4,8 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local ROUTE_W = 584
-local TOP_H = 104
-local RULER_Y = -34
-local CARDS_Y = -52
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 512, 464, 384
+local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local GATHER_COLOR = { 0.30, 0.78, 0.66 }
 local AHEAD = { 0.29, 0.235, 0.13 }
@@ -41,8 +39,8 @@ end
 function UI.GatherView(parent, onJumpCraft)
     local view = CreateFrame("Frame", nil, parent)
     local activeLine = Gather.PURE_LINES[1]
-    local selectedStage, lastStage, selectedStep, plan = nil, nil, nil, {}
-    local refresh, list
+    local selectedStage, lastStage, selectedStep, plan, routeW = nil, nil, nil, {}, ROUTE_DEF
+    local refresh, list, layoutPanes
 
     local topBar = UI.Panel(view)
     topBar:SetPoint("TOPLEFT", 0, 0)
@@ -71,11 +69,10 @@ function UI.GatherView(parent, onJumpCraft)
         refresh()
     end, CARDS_Y)
 
-    -- Left column (564 px): Gathering 1-450 metro route climbing bottom-to-top.
     local routePane = UI.Panel(view)
     routePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
     routePane:SetPoint("BOTTOMLEFT", 0, 0)
-    routePane:SetWidth(ROUTE_W)
+    routePane:SetWidth(routeW)
     local routeTitle = UI.Text(routePane, "GameFontNormal", C.title)
     routeTitle:SetPoint("TOPLEFT", 12, -10)
 
@@ -122,7 +119,7 @@ function UI.GatherView(parent, onJumpCraft)
             row.range:SetWidth(0)
             row.range:SetText(first and first.where or "")
             local countW = math.ceil(row.count:GetStringWidth()) + 14
-            local avail = math.max(120, (row:GetWidth() or (ROUTE_W - 2 * G.margin - 12)) - 32 - countW - 8)
+            local avail = math.max(120, (row:GetWidth() or (routeW - 2 * G.margin - 12)) - 32 - countW - 8)
             local nameW = math.ceil(row.name:GetStringWidth()) + 4
             local whereW = math.ceil(row.range:GetStringWidth()) + 4
             row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))
@@ -152,13 +149,38 @@ function UI.GatherView(parent, onJumpCraft)
     end)
     list:SetPoint("TOPLEFT", G.margin, -32)
     list:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
-    local empty = UI.Lines(list, ROUTE_W - 60, nil, C.muted, "CENTER")
+    local empty = UI.Lines(list, routeW - 60, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -60)
 
-    -- Right column (488 px): Top farming zones + targets on top, Paired crafting professions on bottom.
     local rightPane = UI.Panel(view)
     rightPane:SetPoint("TOPLEFT", routePane, "TOPRIGHT", G.gap, 0)
     rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    local splitter = UI.Splitter(view, G.gap, "gatherSplitter", "Drag: resize columns", "Right click: default size",
+        function() return routeW end,
+        function(dx, startW)
+            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 968)
+            local nextW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, math.floor(startW + dx + 0.5)))
+            if nextW == routeW then return end
+            Core.char.planRouteW = nextW
+            layoutPanes(true)
+        end,
+        function() refresh() end,
+        function()
+            Core.char.planRouteW = nil
+            layoutPanes(false)
+            refresh()
+        end)
+    splitter:SetPoint("TOPLEFT", routePane, "TOPRIGHT", 0, 0)
+    splitter:SetPoint("BOTTOMLEFT", routePane, "BOTTOMRIGHT", 0, 0)
+
+    layoutPanes = function()
+        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 968) + 0.5))
+        routeW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, Core.char.planRouteW or ROUTE_DEF))
+        routePane:SetWidth(routeW)
+        rankCards:Layout(totalW)
+        empty:SetWidth(routeW - 60)
+    end
 
     local zoneTitle = UI.Text(rightPane, "GameFontNormal", C.title)
     zoneTitle:SetPoint("TOPLEFT", 12, -10)
@@ -277,6 +299,7 @@ function UI.GatherView(parent, onJumpCraft)
         topHint:SetText(L["Click a stage above to filter zones and targets"])
 
         local stages = Gather.StageStats(plan)
+        layoutPanes()
         rankCards:Set(#plan > 0, from, stages, selectedStage)
         UI.Toggle(allBtn, #plan > 0)
         if #plan > 0 then
@@ -339,6 +362,7 @@ function UI.GatherView(parent, onJumpCraft)
         selectedStage, selectedStep = nil, nil
         refresh()
     end
+    function view:Layout() layoutPanes() end
     function view:Refresh(gLine) refresh(gLine) end
     return view
 end

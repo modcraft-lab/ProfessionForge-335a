@@ -6,7 +6,7 @@ local Queue, Plan, Shopping, Bags, Storage = PF.Game.Queue, PF.Game.Plan, PF.Gam
 -- The list opens by itself in these places.
 local OPENS = { merchant = "shopAtMerchant", bank = "shopAtBank", auction = "shopAtAuction" }
 local DEF_W, DEF_H = G.column + 2 * G.margin, 436
-local MIN_W, MIN_H, MAX_W, MAX_H = DEF_W, 260, 640, 720
+local MIN_W, MIN_H, MAX_W, MAX_H = 340, 260, 640, 720
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local window

@@ -6,7 +6,7 @@ local Levelling = PF.Engine.Levelling
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
-local CARD_W, CARD_H, CARD_GAP = 182, 44, 4 -- 6 * 182 + 5 * 4 = 1112 px inside 1132 px topBar (10 px left/right margin)
+local CARD_W, CARD_H, CARD_GAP = 154, 44, 4 -- responsive 6-card strip aligned beneath the 1-450 SkillRuler
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
@@ -121,7 +121,7 @@ end
 -- 6 cards x 170 px + 5 x 4 px gaps = 1040 px, matching the ruler's 10 px left/right margins inside the 1060 px topBar.
 -- Clicking a non-passed rank filters the route & materials to that 75-point stage; clicking again restores the whole plan.
 function UI.RankCards(parent, onPick, yOffset)
-    local box = { cards = {} }
+    local box = { cards = {}, cardW = CARD_W }
     local topY = yOffset or -52
 
     local function paintCard(card)
@@ -217,8 +217,24 @@ function UI.RankCards(parent, onPick, yOffset)
         box.cards[i] = card
     end
 
+    function box:Layout(availW)
+        local w = math.max(700, availW or parent:GetWidth() or 968)
+        local cw = math.floor((w - 20 - (#RANKS - 1) * CARD_GAP) / #RANKS)
+        if cw == self.cardW then return end
+        self.cardW = cw
+        for i, card in ipairs(self.cards) do
+            card:SetWidth(cw)
+            card:ClearAllPoints()
+            card:SetPoint("TOPLEFT", 10 + (i - 1) * (cw + CARD_GAP), topY)
+            if card.barRatio and card.bar:IsShown() then
+                card.bar:SetWidth(math.max(1, math.floor(card.barRatio * (cw - 14) + 0.5)))
+            end
+        end
+    end
+
     function box:Set(hasPlan, skill, stages, activeStage)
-        local barMax = CARD_W - 14
+        self:Layout(parent:GetWidth())
+        local barMax = self.cardW - 14
         for i, card in ipairs(self.cards) do
             card.title:SetText(L[card.rankKey])
             local st = stages and stages[i] or { steps = 0, readySteps = 0, trainer = false, cost = 0 }
@@ -230,6 +246,7 @@ function UI.RankCards(parent, onPick, yOffset)
             card:SetAlpha(hasPlan and (passed and 0.82 or 1) or 0.45)
             UI.Toggle(card.check, passed)
             card.meta:ClearAllPoints()
+            card.barRatio = nil
             if not hasPlan then
                 card.meta:SetPoint("BOTTOMLEFT", 7, 10)
                 card.meta:SetText("—")
@@ -241,6 +258,7 @@ function UI.RankCards(parent, onPick, yOffset)
                 card.meta:SetText(L["Completed"])
                 card.meta:SetTextColor(unpack(C.enough))
                 card.price:SetText("")
+                card.barRatio = 1
                 card.bar:SetWidth(barMax)
                 card.bar:SetVertexColor(unpack(C.enough))
                 card.bar:Show()
@@ -260,6 +278,7 @@ function UI.RankCards(parent, onPick, yOffset)
                     card.price:SetText("")
                 end
                 local ratio = st.steps > 0 and (st.readySteps / st.steps) or 0
+                card.barRatio = ratio
                 local w = math.floor(ratio * barMax + 0.5)
                 card.bar:SetWidth(math.max(1, w))
                 card.bar:SetVertexColor(unpack(ratio >= 1 and C.enough or C.title))

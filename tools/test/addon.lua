@@ -990,8 +990,8 @@ test("the queue panel follows the situation", function()
         total = total + b.width
         assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
     end
-    assert(math.abs(total - (372 - 22 - 3 * 4)) < 0.01, total)
-    local wide, narrow = 1206, 826
+    assert(math.abs(total - (348 - 22 - 3 * 4)) < 0.01, total)
+    local wide, narrow, full = 1110, 778, 1042
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
     Queue.Add(BRONZE_TUBE, 2)
@@ -1025,7 +1025,7 @@ test("the queue panel follows the situation", function()
     equal(window:GetWidth(), narrow)
 
     press("Settings")
-    equal(window:GetWidth(), wide, "the settings need the room")
+    equal(window:GetWidth(), full, "the settings need the room")
     press("Settings")
     equal(window:GetWidth(), narrow)
 
@@ -1485,7 +1485,7 @@ test("the levelling tab next to the queue", function()
     PF.UI.OpenProfession(202)
     press("Levelling")
     equal(char.tab, "plan", "the workspace tab is remembered")
-    equal(window:GetWidth(), 1206, "the plan takes the full spacious window")
+    equal(window:GetWidth(), 1042, "the plan opens at its compact optimal width")
     assert(Client.Visible(PF.L["Plan materials"]), "integrated materials checklist shown")
     local checklist, readyCount, totalCount = PF.Game.Plan.Checklist(202)
     assert(#checklist > 0 and Client.Visible(PF.L["Ready: %d / %d"]:format(readyCount, totalCount)), "readiness counter shown")
@@ -1542,7 +1542,7 @@ test("the levelling tab next to the queue", function()
     equal(PF.Core.char.excluded[202], nil)
     -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
-    equal(window:GetWidth(), 1206, "the plan stays open")
+    equal(window:GetWidth(), 1042, "the plan stays open")
     click(window.modes.craft)
     equal(char.tab, "craft")
     if not char.queueShown then press("Queue") end
@@ -1605,7 +1605,25 @@ test("the left column can be made wider, long names take more lines", function()
     equal(chips["Can make"].width, chips["Favourites"].width)
     assert(math.abs(Client.Rect(chips["Gives skill"]) - Client.Rect(chips["Can make"]) - chips["Can make"].width - 4) < 0.01, "the chip grid")
     press("Queue")
-    equal(window:GetWidth(), 1206 + 100, "the queue adds its column to the wider window")
+    equal(window:GetWidth(), 1110 + 100, "the queue adds its column to the wider window")
+    -- Corner resizer narrows/widens Queue drawer and height within safe bounds, and right-click resets.
+    local grip = window.grip
+    local function dragGrip(dx, dy, button)
+        grip.scripts.OnMouseDown(grip, button or "LeftButton")
+        if not button or button == "LeftButton" then
+            Client.mouse = Client.mouse + dx * window:GetEffectiveScale()
+            Client.mouseY = (Client.mouseY or 0) - dy * window:GetEffectiveScale()
+            Client.Wait(0.05)
+            grip.scripts.OnMouseUp(grip, "LeftButton")
+        end
+    end
+    dragGrip(-100, 60)
+    equal(char.queueWidth, 288, "Queue width clamps safely at minimum 288 px")
+    equal(char.winHeight, 696, "Window height increases smoothly via corner grip")
+    equal(window:GetWidth(), 778 + 100 + 8 + 288, "Craft + narrowed Queue matches clamped width")
+    dragGrip(0, 0, "RightButton")
+    equal(char.queueWidth, nil, "Right-click grip resets Queue width")
+    equal(char.winHeight, nil, "Right-click grip resets window height")
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
@@ -2295,11 +2313,20 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     assert(window.recipes:IsShown() and not window.plan:IsShown() and not window.specs:IsShown())
     click(window.modes.plan)
     equal(ProfessionForgeCharDB.tab, "plan")
-    equal(window:GetWidth(), 1206, "Levelling takes full window width")
+    equal(window:GetWidth(), 1042, "Levelling opens at optimal compact width")
     assert(window.plan:IsShown() and not window.recipes:IsShown() and not window.queue:IsShown())
+    -- Corner resizer narrows Levelling safely down to 962 px and widens cleanly up to 1354 px.
+    local grip = window.grip
+    grip.scripts.OnMouseDown(grip, "LeftButton")
+    Client.mouse = Client.mouse - 200 * window:GetEffectiveScale()
+    Client.Wait(0.05)
+    grip.scripts.OnMouseUp(grip, "LeftButton")
+    equal(window:GetWidth(), 962, "Levelling clamps safely at minimum width 962 px")
+    grip.scripts.OnMouseDown(grip, "RightButton")
+    equal(window:GetWidth(), 1042, "Right-click grip restores default Levelling width")
     click(window.modes.specs)
     equal(ProfessionForgeCharDB.tab, "specs")
-    equal(window:GetWidth(), 1206, "Specializations takes full window width")
+    equal(window:GetWidth(), 1042, "Specializations takes optimal full window width")
     assert(window.specs:IsShown() and not window.plan:IsShown())
     click(window.modes.craft)
 
@@ -2431,7 +2458,7 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     local prevCardR, cardTop
     for _, rName in ipairs({ "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }) do
         local c = assert(Client.Visible(PF.L[rName]), "horizontal rank card shown: " .. rName).parent
-        equal(c.width, 182, "equal horizontal rank card width: " .. rName)
+        equal(c.width, 154, "equal horizontal rank card width: " .. rName)
         local l, _, r, t = Client.Rect(c)
         assert(not cardTop or math.abs(t - cardTop) < 0.01, "all 6 rank cards share one horizontal row")
         assert(not prevCardR or l >= prevCardR + 3, "rank cards flow strictly left-to-right: " .. rName)

@@ -5,15 +5,11 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local ROUTE_W = 584 -- generous left metro-route pane; right materials pane gets 540 px (584 + 8 + 540 = 1132 px)
-local BADGE_RIGHT = 172 -- fixed column for Learn/Keep/Craft badge so pinning (* +N alt.) never shifts icons
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 512, 464, 384 -- optimal Levelling split inside 968 px content (512 + 8 + 448)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
-local TOP_H = 104   -- summary + mode buttons + 1-450 SkillRuler + 6 horizontal Rank Stage cards (170x44 px) directly underneath
-local RULER_Y = -34
-local CARDS_Y = -52
-local AHEAD = { 0.29, 0.235, 0.13 } -- route line past what bags + bank already cover
-local GATHER_COLOR = { 0.30, 0.78, 0.66 }
+local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
+local AHEAD = { 0.29, 0.235, 0.13 }
 
 local money = UI.Money
 
@@ -27,19 +23,14 @@ local function kindOf(step)
     return "plain"
 end
 
-local function rankName(rank) return L[RANKS[rank.cap / 75]] end
-
--- Full-window 2-column Levelling workspace with horizontal Rank Stage strip under the 1-450 SkillRuler:
---   Top (104 px): summary, By market / Wowhead mode buttons, Guide link, Use stock, ?, All materials,
---                 1-450 SkillRuler and 6 equal horizontal Rank Stage cards (170x44 px, left-to-right 1 -> 450).
---   Left (564 px): Metro route climbing bottom-to-top (current skill at bottom -> 450 at top) with inline details.
---   Right (488 px): Spacious live materials checklist (zero item-name clipping even with all 3 stock badges + checkmark).
+-- Full-window 2-column Levelling workspace with horizontal Rank Stage strip under SkillRuler and resizable split.
 function UI.PlanPanel(parent, onOpen, onSelectProf)
     local view = CreateFrame("Frame", nil, parent)
     local craftView = CreateFrame("Frame", nil, view)
     craftView:SetAllPoints()
     local plan, line, lastLine, lastStage, selected, selectedFrom, selectedStage, stepReagents = {}, nil, nil, nil, nil, nil, nil, {}
-    local refresh, list
+    local routeW = ROUTE_DEF
+    local refresh, list, layoutPanes
 
     local gatherView = UI.GatherView(view, function(craftLine)
         if onSelectProf then onSelectProf(craftLine) else refresh() end
@@ -105,11 +96,10 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         refresh()
     end, CARDS_Y)
 
-    -- Left column (564 px): Metro route climbing bottom-to-top with inline opened step & excluded recipes.
     local routePane = UI.Panel(craftView)
     routePane:SetPoint("TOPLEFT", 0, -(TOP_H + G.gap))
     routePane:SetPoint("BOTTOMLEFT", 0, 0)
-    routePane:SetWidth(ROUTE_W)
+    routePane:SetWidth(routeW)
 
     local routeTitle = UI.Text(routePane, "GameFontNormal", C.title)
     routeTitle:SetPoint("TOPLEFT", 12, -10)
@@ -123,28 +113,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         keys[i] = { icon = icon, text = UI.Text(routePane, nil, C.muted), word = mark[3] }
     end
     local profitKey = UI.Text(routePane, nil, C.enough)
-
-    local function badge(row, file, color, number)
-        UI.Toggle(row.badge, file ~= nil)
-        if not file then
-            row.badgeText:SetText("")
-            return BADGE_RIGHT - 2
-        end
-        row.badge:SetTexture(MEDIA .. file)
-        row.badge:SetVertexColor(unpack(color))
-        row.badge:ClearAllPoints()
-        row.badgeText:ClearAllPoints()
-        if number then
-            row.badgeText:SetText(tostring(number))
-            row.badgeText:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
-            local tw = math.ceil(row.badgeText:GetStringWidth()) + 2
-            row.badge:SetPoint("RIGHT", row, "RIGHT", -(BADGE_RIGHT + tw), 0)
-            return BADGE_RIGHT + tw + 18
-        end
-        row.badgeText:SetText("")
-        row.badge:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
-        return BADGE_RIGHT + 18
-    end
+    local paintOpts = { kindOf = kindOf, ahead = AHEAD }
 
     list = UI.List(routePane, function(row)
         row.tl = UI.TimelineNode(row)
@@ -169,123 +138,8 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row:SetScript("OnEnter", UI.ShowPlanStepTooltip)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, step)
-        local idx, pos, lastPos = step._index, step._pos, list.lastPos or 0
-        UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil or step.item ~= nil or step.altRecipe ~= nil)
-        row.icon:ClearAllPoints()
-        row.icon:SetPoint("LEFT", step.detail and 52 or 32, 0)
-        row.icon:SetDesaturated(false)
-        row.name:ClearAllPoints()
-        row.range:ClearAllPoints()
-        row.range:SetPoint("RIGHT", -50, 0)
-        row.range:SetWidth(54)
-        row.count:SetText("")
-        row.range:SetText("")
-        row.altTag:SetText("")
-        row.altCells:Hide()
-        badge(row)
-        if step.detail then
-            UI.PaintPlanDetailRow(row, step, list.covered or 0, AHEAD)
-            return
-        end
-        if idx and pos then
-            -- Route climbs bottom-to-top: pos = 1 (current skill) sits at the bottom, pos = lastPos (450) at the top.
-            local covered = list.covered or 0
-            local up = pos < lastPos and (idx < covered and C.title or AHEAD) or nil
-            local down = pos > 1 and (idx <= covered and C.title or AHEAD) or nil
-            local node = { top = up ~= nil, bottom = down ~= nil, topColor = up, bottomColor = down }
-            if step.rank then
-                node.shape, node.rim = "diamond", C.title
-                node.core = idx <= covered and C.title or nil
-            elseif step.gap then
-                node.rim = step._line == 186 and GATHER_COLOR or C.short
-            else
-                local kind = kindOf(step)
-                node.rim = step == selected and C.activeEdge or kind == "tool" and C.craft or idx <= covered and C.title or C.buttonText
-                node.core = idx <= covered and C.title or nil
-            end
-            row.tl:Set(node)
-        elseif step.excluded then
-            row.tl:Set({ rim = C.muted, core = { 0.30, 0.28, 0.25 } })
-        else
-            row.tl:Set(nil)
-        end
-        if step.heading then
-            row.name:SetPoint("LEFT", 10, 0)
-            row.name:SetPoint("RIGHT", -6, 0)
-            row.name:SetText(L["Excluded recipes"])
-            row.name:SetTextColor(unpack(C.muted))
-        elseif step.excluded then
-            UI.SetIcon(row.icon, Recipes.Icon(step.excluded))
-            row.icon:SetDesaturated(true)
-            row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-            row.name:SetPoint("RIGHT", -154, 0)
-            row.name:SetText((Locales.Name("recipes", step.excluded)))
-            row.name:SetTextColor(unpack(C.muted))
-            row.count:SetText(L["excluded"])
-        elseif step.rank then
-            local first = UI.TrainersForRank(step.rank)[1]
-            local level = step.rank.level > 0 and ", " .. L["lvl %d"]:format(step.rank.level) or ""
-            row.count:SetText(money(step.rank.price))
-            row.count:SetTextColor(unpack(C.text))
-            row.range:ClearAllPoints()
-            row.range:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
-            row.name:SetPoint("LEFT", 32, 0)
-            row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
-            row.name:SetText(rankName(step.rank) .. UI.Paint("  " .. L["up to %d"]:format(step.rank.cap) .. level, C.muted))
-            row.name:SetTextColor(unpack(C.title))
-            row.range:SetWidth(0)
-            row.range:SetText(first and first.where or "")
-            local countW = math.ceil(row.count:GetStringWidth()) + 14
-            local avail = math.max(120, (row:GetWidth() or (ROUTE_W - 2 * G.margin - 12)) - 32 - countW - 8)
-            local nameW = math.ceil(row.name:GetStringWidth()) + 4
-            local whereW = math.ceil(row.range:GetStringWidth()) + 4
-            row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))
-            row.range:SetTextColor(unpack(C.muted))
-        elseif step.gap then
-            row.name:SetPoint("LEFT", 32, 0)
-            row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
-            local miningNodes = step._line == 186 and Gather.MiningGapNodes(step.from, step.to, PF.Game.Character.Side()) or nil
-            if miningNodes then
-                local names = {}
-                for i = 1, math.min(#miningNodes.objs, 3) do table.insert(names, (Locales.Name("objects", miningNodes.objs[i].obj))) end
-                row.name:SetText(L["Mine: %s"]:format(table.concat(names, ", ")))
-                row.name:SetTextColor(unpack(C.enough))
-                row.range:SetText(step.from .. "–" .. step.to)
-                row.range:SetTextColor(unpack(GATHER_COLOR))
-            else
-                row.name:SetText(L["No recipe gives skill here"])
-                row.name:SetTextColor(unpack(C.short))
-                row.range:SetText(step.from .. "–" .. step.to)
-                row.range:SetTextColor(unpack(C.short))
-            end
-        else
-            UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
-            row.icon:SetDesaturated(false)
-            local kind = kindOf(step)
-            row.range:SetText(step.from and (step.from .. "–" .. step.to) or "")
-            row.range:SetTextColor(unpack(C.text))
-            row.count:SetText("x" .. (step.crafts or 1))
-            row.count:SetTextColor(unpack(C.muted))
-            local altN = step.others and #step.others or 0
-            if altN > 0 or step.pinned then
-                row.altTag:SetText(altN > 0 and (step.pinned and ("* " .. L["+%d alt."]:format(altN)) or L["+%d alt."]:format(altN)) or L["chosen"])
-                row.altTag:SetTextColor(unpack(step.pinned and C.enough or C.title))
-            end
-            local rightEdge = BADGE_RIGHT - 2
-            if step.tool then
-                rightEdge = badge(row, "Craft", C.craft)
-            elseif step.save and step.save > 0 then
-                rightEdge = badge(row, "Keep", C.text, step.save)
-            elseif kind == "learn" then
-                rightEdge = badge(row, "Learn", C.vendor)
-            end
-            row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-            row.name:SetPoint("RIGHT", -rightEdge - 4, 0)
-            row.name:SetText((Locales.Name("recipes", step.recipe)))
-            row.name:SetTextColor(unpack(kind == "tool" and C.craft or kind == "profit" and C.enough
-                or kind == "learn" and C.vendor or C.text))
-        end
-        if step == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.20) end
+        paintOpts.lastPos, paintOpts.covered, paintOpts.selected, paintOpts.routeW = list.lastPos, list.covered, selected, routeW
+        UI.PaintPlanRouteRow(row, step, paintOpts)
     end, function(step)
         if step.heading then return end
         if step.detail then
@@ -312,7 +166,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end)
     list:SetPoint("TOPLEFT", G.margin, -32)
     list:SetPoint("BOTTOMRIGHT", -G.margin, 40)
-    local empty = UI.Lines(list, ROUTE_W - 60, nil, C.muted, "CENTER")
+    local empty = UI.Lines(list, routeW - 60, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -60)
 
     local excludeBtn = UI.Button(routePane, 96, function()
@@ -326,10 +180,27 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local addBtn = UI.Button(routePane, 148, function() Queue.Add(selected.recipe, selected.crafts) end)
     local actionRow = { excludeBtn, returnBtn, showBtn, addBtn }
 
-    -- Right column (488 px): Spacious live Materials Checklist + readiness / Whole plan toggle button in header.
     local rightPane = UI.Panel(craftView)
     rightPane:SetPoint("TOPLEFT", routePane, "TOPRIGHT", G.gap, 0)
     rightPane:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    local splitter = UI.Splitter(craftView, G.gap, "planSplitter", "Drag: resize columns", "Right click: default size",
+        function() return routeW end,
+        function(dx, startW)
+            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 968)
+            local nextW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, math.floor(startW + dx + 0.5)))
+            if nextW == routeW then return end
+            Core.char.planRouteW = nextW
+            layoutPanes(true)
+        end,
+        function() refresh() end,
+        function()
+            Core.char.planRouteW = nil
+            layoutPanes(false)
+            refresh()
+        end)
+    splitter:SetPoint("TOPLEFT", routePane, "TOPRIGHT", 0, 0)
+    splitter:SetPoint("BOTTOMLEFT", routePane, "BOTTOMRIGHT", 0, 0)
 
     local matTitle = UI.Text(rightPane, "GameFontNormal", C.title)
     matTitle:SetPoint("TOPLEFT", 12, -10)
@@ -348,9 +219,28 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
-    local matEmpty = UI.Lines(matList, 480, nil, C.muted, "CENTER")
+    local matEmpty = UI.Lines(matList, 360, nil, C.muted, "CENTER")
     matEmpty:SetPoint("TOP", 0, -60)
-    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 516, { "bags", "bank", "others", "remote", "vendor" })
+    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 424, { "bags", "bank", "others", "remote", "vendor" })
+
+    layoutPanes = function(dragging)
+        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 968) + 0.5))
+        routeW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, Core.char.planRouteW or ROUTE_DEF))
+        routePane:SetWidth(routeW)
+        local rightW = math.max(MIN_MAT, totalW - routeW - G.gap)
+        rankCards:Layout(totalW)
+        empty:SetWidth(routeW - 60)
+        matEmpty:SetWidth(rightW - 40)
+        matLegend(math.max(260, rightW - 2 * G.margin - 8))
+        UI.FitRow(actionRow, routeW - 2 * G.margin)
+        local bx = G.margin
+        for _, b in ipairs(actionRow) do
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", bx, G.lower)
+            bx = bx + b:GetWidth() + G.space
+        end
+        if not dragging and gatherView:IsShown() then gatherView:Layout(false) end
+    end
 
     function refresh()
         line = Core.char.profession
@@ -487,7 +377,8 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             local priceTag = isFish and "" or (auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
                 or UI.Paint(L[", rough prices"], C.muted))
             local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[", Wowhead guide"], C.title) or ""
-            cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(money(math.abs(total))) .. modeTag .. priceTag)
+            local shownTotal = math.abs(total) >= 10000 and UI.CompactMoney(math.abs(total)) or money(math.abs(total))
+            cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(shownTotal) .. modeTag .. priceTag)
             empty:SetText("")
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
         end
@@ -549,7 +440,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             right = right - key.text:GetStringWidth() - 3 - 12 - 10
         end
         profitKey:SetText(Prices.HasAuctionData() and L["sells with profit"] or "")
-        local roomLeft = ROUTE_W + right - (12 + routeTitle:GetStringWidth() + 16)
+        local roomLeft = routeW + right - (12 + routeTitle:GetStringWidth() + 16)
         if profitKey:GetText() ~= "" and profitKey:GetStringWidth() <= roomLeft then
             profitKey:ClearAllPoints()
             profitKey:SetPoint("TOPRIGHT", right, -11)
@@ -558,11 +449,11 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             profitKey:Hide()
         end
 
+        layoutPanes(false)
         UI.Toggle(ruler, #plan > 0)
         ruler:Set(plan, from, selected, selectedStage)
         matTitle:SetText(selectedStage and L["Stage materials"] or L["Plan materials"])
         matHint:SetText(selected and selected.recipe and L["Highlighted: step"] or "")
-        matLegend(math.max(280, rightPane:GetWidth() - 2 * G.margin - 8))
 
         list:SetValues(values, true)
         if selected and (switched or stageChanged or not found) then
@@ -583,13 +474,16 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         showBtn:SetUsable(usable or back)
         addBtn.label:SetText(usable and L["Step to the queue: %d"]:format(selected.crafts) or L["Step to the queue"])
         addBtn:SetUsable(usable)
-        UI.FitRow(actionRow, ROUTE_W - 2 * G.margin)
+        UI.FitRow(actionRow, routeW - 2 * G.margin)
         local bx = G.margin
         for _, b in ipairs(actionRow) do
             b:ClearAllPoints()
             b:SetPoint("BOTTOMLEFT", bx, G.lower)
             bx = bx + b:GetWidth() + G.space
         end
+    end
+    function view:Layout(dragging)
+        if gatherView:IsShown() then gatherView:Layout(dragging) else layoutPanes(dragging) end
     end
     view.Refresh = refresh
     return view

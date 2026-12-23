@@ -5,18 +5,22 @@ local Gather = PF.Engine.Gather
 local TradeSkill, Queue, Shopping, Storage = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping, PF.Game.Storage
 
 local EDGE, HEADER, HEIGHT, ICON = 12, 56, 636, 30
+local MIN_H, MAX_H = 560, 820
 local RAIL_W, RAIL_PAD, RAIL_GAP, RAIL_DIV_GAP, TAB_H = 42, 14, 5, 15, 34
 local CONTENT_X = EDGE + RAIL_W + G.gap -- left vertical profession rail (42 px) + gap (8 px)
 local CONTENT_TOP = HEADER              -- single unified top header (workspace tabs sit directly over column 1)
-local WIDTH = CONTENT_X + 3 * G.column + 2 * G.gap + EDGE -- rail + three equal columns (full width for Plan, Specs, Settings)
-local NARROW = WIDTH - G.column - G.gap                   -- rail + Craft without the queue drawer
-local MAX_EXTRA = 320                            -- how much wider the left column can be dragged in Craft
+local QUEUE_DEF, QUEUE_MIN, QUEUE_MAX = 324, 288, 460
+local NARROW = CONTENT_X + 2 * G.column + G.gap + EDGE -- rail + Craft without the queue drawer (778 px)
+local WIDE_DEF, WIDE_MIN, WIDE_MAX = 1042, 962, 1354   -- optimal full-window width for Levelling / Specs / Settings (968 px content)
+local MAX_EXTRA = 320                                   -- how much wider the left column can be dragged in Craft
 local MODES = {
     { key = "craft", label = "Craft" },
     { key = "plan", label = "Levelling" },
     { key = "specs", label = "Specializations" },
 }
-local window, drag, lastCraftLine
+local window, lastCraftLine
+
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, math.floor((v or lo) + 0.5))) end
 
 local function currentMode()
     local tab = Core.char and Core.char.tab
@@ -25,23 +29,47 @@ local function currentMode()
 end
 
 local function extra() return currentMode() == "craft" and not (window and window.settings and window.settings:IsShown()) and (Core.char.extra or 0) or 0 end
-local function base(wide) return wide and WIDTH or NARROW end
+local function queueW() return clamp(Core.char and Core.char.queueWidth or QUEUE_DEF, QUEUE_MIN, QUEUE_MAX) end
+local function wideW() return clamp(Core.char and Core.char.wideWidth or WIDE_DEF, WIDE_MIN, WIDE_MAX) end
+local function winH() return clamp(Core.char and Core.char.winHeight or HEIGHT, MIN_H, MAX_H) end
+local function targetWidth(settings)
+    local mode = currentMode()
+    if settings or mode ~= "craft" then return wideW() end
+    return NARROW + extra() + (Core.char and Core.char.queueShown and (G.gap + queueW()) or 0)
+end
 
 -- Everything that depends on the width of the window and left column.
-local function layout(wide, more, dragging)
-    local middle = CONTENT_X + G.column + more + G.gap + G.column / 2
+local function layout(wide, isCraft, totalW, more, dragging)
+    local middle, skillW
+    if isCraft then
+        middle = CONTENT_X + G.column + more + G.gap + G.column / 2
+        skillW = wide and G.inner or G.column
+    else
+        local leftEnd = CONTENT_X + G.column
+        local rightStart = totalW - EDGE - math.max(300, G.column - 22)
+        middle = math.floor((leftEnd + rightStart) / 2 + 0.5)
+        skillW = math.min(G.inner, math.max(196, rightStart - leftEnd - 16))
+    end
     window.title:ClearAllPoints()
     window.title:SetPoint("TOP", window, "TOPLEFT", middle, -11)
     window.skill:ClearAllPoints()
+    window.skill:SetWidth(skillW)
     if wide then
         window.skill:SetPoint("TOP", window, "TOPLEFT", middle, -31)
     else
         window.skill:SetPoint("TOPRIGHT", -EDGE, -33)
     end
-    window.recipes:SetWidth(2 * G.column + G.gap + more)
-    window.recipes:SetExtra(more, dragging)
-    window.splitter:SetPoint("TOPLEFT", CONTENT_X + G.column + more, -CONTENT_TOP)
-    window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
+    if isCraft then
+        window.recipes:SetWidth(2 * G.column + G.gap + more)
+        window.recipes:SetExtra(more, dragging)
+        window.queue:SetColumnWidth(queueW())
+        window.splitter:SetPoint("TOPLEFT", CONTENT_X + G.column + more, -CONTENT_TOP)
+        window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
+    elseif window.plan:IsShown() then
+        window.plan:Layout(dragging)
+    elseif window.specs:IsShown() then
+        window.specs:Layout()
+    end
     if dragging then return end
 
     -- Three strictly equal workspace tabs anchored directly above column 1, flush with the header rule.
@@ -57,29 +85,30 @@ end
 
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
--- Craft uses 2 columns (or 3 with the queue drawer); Levelling, Specializations and Settings use full 3-column width.
+-- Craft uses 2 columns (or 3 with the queue drawer); Levelling, Specializations and Settings use optimal full width.
 local function arrange(settings, dragging)
     local mode = currentMode()
     local isCraft = not settings and mode == "craft"
     local wide = settings or mode ~= "craft" or Core.char.queueShown
     local more = extra()
-    window:SetWidth(base(wide) + more)
+    local totalW = targetWidth(settings)
+    window:SetWidth(totalW)
+    window:SetHeight(winH())
     if dragging then
-        layout(wide, more, true)
-        return wide
+        layout(wide, isCraft, totalW, more, true)
+        return wide, totalW
     end
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
-    window.skill:SetWidth(wide and G.inner or G.column)
-    layout(wide, more)
     UI.Toggle(window.splitter, isCraft)
     UI.Toggle(window.title, wide)
     UI.Toggle(window.recipes, isCraft)
     UI.Toggle(window.queue, isCraft and Core.char.queueShown)
     UI.Toggle(window.plan, not settings and mode == "plan")
     UI.Toggle(window.specs, not settings and mode == "specs")
+    layout(wide, isCraft, totalW, more)
     UI.SyncStopOverlays()
-    return wide
+    return wide, totalW
 end
 
 local function refreshHeader()
@@ -94,7 +123,8 @@ local function refreshHeader()
     end
     local settings = window.settings:IsShown()
     local mode = currentMode()
-    local wide = arrange(settings)
+    local isCraft = not settings and mode == "craft"
+    local wide, totalW = arrange(settings)
     local name = isFavourites() and L["Favourites"] or (Locales.Name("professions", profession))
     window.title:SetText(name)
     window.skill:SetMinMaxValues(0, state and state.max or 1)
@@ -110,14 +140,15 @@ local function refreshHeader()
     window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
     window.toggle.hint = L["Show or hide the queue"]
     window.toggle:SetActive(mode == "craft" and Core.char.queueShown and not settings)
-    UI.FitRow({ window.toggle, window.options, window.standard }, G.column - 22 - G.space)
+    local utilRoom = (isCraft and wide and math.max(304, queueW() - 22) or (G.column - 22)) - G.space
+    UI.FitRow({ window.toggle, window.options, window.standard }, utilRoom)
 
     for _, m in ipairs(MODES) do
         local b = window.modes[m.key]
         b.label:SetText(L[m.label])
         b:SetActive(not settings and mode == m.key)
     end
-    layout(wide, extra())
+    layout(wide, isCraft, totalW, extra())
 
     local learned = TradeSkill.Learned()
     for line, button in pairs(window.professions) do
@@ -136,7 +167,10 @@ local function refreshHeader()
     end
 end
 
-local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / (WIDTH + extra())) end -- never wider than the screen
+local function scale()
+    local maxW = math.max(NARROW + G.gap + queueW() + extra(), wideW())
+    return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / maxW)
+end
 local function applyLook()
     UI.Rescale(window, "position", scale())
     window:SetAlpha(Core.profile.opacity)
@@ -170,7 +204,7 @@ end
 
 local function create()
     window = UI.Panel(UIParent, "ProfessionForgeWindow", true)
-    window:SetWidth(WIDTH) -- the first place is the middle of the screen for all three columns
+    window:SetWidth(WIDE_DEF) -- the first place is the middle of the screen
     window:SetHeight(HEIGHT)
     window:SetScale(scale())
     window:SetFrameStrata("HIGH")
@@ -290,8 +324,8 @@ local function create()
     end)
     window.toggle:SetPoint("RIGHT", window.options, "LEFT", -G.space, 0)
     window:SetScript("OnHide", function(self)
-        drag = nil
         Core.StopFrame("windowSplitter")
+        Core.StopFrame("windowResize")
         UI.SyncStopOverlays(true)
         if not self:IsShown() then TradeSkill.Close() end
     end)
@@ -324,7 +358,7 @@ local function create()
     window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
     window.queue:SetPoint("TOPRIGHT", -EDGE, -CONTENT_TOP)
     window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
-    window.queue:SetWidth(G.column)
+    window.queue:SetColumnWidth(QUEUE_DEF)
 
     -- Workspaces 2, 3, 4: full-width Levelling, Specializations and Settings.
     window.plan = UI.PlanPanel(window, openInCraft, function(line)
@@ -351,53 +385,76 @@ local function create()
     end
 
     -- The gap after the left column in Craft: drag it to make the list wider, right-click to reset.
-    local splitter = CreateFrame("Frame", nil, window)
-    splitter:SetWidth(G.gap)
-    splitter:EnableMouse(true)
-    local mark = splitter:CreateTexture(nil, "OVERLAY")
-    mark:SetTexture("Interface\\Buttons\\WHITE8X8")
-    mark:SetVertexColor(unpack(C.title))
-    mark:SetWidth(2)
-    mark:SetPoint("TOP")
-    mark:SetPoint("BOTTOM")
-    mark:SetAlpha(0)
-    splitter:SetScript("OnEnter", function(self)
-        mark:SetAlpha(0.6)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L["Drag: a wider list of recipes"])
-        GameTooltip:AddLine(L["Right click: the first width"], 1, 1, 1)
-        GameTooltip:Show()
-    end)
-    splitter:SetScript("OnLeave", function()
-        mark:SetAlpha(0)
-        GameTooltip:Hide()
-    end)
-    local function cursor() return GetCursorPosition() / window:GetEffectiveScale() end
-    local function followCursor()
-        if not drag then return end
-        local nextExtra = math.max(0, math.min(MAX_EXTRA, math.floor(drag.extra + cursor() - drag.x + 0.5)))
-        if nextExtra == Core.char.extra then return end
-        Core.char.extra = nextExtra
-        arrange(window.settings:IsShown(), true)
-    end
-    splitter:SetScript("OnMouseDown", function(_, button)
-        if button ~= "LeftButton" then return end
-        drag = { x = cursor(), extra = extra() }
-        UI.SyncStopOverlays(true)
-        Core.OnFrame("windowSplitter", followCursor)
-    end)
-    splitter:SetScript("OnMouseUp", function(_, button)
-        Core.StopFrame("windowSplitter")
-        if drag then
-            followCursor()
-            drag = nil
-        elseif button == "RightButton" then
+    window.splitter = UI.Splitter(window, G.gap, "windowSplitter", "Drag: a wider list of recipes", "Right click: the first width",
+        function()
+            UI.SyncStopOverlays(true)
+            return extra()
+        end,
+        function(dx, startExtra)
+            local nextExtra = clamp(startExtra + dx, 0, MAX_EXTRA)
+            if nextExtra == Core.char.extra then return end
+            Core.char.extra = nextExtra
+            arrange(window.settings:IsShown(), true)
+        end,
+        function()
+            applyLook()
+            refresh()
+        end,
+        function()
             Core.char.extra = 0
-        end
-        applyLook()
-        refresh()
-    end)
-    window.splitter = splitter
+            applyLook()
+            refresh()
+        end)
+
+    -- Bottom-right corner resizer: adjusts Queue width in Craft, full width in Levelling/Specs/Settings, and window height.
+    window.grip = UI.ResizeGrip(window, "windowResize", "Drag: resize the window",
+        function()
+            UI.SyncStopOverlays(true)
+            local settings = window.settings:IsShown()
+            local isCraft = not settings and currentMode() == "craft"
+            return {
+                settings = settings, isCraft = isCraft, queue = Core.char.queueShown,
+                wide = wideW(), qW = queueW(), ex = extra(), h = winH(),
+            }
+        end,
+        function(dx, dy, st)
+            local changed = false
+            local nextH = clamp(st.h + dy, MIN_H, MAX_H)
+            if nextH ~= (Core.char.winHeight or HEIGHT) then
+                Core.char.winHeight = nextH
+                changed = true
+            end
+            if not st.isCraft then
+                local nextW = clamp(st.wide + dx, WIDE_MIN, WIDE_MAX)
+                if nextW ~= (Core.char.wideWidth or WIDE_DEF) then
+                    Core.char.wideWidth = nextW
+                    changed = true
+                end
+            elseif st.queue then
+                local nextQ = clamp(st.qW + dx, QUEUE_MIN, QUEUE_MAX)
+                if nextQ ~= (Core.char.queueWidth or QUEUE_DEF) then
+                    Core.char.queueWidth = nextQ
+                    changed = true
+                end
+            else
+                local nextE = clamp(st.ex + dx, 0, MAX_EXTRA)
+                if nextE ~= (Core.char.extra or 0) then
+                    Core.char.extra = nextE
+                    changed = true
+                end
+            end
+            if changed then arrange(st.settings, true) end
+        end,
+        function()
+            applyLook()
+            refresh()
+        end,
+        function()
+            Core.char.wideWidth, Core.char.queueWidth, Core.char.winHeight, Core.char.planRouteW = nil, nil, nil, nil
+            if currentMode() == "craft" and not Core.char.queueShown then Core.char.extra = 0 end
+            applyLook()
+            refresh()
+        end)
     applyLook()
 end
 

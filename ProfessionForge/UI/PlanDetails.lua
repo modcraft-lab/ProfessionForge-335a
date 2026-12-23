@@ -189,3 +189,150 @@ function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
         row.name:SetTextColor(unpack(C.muted))
     end
 end
+
+local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
+local BADGE_RIGHT = 172 -- fixed column for Learn/Keep/Craft badge so pinning (* +N alt.) never shifts icons
+local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
+local GATHER_COLOR = { 0.30, 0.78, 0.66 }
+
+local function setStepBadge(row, file, color, number)
+    UI.Toggle(row.badge, file ~= nil)
+    if not file then
+        row.badgeText:SetText("")
+        return BADGE_RIGHT - 2
+    end
+    row.badge:SetTexture(MEDIA .. file)
+    row.badge:SetVertexColor(unpack(color))
+    row.badge:ClearAllPoints()
+    row.badgeText:ClearAllPoints()
+    if number then
+        row.badgeText:SetText(tostring(number))
+        row.badgeText:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
+        local tw = math.ceil(row.badgeText:GetStringWidth()) + 2
+        row.badge:SetPoint("RIGHT", row, "RIGHT", -(BADGE_RIGHT + tw), 0)
+        return BADGE_RIGHT + tw + 18
+    end
+    row.badgeText:SetText("")
+    row.badge:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
+    return BADGE_RIGHT + 18
+end
+
+-- Paints one row of the Levelling metro route (climbing bottom-to-top: current skill at bottom -> 450 at top).
+function UI.PaintPlanRouteRow(row, step, opts)
+    local Recipes, Gather, G = PF.Engine.Recipes, PF.Engine.Gather, UI.grid
+    local idx, pos, lastPos, covered, ahead = step._index, step._pos, opts.lastPos or 0, opts.covered or 0, opts.ahead
+    UI.Toggle(row.icon, step.recipe ~= nil or step.excluded ~= nil or step.item ~= nil or step.altRecipe ~= nil)
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("LEFT", step.detail and 52 or 32, 0)
+    row.icon:SetDesaturated(false)
+    row.name:ClearAllPoints()
+    row.range:ClearAllPoints()
+    row.range:SetPoint("RIGHT", -50, 0)
+    row.range:SetWidth(54)
+    row.count:SetText("")
+    row.range:SetText("")
+    row.altTag:SetText("")
+    row.altCells:Hide()
+    setStepBadge(row)
+    if step.detail then
+        UI.PaintPlanDetailRow(row, step, covered, ahead)
+        return
+    end
+    if idx and pos then
+        local up = pos < lastPos and (idx < covered and C.title or ahead) or nil
+        local down = pos > 1 and (idx <= covered and C.title or ahead) or nil
+        local node = { top = up ~= nil, bottom = down ~= nil, topColor = up, bottomColor = down }
+        if step.rank then
+            node.shape, node.rim = "diamond", C.title
+            node.core = idx <= covered and C.title or nil
+        elseif step.gap then
+            node.rim = step._line == 186 and GATHER_COLOR or C.short
+        else
+            local kind = opts.kindOf(step)
+            node.rim = step == opts.selected and C.activeEdge or kind == "tool" and C.craft or idx <= covered and C.title or C.buttonText
+            node.core = idx <= covered and C.title or nil
+        end
+        row.tl:Set(node)
+    elseif step.excluded then
+        row.tl:Set({ rim = C.muted, core = { 0.30, 0.28, 0.25 } })
+    else
+        row.tl:Set(nil)
+    end
+    if step.heading then
+        row.name:SetPoint("LEFT", 10, 0)
+        row.name:SetPoint("RIGHT", -6, 0)
+        row.name:SetText(L["Excluded recipes"])
+        row.name:SetTextColor(unpack(C.muted))
+    elseif step.excluded then
+        UI.SetIcon(row.icon, Recipes.Icon(step.excluded))
+        row.icon:SetDesaturated(true)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -154, 0)
+        row.name:SetText((Locales.Name("recipes", step.excluded)))
+        row.name:SetTextColor(unpack(C.muted))
+        row.count:SetText(L["excluded"])
+    elseif step.rank then
+        local first = UI.TrainersForRank(step.rank)[1]
+        local level = step.rank.level > 0 and ", " .. L["lvl %d"]:format(step.rank.level) or ""
+        row.count:SetText(UI.Money(step.rank.price))
+        row.count:SetTextColor(unpack(C.text))
+        row.range:ClearAllPoints()
+        row.range:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+        row.name:SetPoint("LEFT", 32, 0)
+        row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
+        row.name:SetText(L[RANKS[step.rank.cap / 75]] .. UI.Paint("  " .. L["up to %d"]:format(step.rank.cap) .. level, C.muted))
+        row.name:SetTextColor(unpack(C.title))
+        row.range:SetWidth(0)
+        row.range:SetText(first and first.where or "")
+        local countW = math.ceil(row.count:GetStringWidth()) + 14
+        local avail = math.max(120, (row:GetWidth() or ((opts.routeW or 512) - 2 * G.margin - 12)) - 32 - countW - 8)
+        local nameW = math.ceil(row.name:GetStringWidth()) + 4
+        local whereW = math.ceil(row.range:GetStringWidth()) + 4
+        row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))
+        row.range:SetTextColor(unpack(C.muted))
+    elseif step.gap then
+        row.name:SetPoint("LEFT", 32, 0)
+        row.name:SetPoint("RIGHT", row.range, "LEFT", -8, 0)
+        local miningNodes = step._line == 186 and Gather.MiningGapNodes(step.from, step.to, PF.Game.Character.Side()) or nil
+        if miningNodes then
+            local names = {}
+            for i = 1, math.min(#miningNodes.objs, 3) do table.insert(names, (Locales.Name("objects", miningNodes.objs[i].obj))) end
+            row.name:SetText(L["Mine: %s"]:format(table.concat(names, ", ")))
+            row.name:SetTextColor(unpack(C.enough))
+            row.range:SetText(step.from .. "–" .. step.to)
+            row.range:SetTextColor(unpack(GATHER_COLOR))
+        else
+            row.name:SetText(L["No recipe gives skill here"])
+            row.name:SetTextColor(unpack(C.short))
+            row.range:SetText(step.from .. "–" .. step.to)
+            row.range:SetTextColor(unpack(C.short))
+        end
+    else
+        UI.SetIcon(row.icon, Recipes.Icon(step.recipe))
+        row.icon:SetDesaturated(false)
+        local kind = opts.kindOf(step)
+        row.range:SetText(step.from and (step.from .. "–" .. step.to) or "")
+        row.range:SetTextColor(unpack(C.text))
+        row.count:SetText("x" .. (step.crafts or 1))
+        row.count:SetTextColor(unpack(C.muted))
+        local altN = step.others and #step.others or 0
+        if altN > 0 or step.pinned then
+            row.altTag:SetText(altN > 0 and (step.pinned and ("* " .. L["+%d alt."]:format(altN)) or L["+%d alt."]:format(altN)) or L["chosen"])
+            row.altTag:SetTextColor(unpack(step.pinned and C.enough or C.title))
+        end
+        local rightEdge = BADGE_RIGHT - 2
+        if step.tool then
+            rightEdge = setStepBadge(row, "Craft", C.craft)
+        elseif step.save and step.save > 0 then
+            rightEdge = setStepBadge(row, "Keep", C.text, step.save)
+        elseif kind == "learn" then
+            rightEdge = setStepBadge(row, "Learn", C.vendor)
+        end
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -rightEdge - 4, 0)
+        row.name:SetText((Locales.Name("recipes", step.recipe)))
+        row.name:SetTextColor(unpack(kind == "tool" and C.craft or kind == "profit" and C.enough
+            or kind == "learn" and C.vendor or C.text))
+    end
+    if step == opts.selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.20) end
+end

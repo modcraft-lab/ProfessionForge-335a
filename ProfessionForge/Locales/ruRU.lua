@@ -3,6 +3,7 @@ if GetLocale() ~= "ruRU" then return end
 
 PF.Locales.strings.ruRU = {
     ["Drag: a wider list of recipes"] = "Тяните: список рецептов шире",
+    ["Drag: resize columns"] = "Тяните: изменить ширину колонок",
     ["Right click: the first width"] = "Правый клик: исходная ширина",
     [", auction prices"] = ", цены аукциона",
     [", rough prices"] = ", цены примерные",

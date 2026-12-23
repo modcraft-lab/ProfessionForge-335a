@@ -176,3 +176,119 @@ function UI.TimelineNode(row)
     tl:Set(nil)
     return tl
 end
+
+-- Reusable vertical column splitter: gold highlight on hover, throttled Core.OnFrame drag, right-click reset.
+function UI.Splitter(parent, width, frameKey, tipTitle, tipReset, onStart, onMove, onDone, onReset)
+    local Core, L = PF.Core, PF.L
+    local s = CreateFrame("Frame", nil, parent)
+    s:SetWidth(width)
+    s:EnableMouse(true)
+    local mark = s:CreateTexture(nil, "OVERLAY")
+    mark:SetTexture(FLAT)
+    mark:SetVertexColor(unpack(C.title))
+    mark:SetWidth(2)
+    mark:SetPoint("TOP")
+    mark:SetPoint("BOTTOM")
+    mark:SetAlpha(0)
+    local drag
+    local function cursorX() return GetCursorPosition() / parent:GetEffectiveScale() end
+    s:SetScript("OnEnter", function(self)
+        mark:SetAlpha(0.6)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L[tipTitle])
+        GameTooltip:AddLine(L[tipReset], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    s:SetScript("OnLeave", function()
+        mark:SetAlpha(0)
+        GameTooltip:Hide()
+    end)
+    local function step()
+        if drag then onMove(cursorX() - drag.x, drag.state) end
+    end
+    s:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
+        drag = { x = cursorX(), state = onStart() }
+        Core.OnFrame(frameKey, step)
+    end)
+    s:SetScript("OnMouseUp", function(_, button)
+        Core.StopFrame(frameKey)
+        if drag then
+            step()
+            drag = nil
+            if onDone then onDone() end
+        elseif button == "RightButton" and onReset then
+            onReset()
+        end
+    end)
+    s:HookScript("OnHide", function()
+        drag = nil
+        Core.StopFrame(frameKey)
+    end)
+    return s
+end
+
+-- Reusable bottom-right corner resize grip: crisp 3-bar icon, throttled Core.OnFrame drag, right-click reset.
+function UI.ResizeGrip(parent, frameKey, tipTitle, onStart, onDrag, onDone, onReset)
+    local Core, L = PF.Core, PF.L
+    local grip = CreateFrame("Button", nil, parent)
+    grip:SetWidth(16)
+    grip:SetHeight(16)
+    grip:SetPoint("BOTTOMRIGHT", -3, 3)
+    grip:SetFrameLevel((parent:GetFrameLevel() or 1) + 12)
+    grip:EnableMouse(true)
+    local bars = {}
+    for i = 1, 3 do
+        local t = grip:CreateTexture(nil, "OVERLAY")
+        t:SetTexture(FLAT)
+        t:SetVertexColor(C.buttonEdge[1], C.buttonEdge[2], C.buttonEdge[3], 0.85)
+        t:SetWidth(3 + i * 3)
+        t:SetHeight(1)
+        t:SetPoint("BOTTOMRIGHT", -2, 2 + (3 - i) * 3)
+        bars[i] = t
+    end
+    local drag
+    local function cursor()
+        local x, y = GetCursorPosition()
+        local sc = parent:GetEffectiveScale()
+        return x / sc, y / sc
+    end
+    grip:SetScript("OnEnter", function(self)
+        for _, t in ipairs(bars) do t:SetVertexColor(unpack(C.title)) end
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:SetText(L[tipTitle])
+        GameTooltip:AddLine(L["Right click: default size"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function()
+        for _, t in ipairs(bars) do t:SetVertexColor(C.buttonEdge[1], C.buttonEdge[2], C.buttonEdge[3], 0.85) end
+        GameTooltip:Hide()
+    end)
+    local function step()
+        if not drag then return end
+        local cx, cy = cursor()
+        onDrag(cx - drag.x, drag.y - cy, drag.state)
+    end
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button == "RightButton" then
+            if onReset then onReset() end
+            return
+        end
+        if button ~= "LeftButton" then return end
+        local cx, cy = cursor()
+        drag = { x = cx, y = cy, state = onStart() }
+        Core.OnFrame(frameKey, step)
+    end)
+    grip:SetScript("OnMouseUp", function()
+        if not drag then return end
+        Core.StopFrame(frameKey)
+        step()
+        drag = nil
+        if onDone then onDone() end
+    end)
+    grip:HookScript("OnHide", function()
+        drag = nil
+        Core.StopFrame(frameKey)
+    end)
+    return grip
+end
