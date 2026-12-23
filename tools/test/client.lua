@@ -191,10 +191,12 @@ function Widget:GetItem() return nil, Client.tooltip and Client.tooltip.link or 
 function Widget:AddLine(text) if Client.tooltip.lines and text then table.insert(Client.tooltip.lines, text) end end
 function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
 
-UIParent, GameTooltip = new("Frame"), new("GameTooltip")
+UIParent, GameTooltip, WorldMapTooltip = new("Frame"), new("GameTooltip"), new("GameTooltip")
 UIParent.width, UIParent.height = 1365, 768
-GameTooltip.scripts = {}
+GameTooltip.scripts, WorldMapTooltip.scripts = {}, {}
 GameFontHighlightSmall, UISpecialFrames, SlashCmdList = {}, {}, {}
+ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+function geterrorhandler() return function(err) error(err) end end
 
 function Client.Fire(event, ...)
     for _, f in ipairs(Client.frames) do
@@ -328,6 +330,7 @@ for i = 1, 10 do
     _G["MerchantItem" .. i .. "ItemButton"] = b
 end
 function MerchantFrame_UpdateMerchantInfo() end
+function MerchantFrame_UpdateBuybackInfo() end
 function hooksecurefunc(tbl, name, fn)
     if type(tbl) == "string" then
         local orig = _G[tbl]
@@ -357,8 +360,9 @@ WorldMapDetailFrame = new("Frame", WorldMapFrame)
 WorldMapDetailFrame.width, WorldMapDetailFrame.height = 1002, 668
 WorldMapDetailFrame:SetPoint("TOPLEFT", 0, 0)
 WORLDMAP_POI_FRAMELEVEL = 10
-Client.mapFile = nil
+Client.mapFile, Client.mapFloor = nil, 0
 function GetMapInfo() return Client.mapFile end
+function GetCurrentMapDungeonLevel() return Client.mapFloor or 0 end
 function ToggleFrame(f) if f:IsShown() then f:Hide() else f:Show() end end
 -- Client.goods = { { item, price, bundle, available, otherCurrency }, ... }
 Client.goods, Client.money = {}, 0
@@ -366,7 +370,8 @@ function GetMerchantNumItems() return #Client.goods end
 function GetMerchantItemLink(i) return "|cffffffff|Hitem:" .. Client.goods[i][1] .. ":0|h[name]|h|r" end
 function GetMerchantItemInfo(i)
     local g = Client.goods[i]
-    return "name", "texture", g[2], g[3], g[4] or -1, 1, g[5]
+    local usable = g[6] == false and nil or 1
+    return "name", "texture", g[2], g[3], g[4] or -1, usable, g[5]
 end
 function GetMerchantItemMaxStack() return 20 end
 BuyMerchantItem = record("buy")
@@ -479,14 +484,22 @@ function GetFriendInfo(i)
     local f = Client.friends[i]
     if f then return f[1], 80, "Mage", "Dalaran", f[2] end
 end
-function ShowFriends() end
+Client.rosterCalls = { friends = 0, guild = 0 }
+Client.rosterEcho, Client.checkWhispers = false, false
+function ShowFriends()
+    Client.rosterCalls.friends = Client.rosterCalls.friends + 1
+    if Client.rosterEcho then Client.Fire("FRIENDLIST_UPDATE") end
+end
 function IsInGuild() return #Client.guild > 0 end
 function GetNumGuildMembers() return #Client.guild end
 function GetGuildRosterInfo(i)
     local g = Client.guild[i]
     if g then return g[1], "Member", 1, 80, "Mage", "Dalaran", "", "", g[2] end
 end
-function GuildRoster() end
+function GuildRoster()
+    Client.rosterCalls.guild = Client.rosterCalls.guild + 1
+    if Client.rosterEcho then Client.Fire("GUILD_ROSTER_UPDATE") end
+end
 function GetNumPartyMembers() return #Client.party end
 function GetNumRaidMembers() return #Client.raid end
 function GetRaidRosterInfo(i)
@@ -495,6 +508,22 @@ function GetRaidRosterInfo(i)
 end
 function SendAddonMessage(prefix, msg, channel, target)
     table.insert(Client.addonMessages, { prefix = prefix, msg = msg, channel = channel, target = target, at = Client.now })
+    if Client.checkWhispers and channel == "WHISPER" and target then
+        local online = false
+        for _, f in ipairs(Client.friends) do if f[1] == target and f[2] then online = true end end
+        for _, g in ipairs(Client.guild) do if g[1] == target and g[2] then online = true end end
+        if not online then Client.Fire("CHAT_MSG_SYSTEM", ERR_CHAT_PLAYER_NOT_FOUND_S:format(target)) end
+    end
+end
+function Client.SetCombat(active)
+    if active then
+        -- In real WoW 3.3.5a, PLAYER_REGEN_DISABLED fires right before InCombatLockdown() becomes true.
+        Client.Fire("PLAYER_REGEN_DISABLED")
+        Client.inCombat = true
+    else
+        Client.inCombat = false
+        Client.Fire("PLAYER_REGEN_ENABLED")
+    end
 end
 function UnitFactionGroup() return Client.side end
 function UnitRace() return Client.race, Client.race end

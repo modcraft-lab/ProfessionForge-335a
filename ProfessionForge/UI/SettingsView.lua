@@ -224,6 +224,7 @@ function UI.SettingsView(parent, onChange)
     peerPickerEmpty:SetPoint("TOP", 0, -40)
     pickPeerBtn = UI.Button(view, HALF, function()
         UI.Toggle(peerPicker, not peerPicker:IsShown())
+        if peerPicker:IsShown() then Sync.RequestRoster() end
         refreshPicker()
         view:Refresh()
     end)

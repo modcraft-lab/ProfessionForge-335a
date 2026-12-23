@@ -38,8 +38,10 @@ for i = 160, 175 do CYR[string.char(208, i)] = string.char(209, i - 32) end
 local CYR_PAT = "[" .. string.char(208, 209) .. "][" .. string.char(128) .. "-" .. string.char(191) .. "]"
 local function fold(text)
     if not text then return "" end
-    return (text:lower():gsub(CYR_PAT, CYR))
+    local clean = text:match("^%s*(.-)%s*$")
+    return (clean:lower():gsub(CYR_PAT, CYR))
 end
+Storage.Fold = fold
 
 -- True when `record` belongs to another WoW account (synced via Game/Sync or listed in syncPeers).
 local function isRemote(name, record)
@@ -188,32 +190,39 @@ function Storage.RealmCharacters()
     return reachable()
 end
 
--- Merges a remote character snapshot received via Game/Sync. Never overwrites the active player character.
+local MAX_FUTURE = 600 -- reject timestamps more than 10 min in the future (broken peer clock)
+
+-- Merges a remote character snapshot received via Game/Sync. Never overwrites the active character or own-account alts.
 function Storage.MergeRemote(name, remote)
-    if not own or not name or name == "" or name == UnitName("player") then return false end
+    if not own or not name or name == "" or name == UnitName("player") or type(remote) ~= "table" then return false end
     if remote.faction ~= own.faction then return false end
     local realm = Core.account.characters[GetRealmName()]
     local cur = realm[name]
+    if cur and cur.localAccount then return false end
+    local maxTs = time() + MAX_FUTURE
+    local rSeen = (remote.seen or 0) <= maxTs and (remote.seen or 0) or 0
+    local rMail = (remote.mailSeen or 0) <= maxTs and (remote.mailSeen or 0) or 0
     local changed = false
     if not cur then
+        if rSeen <= 0 and rMail <= 0 then return false end
         cur = { faction = remote.faction, items = {}, mail = {}, professions = {}, seen = 0, mailSeen = 0, remote = true }
         realm[name] = cur
-    elseif not cur.localAccount and not cur.remote then
+    elseif not cur.remote then
         cur.remote = true
         changed = true
     end
-    if (remote.seen or 0) > (cur.seen or 0) then
+    if rSeen > (cur.seen or 0) then
         cur.faction = remote.faction
-        cur.items = remote.items or {}
-        cur.professions = remote.professions or {}
-        cur.seen = remote.seen
-        if not cur.localAccount then cur.remote = true end
+        cur.items = type(remote.items) == "table" and remote.items or {}
+        cur.professions = type(remote.professions) == "table" and remote.professions or {}
+        cur.seen = rSeen
+        cur.remote = true
         changed = true
     end
-    if (remote.mailSeen or 0) > (cur.mailSeen or 0) then
-        cur.mail = remote.mail or {}
-        cur.mailSeen = remote.mailSeen
-        if not cur.localAccount then cur.remote = true end
+    if rMail > (cur.mailSeen or 0) then
+        cur.mail = type(remote.mail) == "table" and remote.mail or {}
+        cur.mailSeen = rMail
+        cur.remote = true
         changed = true
     end
     if changed then
@@ -238,19 +247,22 @@ function Storage.Forget(name)
 end
 
 -- Records all learned crafting and gathering professions via GetSkillLineInfo plus cached trade states.
+-- Only prunes removed professions when no skill header is collapsed (collapsed headers hide skills from GetSkillLineInfo).
 local function rememberProfessions()
     if not own then return end
     own.professions = own.professions or {}
-    local map, scanned, found = skillMap(), {}, 0
+    local map, scanned, found, anyCollapsed = skillMap(), {}, 0, false
     for i = 1, (GetNumSkillLines() or 0) do
-        local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
-        if not isHeader and name and rank and maxRank then
+        local name, isHeader, isExpanded, rank, _, _, maxRank = GetSkillLineInfo(i)
+        if isHeader then
+            if not isExpanded then anyCollapsed = true end
+        elseif name and rank and maxRank then
             found = found + 1
             local line = map[name]
             if line then scanned[line] = { rank, maxRank } end
         end
     end
-    local changed = false
+    local changed, complete = false, found > 0 and not anyCollapsed
     if found > 0 then
         for line, pair in pairs(scanned) do
             local prev = own.professions[line]
@@ -259,10 +271,20 @@ local function rememberProfessions()
                 changed = true
             end
         end
-        for line in pairs(own.professions) do
-            if not scanned[line] and not (Core.char and Core.char.trades and Core.char.trades[line]) then
-                own.professions[line] = nil
-                changed = true
+        if complete then
+            local trades = Core.char and Core.char.trades
+            for line in pairs(own.professions) do
+                if not scanned[line] then
+                    own.professions[line] = nil
+                    if trades and trades[line] then trades[line] = nil end
+                    changed = true
+                end
+            end
+            for line in pairs(trades or {}) do
+                if not scanned[line] then
+                    trades[line] = nil
+                    changed = true
+                end
             end
         end
     end

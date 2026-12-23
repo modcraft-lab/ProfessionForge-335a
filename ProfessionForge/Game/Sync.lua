@@ -8,26 +8,18 @@ local MAX_WIRE = 220          -- strict Warmane-safe payload cap per addon messa
 local MAX_CHUNK = 196         -- chunk body size leaving generous room for "M;<id>;<i>;<n>;"
 local SEND_INTERVAL = 0.4     -- 2.5 packets/sec throttle (<= 2.5-3/sec Warmane-safe ceiling)
 local DIGEST_COOLDOWN = 15    -- seconds before replying to another digest from the same peer
+local HELLO_COOLDOWN = 300    -- seconds between guild/party/raid presence pings (never spam)
+local ROSTER_COOLDOWN = 10    -- minimum seconds between ShowFriends/GuildRoster refreshes
 local SEEN_TTL = 120          -- seconds an inbound addon message proves a peer is online
 local INBOX_TTL = 60          -- seconds before dropping incomplete multi-chunk buffers
 
--- Case folding for ASCII + UTF-8 Cyrillic (Game/ cannot reference Locales/).
-local CYR = { [string.char(208, 129)] = string.char(208, 181), [string.char(209, 145)] = string.char(208, 181) }
-for i = 144, 159 do CYR[string.char(208, i)] = string.char(208, i + 32) end
-for i = 160, 175 do CYR[string.char(208, i)] = string.char(209, i - 32) end
-local CYR_PAT = "[" .. string.char(208, 209) .. "][" .. string.char(128) .. "-" .. string.char(191) .. "]"
-local function fold(text)
-    if not text then return "" end
-    local clean = text:match("^%s*(.-)%s*$")
-    return (clean:lower():gsub(CYR_PAT, CYR))
-end
+local fold = Storage.Fold
 
 local function shortName(sender)
     if not sender then return "" end
     return (sender:match("^([^%-]+)") or sender):match("^%s*(.-)%s*$")
 end
 
--- Compact base-36 integer encoding to keep wire traffic minimal (~40% smaller than decimal).
 local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 local function to36(n)
     n = math.floor(tonumber(n) or 0)
@@ -40,10 +32,7 @@ local function to36(n)
     end
     return table.concat(out)
 end
-local function from36(s)
-    return tonumber(s or "", 36) or 0
-end
-
+local function from36(s) return tonumber(s or "", 36) or 0 end
 local function factionCode(f) return f == "Alliance" and "A" or f == "Horde" and "H" or "" end
 local function factionFromCode(c) return c == "A" and "Alliance" or c == "H" and "Horde" or nil end
 
@@ -75,39 +64,57 @@ local function peerTable()
 end
 
 local outbox, inbox, queuedKeys = {}, {}, {}
-local seenOnline, digestSentAt, rosterOnline = {}, {}, {}
+local seenOnline, digestSentAt, rosterOnline, rosterOffline = {}, {}, {}, {}
 local draining, pausedForCombat, nextMsgId = false, false, 0
-local lastSync = nil
+local lastHelloAt, lastRosterAt, combatStartedAt = -HELLO_COOLDOWN, -ROSTER_COOLDOWN, nil
+local sessionPrefix = to36((time() or 0) % 1296)
+
+local dropTarget
+
+local function markRoster(name, online)
+    if not name then return end
+    local clean = shortName(name)
+    local k = fold(clean)
+    if online then rosterOnline[k] = clean else rosterOffline[k] = true end
+end
 
 local function scanRoster()
     wipe(rosterOnline)
+    wipe(rosterOffline)
     for i = 1, (GetNumFriends() or 0) do
         local name, _, _, _, connected = GetFriendInfo(i)
-        if name and connected then rosterOnline[fold(shortName(name))] = shortName(name) end
+        markRoster(name, connected)
     end
     if IsInGuild and IsInGuild() then
         for i = 1, (GetNumGuildMembers(true) or 0) do
             local name, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
-            if name and online then rosterOnline[fold(shortName(name))] = shortName(name) end
+            markRoster(name, online)
         end
     end
     local raid = GetNumRaidMembers() or 0
     if raid > 0 then
         for i = 1, raid do
             local name, _, _, _, _, _, _, online = GetRaidRosterInfo(i)
-            if name and online then rosterOnline[fold(shortName(name))] = shortName(name) end
+            markRoster(name, online)
         end
     else
         for i = 1, (GetNumPartyMembers() or 0) do
             local unit = "party" .. i
-            local name = UnitName(unit)
-            if name and UnitIsConnected(unit) then rosterOnline[fold(shortName(name))] = shortName(name) end
+            markRoster(UnitName(unit), UnitIsConnected(unit))
+        end
+    end
+    -- Authoritative roster offline status immediately overrides cached seenOnline and cancels queued whispers.
+    for k in pairs(rosterOffline) do
+        if not rosterOnline[k] then
+            seenOnline[k] = nil
+            if dropTarget then dropTarget(k) end
         end
     end
 end
 
 local function isPeerOnline(key)
     if rosterOnline[key] then return true end
+    if rosterOffline[key] then return false end
     local seen = seenOnline[key]
     return seen ~= nil and (GetTime() - seen) <= SEEN_TTL
 end
@@ -137,7 +144,6 @@ function Sync.OnlineCount()
     return online, #list
 end
 
-function Sync.LastSync() return lastSync end
 function Sync.QueueSize() return #outbox end
 
 local drain
@@ -151,7 +157,7 @@ local function scheduleDrain(delay)
     Core.After(delay or SEND_INTERVAL, drain)
 end
 
-local function dropTarget(key)
+dropTarget = function(key)
     for i = #outbox, 1, -1 do
         if outbox[i].key == key then
             if outbox[i].dedup then queuedKeys[outbox[i].dedup] = nil end
@@ -188,7 +194,7 @@ local function enqueueWhisper(target, payload, dedup)
     if tag and queuedKeys[tag] then return false end
     if tag then queuedKeys[tag] = true end
     nextMsgId = (nextMsgId % 1295) + 1
-    local msgId = to36(nextMsgId)
+    local msgId = sessionPrefix .. to36(nextMsgId)
     local parts = splitUtf8(payload, MAX_CHUNK)
     local tot = #parts
     for i, chunk in ipairs(parts) do
@@ -204,9 +210,7 @@ end
 
 local function encodeMap(map)
     local parts = {}
-    for k, v in pairs(map or {}) do
-        if v and v > 0 then table.insert(parts, to36(k) .. ":" .. to36(v)) end
-    end
+    for k, v in pairs(map or {}) do if v and v > 0 then table.insert(parts, to36(k) .. ":" .. to36(v)) end end
     return table.concat(parts, ",")
 end
 
@@ -310,21 +314,14 @@ local function handleDigest(sender, kind, rest)
     end
 end
 
-local function handleCharacter(sender, rest)
+local function handleCharacter(_, rest)
     local name, fCode, sStr, mStr, itemsStr, mailStr, profsStr = rest:match("^([^;]+);([^;]*);([^;]*);([^;]*);([^;]*);([^;]*);(.*)$")
     if not name then return end
     local rec = {
-        faction = factionFromCode(fCode),
-        seen = from36(sStr),
-        mailSeen = from36(mStr),
-        items = decodeMap(itemsStr),
-        mail = decodeMap(mailStr),
-        professions = decodeProfs(profsStr),
+        faction = factionFromCode(fCode), seen = from36(sStr), mailSeen = from36(mStr),
+        items = decodeMap(itemsStr), mail = decodeMap(mailStr), professions = decodeProfs(profsStr),
     }
-    if Storage.MergeRemote(name, rec) then
-        lastSync = { time = time(), peer = sender }
-        Core.Emit("SYNC_CHANGED")
-    end
+    if Storage.MergeRemote(name, rec) then Core.Emit("SYNC_CHANGED") end
 end
 
 local function handlePrices(sender, rest)
@@ -341,10 +338,7 @@ local function handlePrices(sender, rest)
             count = count + 1
         end
     end
-    if count > 0 and Prices.MergeSynced(ts, sender, items) then
-        lastSync = { time = time(), peer = sender }
-        Core.Emit("SYNC_CHANGED")
-    end
+    if count > 0 and Prices.MergeSynced(ts, sender, items) then Core.Emit("SYNC_CHANGED") end
 end
 
 local function processPayload(sender, payload)
@@ -361,6 +355,7 @@ local function processPayload(sender, payload)
 end
 
 local function pruneInbox(now)
+    if InCombatLockdown() then return end
     for senderKey, msgs in pairs(inbox) do
         for msgId, buf in pairs(msgs) do
             if (now - buf.at) > INBOX_TTL then msgs[msgId] = nil end
@@ -375,6 +370,7 @@ local function onAddonMessage(prefix, message, _, sender)
     if who == "" or fold(who) == fold(UnitName("player")) then return end
     if not Sync.IsTrusted(who) then return end
     local key, now = fold(who), GetTime()
+    rosterOffline[key] = nil
     seenOnline[key] = now
     pruneInbox(now)
 
@@ -420,17 +416,32 @@ function Sync.Now(force)
         end
     end
     if sent == 0 and not InCombatLockdown() then
-        local f = factionCode(UnitFactionGroup("player"))
-        local hello = "H;" .. f
-        if GetNumRaidMembers() > 0 then
-            SendAddonMessage(PREFIX, hello, "RAID")
-        elseif GetNumPartyMembers() > 0 then
-            SendAddonMessage(PREFIX, hello, "PARTY")
-        elseif IsInGuild and IsInGuild() then
-            SendAddonMessage(PREFIX, hello, "GUILD")
+        local now = GetTime()
+        local minGap = force and 30 or HELLO_COOLDOWN
+        if (now - lastHelloAt) >= minGap then
+            local f = factionCode(UnitFactionGroup("player"))
+            local channel = (GetNumRaidMembers() or 0) > 0 and "RAID"
+                or (GetNumPartyMembers() or 0) > 0 and "PARTY"
+                or (IsInGuild and IsInGuild()) and "GUILD" or nil
+            if channel and not queuedKeys["H:" .. channel] then
+                lastHelloAt = now
+                queuedKeys["H:" .. channel] = true
+                table.insert(outbox, { channel = channel, text = "H;" .. f, dedup = "H:" .. channel, last = true })
+                scheduleDrain(0.05)
+            end
         end
     end
     return sent
+end
+
+-- Requests fresh friends/guild roster data from the server (throttled; never called from roster event handlers).
+function Sync.RequestRoster()
+    local now = GetTime()
+    if (now - lastRosterAt) < ROSTER_COOLDOWN then return false end
+    lastRosterAt = now
+    if ShowFriends then ShowFriends() end
+    if IsInGuild and IsInGuild() and GuildRoster then GuildRoster() end
+    return true
 end
 
 function Sync.AddPeer(name)
@@ -458,10 +469,8 @@ function Sync.RemovePeer(name)
     return true
 end
 
--- Lists selectable characters from target, party/raid, friends and guild so the player can add peers with 1 click.
+-- Lists selectable characters from target, party/raid, friends and guild (reads cached roster only; zero server queries).
 function Sync.Candidates()
-    if ShowFriends then ShowFriends() end
-    if IsInGuild and IsInGuild() and GuildRoster then GuildRoster() end
     local peers = peerTable() or {}
     local selfKey = fold(UnitName("player"))
     local byKey, list = {}, {}
@@ -518,18 +527,50 @@ function Sync.Candidates()
     return list
 end
 
-local function scheduleAutoSync()
+local function notFoundPattern()
+    local fmt = _G["ERR_CHAT_PLAYER_NOT_FOUND_S"]
+    if type(fmt) ~= "string" or fmt == "" then return nil end
+    local esc = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    return "^" .. esc:gsub("%%%%s", "(.+)") .. "$"
+end
+local notFoundPat
+
+local function onSystemMessage(msg)
+    if type(msg) ~= "string" then return end
+    notFoundPat = notFoundPat or notFoundPattern()
+    local who = notFoundPat and msg:match(notFoundPat)
+    if not who then return end
+    local key = fold(shortName(who))
+    if key ~= "" then
+        seenOnline[key], rosterOnline[key], rosterOffline[key] = nil, nil, true
+        dropTarget(key)
+    end
+end
+
+local function onRosterChanged()
+    scanRoster()
     local peers = peerTable()
     if not peers or next(peers) == nil then return end
     Core.Debounce("sync_auto", 3, function() Sync.Now(false) end)
 end
 
 Core.OnEvent("CHAT_MSG_ADDON", onAddonMessage)
-Core.OnEvent("FRIENDLIST_UPDATE", scheduleAutoSync)
-Core.OnEvent("GUILD_ROSTER_UPDATE", scheduleAutoSync)
-Core.OnEvent("PARTY_MEMBERS_CHANGED", scheduleAutoSync)
-Core.OnEvent("RAID_ROSTER_UPDATE", scheduleAutoSync)
+Core.OnEvent("CHAT_MSG_SYSTEM", onSystemMessage)
+Core.OnEvent("FRIENDLIST_UPDATE", onRosterChanged)
+Core.OnEvent("GUILD_ROSTER_UPDATE", onRosterChanged)
+Core.OnEvent("PARTY_MEMBERS_CHANGED", onRosterChanged)
+Core.OnEvent("RAID_ROSTER_UPDATE", onRosterChanged)
+Core.OnEvent("PLAYER_REGEN_DISABLED", function()
+    combatStartedAt = GetTime()
+end)
 Core.OnEvent("PLAYER_REGEN_ENABLED", function()
+    if combatStartedAt then
+        local dt = math.max(0, GetTime() - combatStartedAt)
+        combatStartedAt = nil
+        for _, msgs in pairs(inbox) do
+            for _, buf in pairs(msgs) do buf.at = buf.at + dt end
+        end
+    end
     if pausedForCombat then
         pausedForCombat = false
         if #outbox > 0 then scheduleDrain(0.5) end
@@ -539,8 +580,7 @@ Core.OnEvent("PLAYER_ENTERING_WORLD", function()
     Core.After(3, function()
         local peers = peerTable()
         if not peers or next(peers) == nil then return end
-        if ShowFriends then ShowFriends() end
-        if IsInGuild and IsInGuild() and GuildRoster then GuildRoster() end
+        Sync.RequestRoster()
         Sync.Now(false)
     end)
 end)

@@ -307,6 +307,7 @@ function UI.StopOverlay(button, onStop)
     stopOverlays[stop] = sync
     return stop
 end
+PF.Core.OnEvent("PLAYER_REGEN_DISABLED", function() UI.SyncStopOverlays(true) end)
 PF.Core.OnEvent("PLAYER_REGEN_ENABLED", function() UI.SyncStopOverlays() end)
 
 -- Shift-click: a link into the chat or the auction search, Ctrl-click: the dressing room, as in the game's own windows.
