@@ -21,3 +21,4 @@
 | [15-vendor-unlearned.jpg](15-vendor-unlearned.jpg) | Позначка **`Unlearned recipes`** і значки на слотах невивчених рецептів у торговця |
 | [16-worldmap-pins.jpg](16-worldmap-pins.jpg) | Автономні мітки невивчених рецептів на карті світу з тултипом NPC |
 | [17-settings-sync.jpg](17-settings-sync.jpg) | Двоколонкове вікно **`Settings`** і права панель між-акаунтної синхронізації **`Account sync`** |
+| [social-preview.png](social-preview.png) | Банер прев'ю репозиторію для GitHub (`1280×640`) у стилі `modcraft-lab` |
