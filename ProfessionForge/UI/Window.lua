@@ -436,10 +436,8 @@ function UI.OpenProfession(line, recipe, showUnknown)
     else
         lastCraftLine = line
         Core.char.profession = line
-        if recipe then
-            window.settings:Hide()
-            Core.char.tab = "craft"
-        end
+        if recipe then window.settings:Hide() end
+        if showUnknown then Core.char.tab = "craft" end
     end
     window:Show()
     refreshHeader()
@@ -504,13 +502,13 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
 local function refreshSoon()
     if window and window:IsShown() then Core.Debounce("winRefresh", 0.05, refresh) end
 end
-for _, message in ipairs({ "BAGS_CHANGED", "STORAGE_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
+for _, message in ipairs({ "STORAGE_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
     Core.On(message, refreshSoon)
 end
 Core.On("COOLDOWNS_READY", function(list)
