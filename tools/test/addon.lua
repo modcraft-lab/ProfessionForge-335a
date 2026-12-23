@@ -2170,7 +2170,12 @@ test("performance & smooth CraftBar: combat deferral, quest log filter and 60 FP
     Client.inCombat = false
     Client.Fire("PLAYER_REGEN_ENABLED")
     equal(own.items[COPPER_ORE], 11, "storage flushes deferred incremental scan right after combat ends")
-    Client.slots[0] = prevSlots
+    -- PLAYER_LOGOUT in WoW 3.3.5a fires after bags/bank are torn down (GetItemCount returns 0): must NOT wipe own.items!
+    local prevBags, prevBank = Client.bags, Client.bank
+    Client.bags, Client.bank, Client.slots[0] = {}, {}, nil
+    Client.Fire("PLAYER_LOGOUT")
+    equal(own.items[COPPER_ORE], 11, "PLAYER_LOGOUT preserves saved own.items instead of wiping them to 0")
+    Client.bags, Client.bank, Client.slots[0] = prevBags, prevBank, prevSlots
 
     -- 2. QUEST_LOG_UPDATE with unchanged quest IDs does not emit redundant CHARACTER_CHANGED events.
     Client.questLog = { 3643 }

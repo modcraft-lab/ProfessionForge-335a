@@ -79,6 +79,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Empty `items = {}` saved on `PLAYER_LOGOUT` in 3.3.5a** (`Game/Storage.lua`): WoW 3.3.5a tears down bag/bank state before firing `PLAYER_LOGOUT`, causing `rememberItems(true)` on logout to overwrite a character's saved reagents with `{}` and a fresh `seen` timestamp (which could then propagate via `Game/Sync`). Removed item scanning from `PLAYER_LOGOUT`, added a `PLAYER_ENTERING_WORLD` full refresh, and guarded `rememberItems` against wiping non-empty inventories when container slots are unloaded.
 - **Sluggish window dragging and resizing in 3.3.5a (DirectX 9)** (`UI/Theme.lua`, `UI/List.lua`, `UI/Window.lua`, `UI/RecipesView.lua`, `UI/ShoppingWindow.lua`):
   - Disabled `tile = true, tileSize = 16` on solid-color `WHITE8X8` panel backdrops in `UI.Panel` (`tile = false`), replacing ~7,000+ tessellated 16×16 background quads across the window with ~15 single quads (~500× less backdrop geometry rebuilt on move/resize with identical visual appearance).
   - Switched the Craft column splitter drag from a 50 Hz `Core.After(0.02)` timer to true display-synced `Core.OnFrame`, skipped no-op frames when the cursor has not moved, and deferred heavy `list:Draw()` / `UI.SyncStopOverlays()` until mouse release while rows stretch natively in C++.

@@ -264,11 +264,12 @@ local function rememberProfessions()
     end
 end
 
--- Full scan checks all ~1,200 reagents (used once at login/bank/logout or when bag slots are unavailable).
+-- Full scan checks all ~1,200 reagents (used once at login/bank or when bag slots are unavailable).
 -- Incremental scan only checks reagents currently in bags plus previously recorded items (~50-100 items, ~15x faster).
 local function rememberItems(full)
     if not own then return end
-    if not full and GetContainerNumSlots(0) > 0 and own.seen then
+    local bagSlots = GetContainerNumSlots(0) or 0
+    if not full and bagSlots > 0 and own.seen then
         local set, check = reagents(), {}
         for item in pairs(own.items) do check[item] = true end
         for bag = 0, NUM_BAG_SLOTS do
@@ -282,11 +283,20 @@ local function rememberItems(full)
             own.items[item] = amount > 0 and amount or nil
         end
     else
-        wipe(own.items)
+        local fresh, count = {}, 0
         for _, item in ipairs(Recipes.ReagentItems()) do
             local amount = GetItemCount(item, true)
-            if amount > 0 then own.items[item] = amount end
+            if amount > 0 then
+                fresh[item] = amount
+                count = count + 1
+            end
         end
+        -- Guard against WoW 3.3.5a returning 0 for every item when bags are not loaded yet (or torn down on logout).
+        if count == 0 and bagSlots == 0 and next(own.items) ~= nil then
+            dirty, dirtyFull = false, false
+            return
+        end
+        own.items = fresh
     end
     own.seen = time()
     dirty, dirtyFull = false, false
@@ -340,16 +350,16 @@ Core.OnEvent("SKILL_LINES_CHANGED", rememberProfessions)
 Core.OnEvent("BANKFRAME_OPENED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYERBANKSLOTS_CHANGED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYER_REGEN_ENABLED", function() if dirty then rememberItems(dirtyFull) end end)
+-- Never scan items during PLAYER_LOGOUT: WoW 3.3.5a tears down bags/bank before firing it,
+-- so GetItemCount returns 0 for every item and would overwrite own.items with an empty table.
 Core.OnEvent("PLAYER_LOGOUT", function()
-    if own then
-        rememberProfessions()
-        rememberItems(true)
-    end
+    if own then rememberProfessions() end
 end)
 Core.OnEvent("PLAYER_ENTERING_WORLD", function()
     if own then
         own.faction = UnitFactionGroup("player")
         rememberProfessions()
+        scheduleSave(true)
     end
 end)
 
