@@ -6,7 +6,7 @@ local Levelling = PF.Engine.Levelling
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local RULER_H, TOP_SKILL, RANK_SIZE = 12, 450, 75
-local CARD_W, CARD_H, CARD_GAP = 154, 44, 4 -- responsive 6-card strip aligned beneath the 1-450 SkillRuler
+local CARD_W, CARD_H, CARD_GAP = 159, 44, 3 -- responsive 6-card strip aligned beneath the 1-450 SkillRuler
 local PASSED_EDGE = { 0.24, 0.44, 0.24, 0.95 }
 local PASSED_FILL = { 0.075, 0.105, 0.072, 0.96 }
 -- Colors of the steps on the 1-450 ruler: dimmer than text so rank marks stand out.
@@ -160,30 +160,32 @@ function UI.RankCards(parent, onPick, yOffset)
         card.fill:SetPoint("BOTTOMRIGHT", -1, 1)
 
         card.title = UI.Text(card, "GameFontNormalSmall", C.title)
-        card.title:SetPoint("TOPLEFT", 7, -6)
         card.span = UI.Text(card, nil, C.muted, "RIGHT")
-        card.span:SetPoint("TOPRIGHT", -7, -6)
+        card.span:SetPoint("TOPRIGHT", -5, -6)
         card.span:SetText(low .. "–" .. high)
+        card.title:SetPoint("TOPLEFT", 5, -6)
+        card.title:SetPoint("RIGHT", card.span, "LEFT", -4, 0)
+        card.title:SetHeight(12)
 
         card.check = card:CreateTexture(nil, "ARTWORK")
         card.check:SetTexture(UI.CHECK)
         card.check:SetWidth(11)
         card.check:SetHeight(11)
-        card.check:SetPoint("BOTTOMLEFT", 7, 10)
+        card.check:SetPoint("BOTTOMLEFT", 5, 10)
         card.meta = UI.Text(card, nil, C.muted)
         card.price = UI.Text(card, nil, C.text, "RIGHT")
-        card.price:SetPoint("BOTTOMRIGHT", -7, 10)
+        card.price:SetPoint("BOTTOMRIGHT", -5, 10)
 
         card.track = card:CreateTexture(nil, "ARTWORK")
         card.track:SetTexture(FLAT)
         card.track:SetVertexColor(0.16, 0.13, 0.09, 1)
         card.track:SetHeight(2)
-        card.track:SetPoint("BOTTOMLEFT", 7, 4)
-        card.track:SetPoint("BOTTOMRIGHT", -7, 4)
+        card.track:SetPoint("BOTTOMLEFT", 5, 4)
+        card.track:SetPoint("BOTTOMRIGHT", -5, 4)
         card.bar = card:CreateTexture(nil, "OVERLAY")
         card.bar:SetTexture(FLAT)
         card.bar:SetHeight(2)
-        card.bar:SetPoint("BOTTOMLEFT", 7, 4)
+        card.bar:SetPoint("BOTTOMLEFT", 5, 4)
 
         card:SetScript("OnClick", function()
             if card.disabledStage then
@@ -218,7 +220,7 @@ function UI.RankCards(parent, onPick, yOffset)
     end
 
     function box:Layout(availW)
-        local w = math.max(700, availW or parent:GetWidth() or 968)
+        local w = math.max(700, availW or parent:GetWidth() or 992)
         local cw = math.floor((w - 20 - (#RANKS - 1) * CARD_GAP) / #RANKS)
         if cw == self.cardW then return end
         self.cardW = cw
@@ -227,14 +229,14 @@ function UI.RankCards(parent, onPick, yOffset)
             card:ClearAllPoints()
             card:SetPoint("TOPLEFT", 10 + (i - 1) * (cw + CARD_GAP), topY)
             if card.barRatio and card.bar:IsShown() then
-                card.bar:SetWidth(math.max(1, math.floor(card.barRatio * (cw - 14) + 0.5)))
+                card.bar:SetWidth(math.max(1, math.floor(card.barRatio * (cw - 10) + 0.5)))
             end
         end
     end
 
     function box:Set(hasPlan, skill, stages, activeStage)
         self:Layout(parent:GetWidth())
-        local barMax = self.cardW - 14
+        local barMax = self.cardW - 10
         for i, card in ipairs(self.cards) do
             card.title:SetText(L[card.rankKey])
             local st = stages and stages[i] or { steps = 0, readySteps = 0, trainer = false, cost = 0 }
@@ -248,7 +250,7 @@ function UI.RankCards(parent, onPick, yOffset)
             card.meta:ClearAllPoints()
             card.barRatio = nil
             if not hasPlan then
-                card.meta:SetPoint("BOTTOMLEFT", 7, 10)
+                card.meta:SetPoint("BOTTOMLEFT", 5, 10)
                 card.meta:SetText("—")
                 card.meta:SetTextColor(unpack(C.muted))
                 card.price:SetText("")
@@ -263,7 +265,7 @@ function UI.RankCards(parent, onPick, yOffset)
                 card.bar:SetVertexColor(unpack(C.enough))
                 card.bar:Show()
             else
-                card.meta:SetPoint("BOTTOMLEFT", 7, 10)
+                card.meta:SetPoint("BOTTOMLEFT", 5, 10)
                 if st.steps == 0 and not st.trainer then
                     card.meta:SetText(L["Gathering"])
                 else

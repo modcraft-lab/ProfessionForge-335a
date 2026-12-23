@@ -4,7 +4,7 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 512, 464, 384
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 520, 472, 396
 local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local GATHER_COLOR = { 0.30, 0.78, 0.66 }

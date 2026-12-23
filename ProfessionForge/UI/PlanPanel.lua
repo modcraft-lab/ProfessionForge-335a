@@ -5,7 +5,7 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 512, 464, 384 -- optimal Levelling split inside 968 px content (512 + 8 + 448)
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 520, 472, 396 -- optimal Levelling split inside 992 px content (520 + 8 + 464)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
