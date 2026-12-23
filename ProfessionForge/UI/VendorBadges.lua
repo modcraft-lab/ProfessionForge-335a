@@ -70,6 +70,7 @@ local function createMerchantBadge()
         local first = self.scan and self.scan.list and self.scan.list[1]
         if first then openRecipe(first.line, first.recipe) end
     end)
+    merchantBadge.pfTip = true
     merchantBadge:SetClampedToScreen(true)
     merchantBadge:HookScript("OnEnter", function(self)
         if not (self.scan and #self.scan.list > 0) then return end
@@ -116,6 +117,7 @@ local function createTrainerBadge()
     trainerBadge = UI.Button(ClassTrainerFrame, 341, function(self)
         if self.scan and self.scan.line then openRecipe(self.scan.line, self.scan.firstRecipe) end
     end)
+    trainerBadge.pfTip = true
     trainerBadge:SetPoint("BOTTOMLEFT", ClassTrainerFrame, "TOPLEFT", 11, -6)
     trainerBadge:SetClampedToScreen(true)
     trainerBadge:HookScript("OnEnter", function(self)

@@ -69,6 +69,7 @@ end
 
 local function createPin(canvas)
     local f = CreateFrame("Button", nil, canvas)
+    f.pfTip = true
     f:SetWidth(PIN_SIZE)
     f:SetHeight(PIN_SIZE)
     f.edge = f:CreateTexture(nil, "BACKGROUND")

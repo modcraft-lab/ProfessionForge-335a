@@ -3627,11 +3627,14 @@ test("craftable breakdown: Bank + Vendor + From raw + Acc. clarity", function()
     local statusWant = PF.L["Reagents: %s + buy from merchants"]:format(PF.L["Bank"])
     assert(Client.Visible(statusWant), "status line mentions Bank + buy from merchants: " .. statusWant)
 
-    -- Hovering a legend item displays an explanatory tooltip.
+    -- Hovering a legend item displays an explanatory tooltip with ProfessionForge's opaque gold-bordered frame.
     local fromRawHit = Client.Visible(PF.L["From raw"]).parent
     fromRawHit.scripts.OnEnter(fromRawHit)
     assert(table.concat(Client.tooltip.lines, " "):find(PF.L["More crafts if intermediate reagents are crafted first (cloth into bolts, ore into bars)"], 1, true),
         "legend hover explains From raw")
+    assert(GameTooltip.pfBorder and GameTooltip.pfBorder[1]:IsShown(), "PF-owned tooltip shows gold frame + opaque backing")
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    assert(not GameTooltip.pfBorder[1]:IsShown(), "non-PF tooltip hides PF gold frame")
 
     ProfessionForgeDB.characters.Realm.RemoteTailor = nil
     Client.bags, Client.bank = savedBags, savedBank

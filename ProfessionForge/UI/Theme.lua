@@ -561,3 +561,37 @@ function UI.EditBox(parent, width, onChange)
     end)
     return box
 end
+
+-- Opaque dark backing + 1 px gold frame on tooltips owned by ProfessionForge (leaves ElvUI/Blizzard tooltips untouched).
+local function isOwnOwner(owner)
+    while owner do
+        if owner.pfTip then return true end
+        local name = owner.GetName and owner:GetName()
+        if name and name:sub(1, 15) == "ProfessionForge" then return true end
+        owner = owner.GetParent and owner:GetParent()
+    end
+    return false
+end
+local TIP_EDGES = { { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 1, nil } }
+local function styleTooltip(tip)
+    if not tip then return end
+    local bg = tip:CreateTexture(nil, "BORDER")
+    bg:SetTexture(FLAT); bg:SetVertexColor(C.window[1], C.window[2], C.window[3], 0.98)
+    bg:SetPoint("TOPLEFT", 1, -1); bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    local parts = { bg }
+    for _, e in ipairs(TIP_EDGES) do
+        local t = tip:CreateTexture(nil, "OVERLAY")
+        t:SetTexture(FLAT); t:SetVertexColor(C.windowEdge[1], C.windowEdge[2], C.windowEdge[3], 0.95)
+        t:SetPoint(e[1]); t:SetPoint(e[2])
+        if e[3] then t:SetWidth(e[3]) else t:SetHeight(e[4]) end
+        table.insert(parts, t)
+    end
+    local function toggle(show) for _, t in ipairs(parts) do UI.Toggle(t, show) end end
+    toggle(false)
+    tip.pfBorder = parts
+    hooksecurefunc(tip, "SetOwner", function(_, owner) toggle(isOwnOwner(owner)) end)
+    tip:HookScript("OnShow", function(self) toggle(isOwnOwner(self.GetOwner and self:GetOwner())) end)
+    tip:HookScript("OnHide", function() toggle(false) end)
+end
+styleTooltip(GameTooltip)
+styleTooltip(WorldMapTooltip)
