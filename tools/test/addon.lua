@@ -1444,14 +1444,38 @@ test("the levelling plan reaches 450 in every profession", function()
     Plan.Restore(JEWELCRAFTING)
     equal(Plan.For(JEWELCRAFTING)[1].recipe, first.recipe, "restored")
 
-    -- Auction prices from TradeSkillMaster win over the guess, and a broken price addon changes nothing.
+    -- Auction prices from TradeSkillMaster (both TSM 2/3 TSMAPI and TSM 4 TSM_API) win over the guess,
+    -- and a broken price addon changes nothing.
     local item = Recipes.Reagents(first.recipe)()
     _G.TSMAPI = { GetItemValue = function(_, link, source) if link == "item:" .. item and source == "DBMarket" then return 777 end end }
-    equal(Prices.Auction(item), 777, "auction price")
+    equal(Prices.Auction(item), 777, "auction price (TSM 2/3)")
     equal(select(2, Prices.Item(item)) ~= "guess", true, "not a guess")
     _G.TSMAPI = { GetItemValue = function() error("broken") end }
     equal(Prices.Auction(item), nil, "a broken addon")
     _G.TSMAPI = nil
+
+    -- TSM 4 backport API: dot-call TSM_API.GetCustomPriceValue(source, "i:<id>") + TSM_AuctionDB_GetRealmData().
+    local tsm4Scan = time() - 120
+    _G.TSM_API = {
+        GetCustomPriceValue = function(source, itemStr)
+            assert(type(source) == "string", "TSM_API must be called with dot syntax, not colon")
+            if itemStr == "i:" .. item and source == "DBMarket" then return 1234 end
+            if itemStr == "i:" .. item and source == "DBMinBuyout" then return 1100 end
+        end,
+    }
+    _G.TSM_AuctionDB_GetRealmData = function()
+        return { ["i:" .. item] = { mb = 1100, mkt = 1234, ts = tsm4Scan } }
+    end
+    equal(Prices.HasAuctionData(), true, "TSM 4 detected as auction data source")
+    equal(Prices.Auction(item), 1234, "auction price (TSM 4)")
+    local age4, src4 = Prices.ScanAge()
+    equal(src4, "TSM", "TSM 4 scan source label")
+    assert(age4 and age4 >= 115 and age4 <= 130, "TSM 4 scan age from TSM_AuctionDB_GetRealmData")
+    local expTs, expItems = Prices.ExportForSync()
+    equal(expTs, tsm4Scan, "TSM 4 scan timestamp exported for Sync")
+    assert(expItems and expItems[item] and expItems[item][1] == 1234 and expItems[item][2] == 1100, "TSM 4 prices exported for Sync")
+    _G.TSM_API = nil
+    _G.TSM_AuctionDB_GetRealmData = nil
 end)
 
 test("the levelling tab next to the queue", function()

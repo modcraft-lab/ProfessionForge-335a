@@ -20,7 +20,42 @@ local function syncBucket()
     return b and b.items and next(b.items) ~= nil and b or nil
 end
 
+local scanCacheAt, scanCacheTs = 0, nil
+
+local function hasLocalPriceAddon()
+    return _G["TSM_API"] ~= nil or _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
+end
+
+local function tsm4Price(item, source)
+    local api = _G["TSM_API"]
+    if not (api and api.GetCustomPriceValue) then return nil end
+    local ok, value = pcall(api.GetCustomPriceValue, source, "i:" .. item)
+    if ok and type(value) == "number" and value > 0 then return value end
+    return nil
+end
+
+local function tsm4ScanTime()
+    local getter = _G["TSM_AuctionDB_GetRealmData"]
+    if type(getter) ~= "function" then return nil end
+    local now = time()
+    if scanCacheTs ~= nil and now - scanCacheAt < 5 then
+        return scanCacheTs > 0 and scanCacheTs or nil
+    end
+    local ok, data = pcall(getter)
+    local maxTs = 0
+    if ok and type(data) == "table" then
+        for _, rec in pairs(data) do
+            local ts = type(rec) == "table" and rec.ts
+            if type(ts) == "number" and ts > maxTs then maxTs = ts end
+        end
+    end
+    scanCacheAt, scanCacheTs = now, maxTs
+    return maxTs > 0 and maxTs or nil
+end
+
 local function localScanTime()
+    local ts4 = tsm4ScanTime()
+    if ts4 then return ts4 end
     local tsm = _G["TSMAPI"]
     if tsm and tsm.ModuleAPI then
         local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
@@ -30,6 +65,12 @@ local function localScanTime()
 end
 
 local function localAuction(item)
+    if _G["TSM_API"] then
+        for _, source in ipairs(TSM_SOURCES) do
+            local value = tsm4Price(item, source)
+            if value then return value end
+        end
+    end
     local tsm = _G["TSMAPI"]
     if tsm and tsm.GetItemValue then
         for _, source in ipairs(TSM_SOURCES) do
@@ -56,11 +97,12 @@ end
 
 local function preferSynced(bucket)
     if not bucket or not (bucket.scanTime and bucket.scanTime > 0) then return false end
-    local hasLocal = _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
-    if not hasLocal then return true end
+    if not hasLocalPriceAddon() then return true end
     local localTs = localScanTime()
     return not localTs or bucket.scanTime > localTs
 end
+
+PF.Core.OnEvent("AUCTION_HOUSE_CLOSED", function() scanCacheAt = 0 end)
 
 -- The auction price from local TradeSkillMaster/Auctionator or cross-account Sync (whichever scan is newer).
 -- Errors in foreign addons stay with them: a broken price addon must not stop this one.
@@ -74,8 +116,7 @@ function Prices.Auction(item)
 end
 
 function Prices.HasAuctionData()
-    return PF.Core.Option("auctionPrices")
-        and (_G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil or syncBucket() ~= nil)
+    return PF.Core.Option("auctionPrices") and (hasLocalPriceAddon() or syncBucket() ~= nil)
 end
 
 local STALE_SCAN = 3 * 86400 -- 3 days: AuctionDB market value degrades quickly when older
@@ -89,7 +130,7 @@ function Prices.ScanAge()
         local label = bucket.from and ("Sync (" .. bucket.from .. ")") or "Sync"
         return math.max(0, time() - bucket.scanTime), label
     end
-    if _G["TSMAPI"] then
+    if _G["TSM_API"] or _G["TSMAPI"] then
         if localTs then return math.max(0, time() - localTs), "TSM" end
         return nil, "TSM"
     end
@@ -108,18 +149,28 @@ end
 
 -- Compact export of profession item prices ({ [itemID] = { market, minBuyout } }) and their scanTime for Game/Sync.
 function Prices.ExportForSync()
+    scanCacheAt = 0
     local localTs = localScanTime() or 0
     local bucket = syncBucket()
     local syncTs = bucket and bucket.scanTime or 0
     if syncTs > localTs and bucket then
         return syncTs, bucket.items
     end
-    local tsm, auctionator = _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
-    if localTs <= 0 and not (tsm or auctionator) then return 0, nil end
+    local tsm4, tsm, auctionator = _G["TSM_API"], _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
+    if localTs <= 0 and not (tsm4 or tsm or auctionator) then return 0, nil end
     local out, count = {}, 0
     for item in pairs(PF.Data.items) do
         local mkt, minB
-        if tsm and tsm.GetItemValue then
+        if tsm4 and tsm4.GetCustomPriceValue then
+            local v1 = tsm4Price(item, "DBMarket")
+            if v1 then mkt = math.floor(v1 + 0.5) end
+            local v2 = tsm4Price(item, "DBMinBuyout")
+            if v2 then minB = math.floor(v2 + 0.5) end
+            if not mkt and not minB then
+                local v3 = tsm4Price(item, "DBHistorical")
+                if v3 then mkt = math.floor(v3 + 0.5) end
+            end
+        elseif tsm and tsm.GetItemValue then
             local ok1, v1 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
             if ok1 and type(v1) == "number" and v1 > 0 then mkt = math.floor(v1 + 0.5) end
             local ok2, v2 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMinBuyout")
