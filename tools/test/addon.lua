@@ -2457,13 +2457,13 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     assert(tip:find(jcUrl, 1, true), "info tooltip cites exact profession Wowhead guide URL")
 
     -- Mode buttons & Wowhead URL copy popup
-    assert(Client.Visible(PF.L["By market"]) and Client.Visible("Wowhead") and Client.Visible(PF.L["Guide link"]),
-        "segmented By market / Wowhead buttons and Guide link shown")
+    assert(Client.Visible(PF.L["By market (TSM)"]) and Client.Visible("Wowhead") and Client.Visible(PF.L["Guide link"]),
+        "segmented By market (TSM) / Wowhead buttons and Guide link shown")
     local wowheadBtn = Client.Visible("Wowhead").parent
     click(wowheadBtn)
     equal(Core.Option("planMode"), "wowhead", "clicking Wowhead switches to wowhead mode")
-    press("By market")
-    equal(Core.Option("planMode"), "cheap", "clicking By market switches back to market mode")
+    press("By market (TSM)")
+    equal(Core.Option("planMode"), "cheap", "clicking By market (TSM) switches back to market mode")
     press("Guide link")
     assert(Client.Visible(jcUrl), "Guide link opens copyable EditBox with profession Wowhead URL")
     press("Guide link")
@@ -3021,11 +3021,34 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     assert(Client.Visible(PF.L["Stock"]), "Alternatives header labels Stock column")
     assert(Client.Visible(PF.L["Reagents"]), "Alternatives header labels Reagents purchase column")
 
-    -- Clicking the Chosen manually header resets 350-375 back to automatic cheapest (Shadow Crystal).
+    -- 1) Second click on the pinned alternative row itself toggles it OFF back to automatic cheapest (Shadow Crystal).
+    local pinnedAlt = assert(Client.Visible(PF.Locales.Name("recipes", BLOODSTONE_REC) .. " (" .. PF.L["chosen"] .. ")"),
+        "Pinned alternative stays at top of Alternatives marked as chosen")
+    click(pinnedAlt.parent)
+    local afterToggle = Plan.For(JC)
+    for _, s in ipairs(afterToggle) do
+        if s.from == 350 then
+            equal(s.recipe, SHADOW_REC, "Second click on pinned alternative restores Shadow Crystal on 350-375")
+            assert(not s.pinned, "Toggled-off step is no longer marked pinned")
+        end
+    end
+    equal(Plan.ChosenCount(JC), 0, "Toggle-off leaves zero manual pins")
+
+    -- 2) Re-pin Bloodstone, then click the original auto-recommended recipe (Shadow Crystal) -> clears pin cleanly!
+    Plan.Choose(JC, 350, 375, BLOODSTONE_REC)
+    equal(Plan.ChosenCount(JC), 1, "Re-pinning Bloodstone sets 1 manual pin")
+    Plan.Choose(JC, 350, 375, SHADOW_REC)
+    equal(Plan.ChosenCount(JC), 0, "Clicking back to the auto-recommended recipe clears the manual pin instead of pinning it")
+
+    -- 3) Clicking the Chosen manually header also resets 350-375 back to automatic cheapest (Shadow Crystal).
+    Plan.Choose(JC, 350, 375, BLOODSTONE_REC)
     click(assert(Client.Visible(PF.L["Chosen manually (click — auto)"])).parent)
     local resetPlan = Plan.For(JC)
     for _, s in ipairs(resetPlan) do
-        if s.from == 350 then equal(s.recipe, SHADOW_REC, "Reset to auto restores Shadow Crystal on 350-375") end
+        if s.from == 350 then
+            equal(s.recipe, SHADOW_REC, "Reset to auto restores Shadow Crystal on 350-375")
+            assert(not s.pinned, "Reset via header clears pinned flag")
+        end
     end
 
     -- 2. Also works in "By market" mode (diversified across distinct materials!) and in other professions (Alchemy).

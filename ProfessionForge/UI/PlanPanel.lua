@@ -6,6 +6,7 @@ local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
 local ROUTE_W = 584 -- generous left metro-route pane; right materials pane gets 540 px (584 + 8 + 540 = 1132 px)
+local BADGE_RIGHT = 172 -- fixed column for Learn/Keep/Craft badge so pinning (* +N alt.) never shifts icons
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H = 104   -- summary + mode buttons + 1-450 SkillRuler + 6 horizontal Rank Stage cards (170x44 px) directly underneath
@@ -123,27 +124,26 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end
     local profitKey = UI.Text(routePane, nil, C.enough)
 
-    local function badge(row, file, color, number, rightEdge)
+    local function badge(row, file, color, number)
         UI.Toggle(row.badge, file ~= nil)
         if not file then
             row.badgeText:SetText("")
-            return rightEdge or 106
+            return BADGE_RIGHT - 2
         end
-        local edge = rightEdge or 106
         row.badge:SetTexture(MEDIA .. file)
         row.badge:SetVertexColor(unpack(color))
         row.badge:ClearAllPoints()
         row.badgeText:ClearAllPoints()
         if number then
             row.badgeText:SetText(tostring(number))
-            row.badgeText:SetPoint("RIGHT", row, "RIGHT", -edge, 0)
+            row.badgeText:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
             local tw = math.ceil(row.badgeText:GetStringWidth()) + 2
-            row.badge:SetPoint("RIGHT", row, "RIGHT", -(edge + tw), 0)
-            return edge + tw + 16
+            row.badge:SetPoint("RIGHT", row, "RIGHT", -(BADGE_RIGHT + tw), 0)
+            return BADGE_RIGHT + tw + 18
         end
         row.badgeText:SetText("")
-        row.badge:SetPoint("RIGHT", row, "RIGHT", -edge, 0)
-        return edge + 16
+        row.badge:SetPoint("RIGHT", row, "RIGHT", -BADGE_RIGHT, 0)
+        return BADGE_RIGHT + 18
     end
 
     list = UI.List(routePane, function(row)
@@ -158,6 +158,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.range:SetPoint("RIGHT", -50, 0)
         row.altTag = UI.Text(row, nil, C.title, "RIGHT")
         row.altTag:SetPoint("RIGHT", -110, 0)
+        row.altTag:SetWidth(58)
         row.badge = row:CreateTexture(nil, "ARTWORK")
         row.badge:SetWidth(14)
         row.badge:SetHeight(14)
@@ -265,19 +266,18 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             row.range:SetTextColor(unpack(C.text))
             row.count:SetText("x" .. (step.crafts or 1))
             row.count:SetTextColor(unpack(C.muted))
-            local rightEdge = 110
             local altN = step.others and #step.others or 0
             if altN > 0 or step.pinned then
                 row.altTag:SetText(altN > 0 and (step.pinned and ("* " .. L["+%d alt."]:format(altN)) or L["+%d alt."]:format(altN)) or L["chosen"])
                 row.altTag:SetTextColor(unpack(step.pinned and C.enough or C.title))
-                rightEdge = rightEdge + math.ceil(row.altTag:GetStringWidth()) + 8
             end
+            local rightEdge = BADGE_RIGHT - 2
             if step.tool then
-                rightEdge = badge(row, "Craft", C.craft, nil, rightEdge)
+                rightEdge = badge(row, "Craft", C.craft)
             elseif step.save and step.save > 0 then
-                rightEdge = badge(row, "Keep", C.text, step.save, rightEdge)
+                rightEdge = badge(row, "Keep", C.text, step.save)
             elseif kind == "learn" then
-                rightEdge = badge(row, "Learn", C.vendor, nil, rightEdge)
+                rightEdge = badge(row, "Learn", C.vendor)
             end
             row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
             row.name:SetPoint("RIGHT", -rightEdge - 4, 0)
@@ -295,7 +295,11 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             elseif step.altRecipe then
                 if UI.LinkRecipe(step.altRecipe) then return end
                 selectedFrom = step.altFrom
-                Plan.Choose(line, step.altFrom, step.altTo, step.altRecipe)
+                if step.altPinned then
+                    Plan.ClearChoice(line, step.altFrom, step.altTo)
+                else
+                    Plan.Choose(line, step.altFrom, step.altTo, step.altRecipe)
+                end
             elseif step.item and not UI.LinkItem(step.item) then
                 local maker = Recipes.Maker(step.item)
                 if maker then onOpen(maker) end
@@ -488,9 +492,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
         end
 
-        marketBtn.label:SetText(L["By market"])
+        marketBtn.label:SetText(L["By market (TSM)"])
         marketBtn.hint = L["Cheapest route for Warmane market prices and reagent availability"]
-        marketBtn:SetWidth(math.max(74, marketBtn.label:GetStringWidth() + 16))
+        marketBtn:SetWidth(math.max(108, marketBtn.label:GetStringWidth() + 16))
         marketBtn:SetActive(not wowhead and not isFish)
 
         wowheadBtn.label:SetText("Wowhead")

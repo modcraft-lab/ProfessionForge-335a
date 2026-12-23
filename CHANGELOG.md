@@ -8,6 +8,10 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Added
 
+- **Levelling UX polish: fixed badge column, 1-click toggleable alternatives, and `By market (TSM)` label** (`UI/PlanPanel.lua`, `UI/PlanDetails.lua`, `UI/SkillRuler.lua`, `Locales/ruRU.lua`, `tools/test/addon.lua`):
+  - Anchored the step status badge (`Learn` book / `Keep` / `Craft` tool) at a dedicated fixed right-column slot (`-172 px`) so toggling manual alternatives (`* +N alt.`) never shifts the icon or recipe title.
+  - Kept the currently chosen alternative highlighted in green (`(chosen)`) at the top of the expanded `Alternatives` sub-list so a second click on the same row toggles it off and restores automatic selection without using the bottom `Restore` button; also made `Plan.Choose` automatically clear the manual override whenever the player clicks back to the auto-recommended recipe.
+  - Renamed the market mode button to **`By market (TSM)`** (`По рынку (TSM)`) and generalized the `?` TSM scan tip for both TSM 4 and TSM 2.x.
 - **TradeSkillMaster 4 (`TSM_API` + `TSM_AuctionDB_GetRealmData`) auction price support** (`Game/Prices.lua`, `tools/test/addon.lua`):
   - Added full support for the TSM v4.14.x WotLK 3.3.5a backport (`TSM_API.GetCustomPriceValue(source, "i:" .. item)` with dot-call validation and local scan timestamp discovery via `TSM_AuctionDB_GetRealmData()`, refreshed on `AUCTION_HOUSE_CLOSED` and `ExportForSync`) alongside TSM 2/3 (`TSMAPI`), `Auctionator`, and cross-account `Game/Sync` prices.
 - **Dedicated other-account reagent source icon (`Media/Account.tga`, `remote` / `Acc.`) integrated everywhere (Decision Р-48)** (`tools/build_icons.mjs`, `Media/Account.tga`, `Game/Storage.lua`, `Game/Bags.lua`, `Game/Plan.lua`, `UI/Theme.lua`, `UI/Sources.lua`, `UI/PlanDetails.lua`, `UI/ReagentTable.lua`, `UI/RecipeDetails.lua`, `UI/RecipesView.lua`, `UI/SkillRuler.lua`, `UI/PlanPanel.lua`, `UI/GatherView.lua`, `UI/ShoppingWindow.lua`, `UI/QueuePanel.lua`, `UI/SpecsPanel.lua`, `Locales/ruRU.lua`, `ProfessionForge.toc`):

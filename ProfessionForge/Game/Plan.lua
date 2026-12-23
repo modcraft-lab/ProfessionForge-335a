@@ -376,6 +376,8 @@ function Plan.Shopping(line, stage)
 end
 
 -- Manually pins an alternative recipe for skill range [from, to) on a profession.
+-- If removing the pin already selects `recipe` automatically across [from, to), clears the pin
+-- instead so clicking back to the default recommendation never leaves a stale manual override.
 function Plan.Choose(line, from, to, recipe)
     Core.char.chosen = Core.char.chosen or {}
     local list = Core.char.chosen[line] or {}
@@ -383,9 +385,20 @@ function Plan.Choose(line, from, to, recipe)
     for _, pin in ipairs(list) do
         if pin.to <= from or pin.from >= to then table.insert(kept, pin) end
     end
-    table.insert(kept, { from = from, to = to, recipe = recipe })
-    Core.char.chosen[line] = kept
+    Core.char.chosen[line] = #kept > 0 and kept or nil
     Plan.stamp = (Plan.stamp or 0) + 1
+    local autoMatch = false
+    for _, step in ipairs(Plan.For(line)) do
+        if step.recipe == recipe and step.from and step.to and step.from <= from and step.to >= to then
+            autoMatch = true
+            break
+        end
+    end
+    if not autoMatch then
+        table.insert(kept, { from = from, to = to, recipe = recipe })
+        Core.char.chosen[line] = kept
+        Plan.stamp = (Plan.stamp or 0) + 1
+    end
     Core.Emit("PLAN_CHANGED")
 end
 

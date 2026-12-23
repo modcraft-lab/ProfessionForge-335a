@@ -366,7 +366,7 @@ function UI.PlanInfoButton(parent)
         else
             addLine(L["Price source: rough estimate (no auction addon)"], C.muted)
         end
-        GameTooltip:AddLine(L["TSM scan tip: every 1-3 days run AuctionDB -> Run GetAll Scan (+ /reload) or Scan Selected Groups for reagent groups."], 0.78, 0.76, 0.70, true)
+        GameTooltip:AddLine(L["TSM scan tip: every 1-3 days run a full or reagent-group auction scan in TSM."], 0.78, 0.76, 0.70, true)
         GameTooltip:AddLine(L["Click any step with +N alt. to compare and pick alternative reagents or recipes manually."], 0.78, 0.76, 0.70, true)
         GameTooltip:AddLine(L["Use Exclude on any inconvenient recipe to recalculate immediately."], 0.78, 0.76, 0.70, true)
         GameTooltip:Show()
@@ -417,7 +417,11 @@ function UI.ShowPlanStepTooltip(row)
             local money = UI.Money
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             GameTooltip:SetText((Locales.Name("recipes", step.altRecipe)), unpack(C.title))
-            GameTooltip:AddLine(L["Click: use this recipe for skill %d-%d"]:format(step.altFrom, step.altTo), unpack(C.enough))
+            if step.altPinned then
+                GameTooltip:AddLine(L["Chosen manually — click again to restore automatic selection"], unpack(C.enough))
+            else
+                GameTooltip:AddLine(L["Click: use this recipe for skill %d-%d"]:format(step.altFrom, step.altTo), unpack(C.enough))
+            end
             GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.altFrom, step.altCoversTo or step.altTo, step.altCrafts or 1), 1, 1, 1)
             GameTooltip:AddLine(L["Reagent cost for step: %s"]:format(money(step.altCost or 0)), 1, 1, 1)
             if step.altCd and step.altCd > 0 then

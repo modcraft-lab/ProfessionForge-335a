@@ -116,14 +116,18 @@ function UI.BuildPlanStepDetails(line, step)
     end
     if step.from and step.to and ((step.others and #step.others > 0) or step.pinned) then
         table.insert(rows, { detail = step, altHeader = true, pinned = step.pinned })
-        for _, altId in ipairs(step.others or {}) do
+        local function addAltRow(altId, isPinned)
             local crafts, estCost, stockN, coversTo = Plan.AltSummary(line, altId, step.from, step.to)
             table.insert(rows, {
-                detail = step, altRecipe = altId,
+                detail = step, altRecipe = altId, altPinned = isPinned,
                 altFrom = step.from, altTo = step.to, altCoversTo = coversTo,
                 altCrafts = crafts, altCost = estCost, altStock = stockN,
                 altReagent = Levelling.PrimaryReagent(altId), altCd = Recipes.Cooldown(altId),
             })
+        end
+        if step.pinned and step.recipe then addAltRow(step.recipe, true) end
+        for _, altId in ipairs(step.others or {}) do
+            if not step.pinned or altId ~= step.recipe then addAltRow(altId, false) end
         end
     end
     return rows
@@ -136,7 +140,11 @@ function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
     local openedIdx, openedPos = step.detail._index, step.detail._pos or 0
     local down = openedPos > 1 and (openedIdx <= covered and C.title or aheadColor) or nil
     row.tl:Set(down and { top = true, bottom = true, topColor = down, bottomColor = down, node = false } or nil)
-    row.mark:SetVertexColor(1, 0.75, 0.25, step.altRecipe and 0.14 or 0.10)
+    if step.altPinned then
+        row.mark:SetVertexColor(0.22, 0.78, 0.42, 0.22)
+    else
+        row.mark:SetVertexColor(1, 0.75, 0.25, step.altRecipe and 0.14 or 0.10)
+    end
     if step.item then
         UI.SetIcon(row.icon, PF.Data.items[step.item][1])
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
@@ -152,15 +160,16 @@ function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
     elseif step.altRecipe then
         UI.SetIcon(row.icon, Recipes.Icon(step.altRecipe))
         local rName = Locales.Name("recipes", step.altRecipe)
-        local suffix = step.altCd and step.altCd > 0 and UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor) or ""
+        local cdTag = step.altCd and step.altCd > 0 and UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor) or ""
+        local pinTag = step.altPinned and (" (" .. L["chosen"] .. ")") or ""
         local c = step.altCost or 0
         row.count:SetText(c >= 0 and UI.CompactMoney(c) or UI.Paint("-" .. UI.CompactMoney(-c), C.enough))
-        row.count:SetTextColor(unpack(C.text))
+        row.count:SetTextColor(unpack(step.altPinned and C.enough or C.text))
         local used = row.altCells and row.altCells:Set(step.altStock, step.altCrafts) or 74
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.name:SetPoint("RIGHT", -used - 4, 0)
-        row.name:SetText(rName .. suffix)
-        row.name:SetTextColor(unpack(C.text))
+        row.name:SetText(rName .. cdTag .. pinTag)
+        row.name:SetTextColor(unpack(step.altPinned and C.enough or C.text))
     elseif step.altHeader then
         row.count:SetText(L["Reagents"])
         row.count:SetTextColor(unpack(C.muted))
