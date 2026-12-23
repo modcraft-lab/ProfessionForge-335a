@@ -225,7 +225,7 @@ function Levelling.Plan(line, from, to, how)
     end
 
     local ranks, plan, learned, carry, stock, haveTool = Levelling.Ranks(line), {}, {}, {}, {}, {}
-    local wowhead = how.mode == "wowhead" or how.mode == "fast" or (how.mode == "fish" and line == 185)
+    local wowhead = how.mode == "wowhead" or (how.mode == "fish" and line == 185)
     local hasGuide = wowhead and Guides.Has(line, how.mode)
     local useStock = how.Stock ~= nil
     local priceCache, guessCache = {}, {}

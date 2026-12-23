@@ -356,11 +356,6 @@ function UI.GatherView(parent, onJumpCraft)
         end
     end
 
-    function view:SelectLine(gLine)
-        if gLine and Gather.Prof(gLine) then activeLine = gLine end
-        selectedStage, selectedStep = nil, nil
-        refresh()
-    end
     function view:Layout() layoutPanes() end
     function view:Refresh(gLine) refresh(gLine) end
     return view

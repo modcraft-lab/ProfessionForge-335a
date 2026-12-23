@@ -34,7 +34,6 @@ local G = { column = 372, gap = 8, margin = 8, space = 4 }
 G.inner = G.column - 2 * G.margin     -- width of the contents of a column
 G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
 G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row
-G.quarter = (G.inner - 3 * G.space) / 4 -- four equal buttons in a row
 G.lower, G.upper = 8, 34              -- heights of the two button rows at the bottom
 G.status = 62                         -- height of the status text above them
 G.slider = 62                         -- height of a slider above them; the status then moves up by G.raise

@@ -370,7 +370,8 @@ function GetMerchantNumItems() return #Client.goods end
 function GetMerchantItemLink(i) return "|cffffffff|Hitem:" .. Client.goods[i][1] .. ":0|h[name]|h|r" end
 function GetMerchantItemInfo(i)
     local g = Client.goods[i]
-    local usable = g[6] == false and nil or 1
+    local usable = 1
+    if g[6] == false then usable = nil end
     return "name", "texture", g[2], g[3], g[4] or -1, usable, g[5]
 end
 function GetMerchantItemMaxStack() return 20 end

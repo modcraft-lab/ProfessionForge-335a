@@ -3,8 +3,8 @@ local Recipes = PF.Engine.Recipes
 PF.Engine.Guides = {}
 local Guides = PF.Engine.Guides
 
--- Verified WotLK 1-450 Wowhead guide progressions (recipe IDs / interchangeable alternative groups and upper skill
--- bounds only; no guide text copied per D-6). Craftable tools (Runed Rods, Arclight Spanner, Gyromatic Micro-Adjustor)
+-- Verified WotLK 1-450 levelling progressions (recipe IDs / interchangeable alternative groups and upper skill
+-- bounds only; no guide text copied). Craftable tools (Runed Rods, Arclight Spanner, Gyromatic Micro-Adjustor)
 -- are inserted automatically when missing.
 local GUIDES = {
     [171] = {

@@ -97,7 +97,6 @@ function UI.SettingsView(parent, onChange)
     syncDiv:SetPoint("TOPRIGHT", -28, -384)
 
     -- Account Sync: full visible list of trusted characters on the left, add / Friends-Guild picker & Sync on the right.
-    -- Created before profile EditBox so tests locating the last EditBox keep hitting the profile name box.
     local syncTitle, addPeerTitle = heading(-COLUMN / 2, -392), heading(COLUMN / 2, -392)
     local peerPanel = UI.Panel(view)
     peerPanel:SetWidth(2 * HALF + 4)
@@ -150,7 +149,6 @@ function UI.SettingsView(parent, onChange)
     addPeerBtn:SetPoint("TOP", COLUMN / 2 - (HALF + 4) / 2, -438)
     addPeerBtn:SetUsable(false)
 
-    local SOURCE_TAG = { target = "target", group = "group", friend = "friend", guild = "guild" }
     local function refreshPicker()
         if not peerPicker or not peerPicker:IsShown() then return end
         peerPickerTitle:SetText(L["Pick from friends / guild"])
@@ -203,7 +201,7 @@ function UI.SettingsView(parent, onChange)
             row:SetAlpha(0.75)
         else
             row.name:SetTextColor(unpack(entry.trusted and C.enough or entry.online and C.text or C.muted))
-            local src = L[SOURCE_TAG[entry.source] or "friend"]
+            local src = L[entry.source or "friend"]
             row.tag:SetText(entry.online and (src .. " · " .. UI.Paint(L["online"], C.enough)) or src)
             row.tag:SetTextColor(unpack(C.muted))
             row:SetAlpha(1)
@@ -279,6 +277,7 @@ function UI.SettingsView(parent, onChange)
     local create
     local newName = UI.EditBox(view, 2 * HALF + 4, function(text) if create then create:SetUsable(text:find("%S") ~= nil) end end)
     newName:SetMaxLetters(24)
+    view.profileInput = newName
     newName.panel:SetPoint("TOP", COLUMN / 2, -328)
     newName.placeholder = UI.Text(newName, nil, C.muted)
     newName.placeholder:SetPoint("LEFT", 0, 0)

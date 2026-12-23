@@ -64,6 +64,7 @@ const CASES = [
   ['hardcoded-text', 'UI/Window.lua', HEAD + 'PF.UI = { "Очередь" }\n'],
   ['unknown-method', 'UI/Window.lua', HEAD + 'PF.UI = CreateFrame("Frame")\nPF.UI:SetSparkle(1)\n'],
   ['missing-translation', 'UI/Window.lua', HEAD + 'PF.UI = { PF.L["Missing"] }\n'],
+  ['unused-translation', 'Locales/ruRU.lua', HEAD + 'PF.L = {}\nlocal L = PF.L\nL["Queue"] = "Очередь"\nL["Orphan"] = "Лишний"\n'],
   ['unused-local', 'UI/Window.lua', HEAD + 'PF.UI = {}\nlocal waste = 1\n'],
   ['encoding', 'UI/Window.lua', '\uFEFF' + HEAD + 'PF.UI = {}\n'],
   ['file-size', 'UI/Window.lua', HEAD + 'PF.UI = {}\n' + '\n'.repeat(700)],

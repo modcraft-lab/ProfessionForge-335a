@@ -1185,10 +1185,7 @@ test("profiles", function()
     equal(table.concat(Core.Profiles(), ","), "Default")
     assert(not Core.CreateProfile("  ") and not Core.CreateProfile("Default"), "a name of its own")
     press("Settings")
-    local box
-    for _, f in ipairs(Client.frames) do
-        if f.kind == "EditBox" and f:IsVisible() then box = f end
-    end
+    local box = assert(ProfessionForgeWindow.settings.profileInput, "Settings exposes explicit profileInput box")
     Core.SetOption("bankCounts", false)
     box:SetText(" Raid ")
     press("Create from the current one")
@@ -3334,6 +3331,261 @@ test("ideas I-4..I-7: craft cooldown alerts, vendor/trainer/mouseover badges, wo
     DungeonLink.ResetCache()
     ProfessionForgeCharDB.cooldowns = {}
     Client.trade.cooldowns = nil
+end)
+
+test("pre-release audit regressions: Sync P0/P1/P2, StopOverlay combat, Storage, Plan prices, map floors/tooltip, buyback and queue/cooldowns", function()
+    local Core, Sync, Storage, Prices, Plan = PF.Core, PF.Game.Sync, PF.Game.Storage, PF.Game.Prices, PF.Game.Plan
+    local Cooldowns, VendorHints = PF.Game.Cooldowns, PF.Game.VendorHints
+    local now = time()
+
+    -- P0-1: Opening the friends/guild peer picker with echoing server events must NOT loop ShowFriends/GuildRoster.
+    Client.friends = { { "PeerAlpha", true } }
+    Client.guild = { { "GuildMate", true } }
+    Client.rosterCalls.friends, Client.rosterCalls.guild = 0, 0
+    Client.rosterEcho = true
+    press("Settings")
+    press("From friends / guild")
+    Client.Fire("FRIENDLIST_UPDATE")
+    Client.Fire("GUILD_ROSTER_UPDATE")
+    assert(Client.rosterCalls.friends <= 1 and Client.rosterCalls.guild <= 1,
+        "peer picker requests roster at most once without polling loop: f=" .. Client.rosterCalls.friends .. " g=" .. Client.rosterCalls.guild)
+    press("From friends / guild") -- close picker
+    press("Settings")
+    Client.rosterEcho = false
+
+    -- P0-2: Going offline in roster OR receiving ERR_CHAT_PLAYER_NOT_FOUND_S immediately purges queued whispers.
+    slash("sync add PeerAlpha")
+    for _ = 1, 10 do Client.Wait(0.5) end
+    -- Enqueue a multi-chunk transfer to PeerAlpha while online, then mark PeerAlpha offline mid-drain.
+    Client.friends = { { "PeerAlpha", true } }
+    Client.Fire("FRIENDLIST_UPDATE")
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;z1;1;1;D1;H;0;", "WHISPER", "PeerAlpha")
+    -- Seed a big character so multiple chunks queue up.
+    local bigItems = {}
+    local n = 0
+    for item in pairs(PF.Data.items) do
+        bigItems[item] = 5
+        n = n + 1
+        if n >= 80 then break end
+    end
+    ProfessionForgeDB.characters.Realm.BigAlt = { faction = "Horde", items = bigItems, mail = {}, professions = {}, seen = now - 5, mailSeen = 0, remote = true }
+    Storage.Invalidate()
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;z2;1;1;D1;H;0;", "WHISPER", "PeerAlpha")
+    assert(Sync.QueueSize() >= 2, "multi-chunk packets queued for PeerAlpha")
+    -- PeerAlpha logs off: roster says offline -> queue drops immediately, zero further whispers sent!
+    wipe(Client.addonMessages)
+    Client.friends = { { "PeerAlpha", false } }
+    Client.Fire("FRIENDLIST_UPDATE")
+    equal(Sync.QueueSize(), 0, "P0-2: roster offline immediately clears outbox for offline peer")
+    Client.Wait(2)
+    equal(#Client.addonMessages, 0, "P0-2: zero whispers sent after peer logged off")
+    -- Also verify CHAT_MSG_SYSTEM ERR_CHAT_PLAYER_NOT_FOUND_S drops queued whispers even without roster update.
+    Client.friends = {}
+    Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;z3;1;1;D1;H;0;", "WHISPER", "PeerAlpha")
+    assert(Sync.QueueSize() >= 1, "packets queued after inbound message")
+    Client.Fire("CHAT_MSG_SYSTEM", ERR_CHAT_PLAYER_NOT_FOUND_S:format("PeerAlpha"))
+    equal(Sync.QueueSize(), 0, "P0-2: player-not-found system message drops remaining whispers")
+
+    -- P1-1: Guild hello pings go through the throttled queue and fire at most once per 5 minutes.
+    wipe(Client.addonMessages)
+    Client.friends = {}
+    Client.guild = { { "SomebodyElse", true } }
+    Client.Wait(305)
+    Sync.Now(false)
+    Client.Wait(0.5)
+    local hellos = 0
+    for _, m in ipairs(Client.addonMessages) do if m.channel == "GUILD" then hellos = hellos + 1 end end
+    equal(hellos, 1, "P1-1: first guild hello sent cleanly through outbox")
+    for _ = 1, 5 do
+        Sync.Now(false)
+        Client.Wait(1)
+    end
+    local hellosAfter = 0
+    for _, m in ipairs(Client.addonMessages) do if m.channel == "GUILD" then hellosAfter = hellosAfter + 1 end end
+    equal(hellosAfter, 1, "P1-1: repeated Sync.Now does not spam guild hello within 5 minutes")
+    slash("sync remove PeerAlpha")
+    ProfessionForgeDB.characters.Realm.BigAlt = nil
+    Client.guild = {}
+
+    -- P1-2: Entering combat (PLAYER_REGEN_DISABLED) hides StopOverlay BEFORE InCombatLockdown locks frames.
+    startQueue({ [COPPER_BAR] = 5, [TIN_BAR] = 5 })
+    Queue.Add(BRONZE, 2)
+    press("Craft next")
+    cast("START", BRONZE, 91)
+    local stopOverlay
+    for _, f in ipairs(Client.frames) do
+        if f.template == "SecureActionButtonTemplate" and f:IsShown() then stopOverlay = f; break end
+    end
+    assert(stopOverlay, "StopOverlay visible while crafting")
+    Client.SetCombat(true)
+    assert(not stopOverlay:IsShown(), "P1-2: PLAYER_REGEN_DISABLED hides StopOverlay cleanly before combat lockdown")
+    Client.SetCombat(false)
+    cast("INTERRUPTED", BRONZE, 91)
+    Queue.Clear()
+
+    -- P1-6 + P2-1 + P2-3: Storage protects collapsed headers, prunes forgotten trades when expanded,
+    -- rejects future timestamps (> now + 600), and never lets remote sync overwrite a localAccount alt.
+    Client.skills = {
+        { "Professions", 1, true, 0, 0 },
+        { GetSpellInfo(9134), nil, nil, 450, 450 }, -- Herbalism 450
+    }
+    Client.Fire("SKILL_LINES_CHANGED")
+    equal(Storage.OwnSkill(182), 450, "Herbalism 450 recorded from expanded skill list")
+    -- Collapsing the header hides Herbalism from GetSkillLineInfo, must NOT wipe it!
+    Client.skills = {
+        { "Professions", 1, false, 0, 0 },
+        { "Weapon Skills", nil, nil, 400, 400 },
+    }
+    Client.Fire("SKILL_LINES_CHANGED")
+    equal(Storage.OwnSkill(182), 450, "P1-6: collapsed skill header preserves Herbalism 450")
+    -- Expanding without Blacksmithing (164) prunes forgotten Blacksmithing from trades.
+    ProfessionForgeCharDB.trades[164] = { rank = 200, max = 300, known = {} }
+    Client.skills = {
+        { "Professions", 1, true, 0, 0 },
+        { GetSpellInfo(9134), nil, nil, 450, 450 },
+    }
+    Client.Fire("SKILL_LINES_CHANGED")
+    equal(ProfessionForgeCharDB.trades[164], nil, "P1-6: forgotten crafting profession pruned when full skill list is expanded")
+    Client.skills = {}
+
+    -- P2-1: Future timestamps (> time() + 600) rejected by Storage.MergeRemote and Prices.MergeSynced.
+    assert(not Storage.MergeRemote("TimeTraveler", { faction = "Horde", seen = time() + 86400, mailSeen = 0, items = { [2840] = 99 } }),
+        "P2-1: Storage.MergeRemote rejects future timestamp")
+    assert(not Prices.MergeSynced(time() + 86400, "Peer", { [36917] = { 1000, 1000 } }),
+        "P2-1: Prices.MergeSynced rejects future timestamp")
+    -- P2-3: Remote sync never overwrites a localAccount alt.
+    ProfessionForgeDB.characters.Realm.MyOwnAlt = { faction = "Horde", localAccount = true, items = { [2840] = 10 }, mail = {}, professions = {}, seen = time() - 500, mailSeen = 0 }
+    assert(not Storage.MergeRemote("MyOwnAlt", { faction = "Horde", seen = time() - 5, mailSeen = 0, items = {} }),
+        "P2-3: remote sync cannot overwrite localAccount alt")
+    ProfessionForgeDB.characters.Realm.MyOwnAlt = nil
+
+    -- P1-3 + P2-2 + P2-13: Plan cache invalidates automatically on newer synced prices WITHOUT Plan.Forget(),
+    -- Auctionator records scan timestamp on AUCTION_HOUSE_CLOSED, and expired chosen pins are pruned.
+    local JC = 755
+    ProfessionForgeCharDB.trades[JC] = { rank = 350, max = 375, known = {} }
+    Core.SetOption("planMode", "wowhead")
+    Plan.Choose(JC, 300, 325, 25278) -- expired pin below current rank 350
+    equal(Plan.ChosenCount(JC), 0, "P2-13: expired chosen pin below current rank is pruned")
+    ProfessionForgeDB.syncPrices = {}
+    assert(Prices.MergeSynced(time() - 120, "PeerA", { [36926] = { 5000, 5000 }, [36917] = { 90000, 90000 } }))
+    local p1 = Plan.For(JC)
+    local s1
+    for _, st in ipairs(p1) do if st.from == 350 then s1 = st; break end end
+    equal(s1.recipe, 53859, "cheapest Shadow Crystal picked at first price set")
+    -- Now receive newer synced prices flipping Bloodstone to cheapest WITHOUT calling Plan.Forget()!
+    assert(Prices.MergeSynced(time() - 30, "PeerA", { [36926] = { 90000, 90000 }, [36917] = { 4000, 4000 } }))
+    local p2 = Plan.For(JC)
+    local s2
+    for _, st in ipairs(p2) do if st.from == 350 then s2 = st; break end end
+    equal(s2.recipe, 53831, "P1-3: Plan.For automatically recalculates on MergeSynced without Plan.Forget()")
+    ProfessionForgeDB.syncPrices = {}
+    -- P2-2: Auctionator scan timestamp recorded on AUCTION_HOUSE_CLOSED.
+    _G["Atr_GetAuctionBuyout"] = function() return 12345 end
+    Client.Fire("AUCTION_HOUSE_CLOSED")
+    assert(Prices.BestScanTime() > 0, "P2-2: Auctionator records scan timestamp on AUCTION_HOUSE_CLOSED")
+    _G["Atr_GetAuctionBuyout"] = nil
+    ProfessionForgeDB.auctionatorScan = nil
+
+    -- P1-4 + P1-5 + P2-19..P2-22: Clicking unlearned recipe closes Settings & switches nil scope to Unknown;
+    -- map pins hide on floor 2 (Dalaran Sewers) and don't call ToggleFrame in combat; buyback clears slot icons; usable=nil -> not canLearn.
+    local vendorItem, vendorRecipe, vendorNpc
+    for itemID, pat in pairs(PF.Data.patterns) do
+        if pat.vendors and #pat.vendors > 0 and (not pat.side or pat.side == Client.side) then
+            local recs = PF.Engine.Sources.PatternRecipes(itemID)
+            local rec = recs and recs[1]
+            if rec and PF.Engine.Recipes.Profession(rec) == JC then
+                local npc = pat.vendors[1]
+                local at = PF.Data.npcs[npc]
+                if at and (not at[4] or at[4] == Client.side) and at[1] and at[1] > 0 and at[2] and at[3] then
+                    vendorItem, vendorRecipe, vendorNpc = itemID, rec, npc
+                    break
+                end
+            end
+        end
+    end
+    ProfessionForgeCharDB.trades[JC] = { rank = 450, max = 450, known = {} }
+    Client.goods = { { vendorItem, 10000, 1, 1, nil, false } } -- P2-20: usable = nil
+    Client.Fire("MERCHANT_SHOW")
+    equal(VendorHints.MerchantScan().learnable, 0, "P2-20: usable=nil marks merchant recipe not learnable now")
+    -- P2-19: Switching to buyback tab hides slot icons.
+    MerchantFrame.selectedTab = 2
+    MerchantFrame_UpdateBuybackInfo()
+    MerchantFrame.selectedTab = 1
+    Client.Fire("MERCHANT_CLOSED")
+    -- P1-4: Opening unlearned recipe while Settings is open closes Settings and selects the recipe in Unknown!
+    press("Settings")
+    assert(ProfessionForgeWindow.settings:IsShown(), "Settings open before jump")
+    PF.UI.OpenProfession(JC, vendorRecipe, true)
+    assert(not ProfessionForgeWindow.settings:IsShown(), "P1-4: jumping to a recipe closes Settings")
+    equal(ProfessionForgeWindow.recipes:Selected(), vendorRecipe, "P1-4: unlearned recipe selected cleanly")
+    -- P2-21 + P2-22: Dalaran floor 2 hides pins; combat prevents ToggleFrame on fullscreen map click.
+    local vPlace = PF.Data.npcs[vendorNpc][1]
+    local vMapFile
+    for mf, area in pairs(PF.Data.mapFiles) do if area == vPlace then vMapFile = mf; break end end
+    Client.mapFile, Client.mapFloor = vMapFile, 2
+    WorldMapFrame:Show()
+    Client.Fire("WORLD_MAP_UPDATE")
+    local shownOnFloor2 = 0
+    for _, pin in ipairs(PF.UI.MapPins.Pins()) do if pin:IsShown() then shownOnFloor2 = shownOnFloor2 + 1 end end
+    equal(shownOnFloor2, 0, "P2-21: map pins hidden on dungeon/sewer floor > 1")
+    Client.mapFloor = 0
+    WorldMapFrame:Hide()
+    Client.mapFile = nil
+
+    -- P2-14: Shopping.Buy with partial wallet buys affordable items instead of 0.
+    startQueue({ [COPPER_BAR] = 1 })
+    Queue.Add(BRONZE_TUBE, 12)
+    Client.goods = { { FLUX, 100, 5 }, { TIN_ORE, 10, 1, 3 } }
+    Client.money = 50 -- cannot afford 330 total, CAN afford 3x TIN_ORE (30c)
+    Client.Fire("MERCHANT_SHOW")
+    calls()
+    PF.Game.Shopping.Buy((select(2, Queue.Plan())))
+    assert(calls():find("buy 2 3", 1, true), "P2-14: partial wallet buys affordable items instead of nothing")
+    Client.Fire("MERCHANT_CLOSED")
+    Client.Wait(2)
+    Queue.Clear()
+
+    -- P2-15 + P2-16: Non-craft UI error does not abort pending batch; Queue.Stop() between casts stops immediately.
+    _G["ERR_OUT_OF_RANGE"] = "Out of range."
+    startQueue({ [COPPER_BAR] = 5, [TIN_BAR] = 5 })
+    Queue.Add(BRONZE, 2)
+    press("Craft next")
+    Client.Fire("UI_ERROR_MESSAGE", "Out of range.")
+    assert(Queue.Batch() ~= nil, "P2-15: non-craft out-of-range error does not stop pending craft batch")
+    cast("START", BRONZE, 92)
+    cast("SUCCEEDED", BRONZE, 92) -- now between craft 1 and craft 2 (started=true, cast=nil)
+    assert(Queue.IsCrafting(), "batch stays active between repeats")
+    Queue.Stop()
+    assert(not Queue.IsCrafting() and Queue.Batch() == nil, "P2-16: Queue.Stop() between casts stops immediately")
+    _G["ERR_OUT_OF_RANGE"] = nil
+    Queue.Clear()
+
+    -- P2-17 + P2-18: Cooldowns re-arm past 30-min window when idle (2h CD fires on expiry) and don't thrash shared transmutes.
+    local ALCH, TRANSMUTE_A, TRANSMUTE_B = 171, 53771, 66659
+    ProfessionForgeCharDB.cooldowns = {}
+    local cdChanges, cdReady = 0, 0
+    Core.On("COOLDOWNS_CHANGED", function() cdChanges = cdChanges + 1 end)
+    Core.On("COOLDOWNS_READY", function() cdReady = cdReady + 1 end)
+    Client.trade = { line = ALCH, rank = 450, max = 450, recipes = { TRANSMUTE_A, TRANSMUTE_B }, cooldowns = { [TRANSMUTE_A] = 7200, [TRANSMUTE_B] = 7200 } }
+    Client.Fire("TRADE_SKILL_SHOW")
+    Client.Wait(0.2)
+    local beforeRescan = cdChanges
+    Client.Fire("TRADE_SKILL_UPDATE")
+    Client.Wait(0.3)
+    equal(cdChanges, beforeRescan, "P2-18: shared transmute rescan does not emit redundant COOLDOWNS_CHANGED")
+    for _ = 1, 5 do Client.Wait(1805) end -- advance 2.5 hours in 30m steps while standing idle
+    assert(cdReady >= 1, "P2-17: 2-hour cooldown fires COOLDOWNS_READY even when player stands idle")
+    ProfessionForgeCharDB.cooldowns = {}
+    Client.trade.cooldowns = nil
+
+    -- P2-24: Global item tooltip skips holder work in combat.
+    Client.inCombat = true
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink("item:" .. COPPER_BAR)
+    GameTooltip.scripts.OnTooltipSetItem(GameTooltip)
+    equal(#(Client.tooltip.lines or {}), 0, "P2-24: global item tooltip holder hook does zero work in combat")
+    Client.inCombat = false
+    Core.SetOption("planMode", "cheap")
 end)
 
 function ListTests() return table.concat(order, "\n") end

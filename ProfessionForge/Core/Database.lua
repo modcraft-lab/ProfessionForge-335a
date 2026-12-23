@@ -94,12 +94,16 @@ end
 
 -- Core.account is shared by all characters, Core.char belongs to this one, Core.profile is the profile it uses.
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
---              characters = { [realm] = { [name] = { faction, seen = time, mailSeen = time,
---                items = { [reagent] = amount in the bags and the bank }, mail = { [reagent] = amount } } } } }
---   char    = { schema, profile, profession, position, shoppingPosition, extra = pixels the left column is made wider, queueShown, tab = "queue" | "plan", order = "group" | "skill" | "source", favourites = { [spell] = true },
---              collapsed = { [group] = true }, excluded = { [skill line] = { [spell] = true } } left out of the levelling plan,
---              queue = { { recipe, left }, ... },
---              trades = { [skill line] = { rank, max, known = { [spell] = true } } } }
+--              characters = { [realm] = { [name] = { faction, localAccount, remote, seen, mailSeen, items, mail, professions } } },
+--              syncPeers = { [realm] = { [folded] = displayName } },
+--              syncPrices = { [faction-realm] = { scanTime, from, items = { [item] = { market, minBuyout } } } },
+--              auctionatorScan = { [faction-realm] = scanTime },
+--              audit = { enabled, recipes, trainers, merchants, skillups, checked } }
+--   char    = { schema, profile, profession, position, shoppingPosition, shoppingSize, extra, planRouteW, queueShown,
+--              tab = "craft" | "plan" | "specs", order = "group" | "skill" | "source", favourites, collapsed,
+--              excluded = { [line] = { [spell] = true } }, chosen = { [line] = { { from, to, recipe }, ... } },
+--              cooldowns = { [key] = { recipe, line, group, readyAt, duration, notified } },
+--              queue = { { recipe, left }, ... }, trades = { [line] = { rank, max, known = { [spell] = true } } } }
 function Core.LoadDatabase()
     ProfessionForgeDB = ProfessionForgeDB or {}
     ProfessionForgeCharDB = ProfessionForgeCharDB or {}

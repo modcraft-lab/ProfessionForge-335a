@@ -372,7 +372,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
 
         local rawMode = Core.Option("planMode") or "cheap"
         local isFish = rawMode == "fish" and line == 185
-        local wowhead = not isFish and (rawMode == "wowhead" or rawMode == "fast")
+        local wowhead = not isFish and rawMode == "wowhead"
         cost:SetText("")
         if line == UI.FAVOURITES then
             summary:SetText(L["Choose a profession to see its plan."])

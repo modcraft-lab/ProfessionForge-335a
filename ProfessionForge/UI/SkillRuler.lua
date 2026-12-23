@@ -118,7 +118,7 @@ function UI.SkillRuler(parent, kindOf, onPick)
 end
 
 -- Horizontal strip of 6 rank stage cards aligned directly beneath the 1-450 SkillRuler (left-to-right 1 -> 450).
--- 6 cards x 170 px + 5 x 4 px gaps = 1040 px, matching the ruler's 10 px left/right margins inside the 1060 px topBar.
+-- 6 cards x 182 px + 5 x 4 px gaps = 1112 px, matching the ruler's 10 px left/right margins inside the 1132 px topBar.
 -- Clicking a non-passed rank filters the route & materials to that 75-point stage; clicking again restores the whole plan.
 function UI.RankCards(parent, onPick, yOffset)
     local box = { cards = {} }
@@ -341,7 +341,7 @@ function UI.PlanInfoButton(parent)
     end
     btn:SetScript("OnEnter", function(self)
         local rawMode = Core.Option("planMode") or "cheap"
-        local wowhead = rawMode == "wowhead" or rawMode == "fast"
+        local wowhead = rawMode == "wowhead"
         local useStock = Core.Option("planUseStock") == true
         local age, source = Prices.ScanAge()
         local stale = Prices.IsScanStale()

@@ -83,8 +83,9 @@ function lintFile(rel, text, report, keys) {
       if (n.type === 'CallExpression' && n.base.indexer === ':' && !Object.hasOwn(R.MODERN, n.base.identifier.name)) {
         keys.methods.push({ name: n.base.identifier.name, loc: n.base.identifier.loc, add });
       }
-      if (n.type === 'StringLiteral' && layer !== 'Locales' && layer !== 'Data' && CYRILLIC.test(n.value ?? '')) {
-        add('hardcoded-text', n.loc, 'translated text belongs in Locales/');
+      if (n.type === 'StringLiteral' && layer !== 'Locales' && layer !== 'Data') {
+        keys.literals.add(n.value);
+        if (CYRILLIC.test(n.value ?? '')) add('hardcoded-text', n.loc, 'translated text belongs in Locales/');
       }
       if (n.type === 'MemberExpression') {
         modern(n.identifier);
@@ -121,9 +122,18 @@ function lintFile(rel, text, report, keys) {
     const locale = /(?:^|\/)([a-z]{2}[A-Z]{2})/.exec(rel)?.[1];
     if (locale) {
       const set = (keys.defined[locale] ??= new Set());
+      const locs = (keys.definedLocs[locale] ??= new Map());
       analyze(chunk, { node(n) {
-        if (n.type === 'TableKey' && n.key.type === 'StringLiteral') set.add(n.key.value);
-        if (n.type === 'AssignmentStatement') n.variables.forEach((x) => { if (x.type === 'IndexExpression' && x.index.type === 'StringLiteral') set.add(x.index.value); });
+        if (n.type === 'TableKey' && n.key.type === 'StringLiteral') {
+          set.add(n.key.value);
+          locs.set(n.key.value, { loc: n.loc, add });
+        }
+        if (n.type === 'AssignmentStatement') n.variables.forEach((x) => {
+          if (x.type === 'IndexExpression' && x.index.type === 'StringLiteral') {
+            set.add(x.index.value);
+            locs.set(x.index.value, { loc: x.loc, add });
+          }
+        });
       } });
     }
   }
@@ -155,11 +165,11 @@ function lintToc(root, files, report) {
   return meta('Version');
 }
 
-export function lintAddon(root, report) {
+export function lintAddon(root, report, opts = {}) {
   const files = walkFiles(root);
   if (!files.length) return { files: 0, version: null };
   const lua = files.filter((f) => f.endsWith('.lua'));
-  const keys = { used: [], defined: {}, methods: [], ownMethods: new Set() };
+  const keys = { used: [], defined: {}, definedLocs: {}, literals: new Set(), methods: [], ownMethods: new Set() };
   for (const f of lua) lintFile(f, fs.readFileSync(path.join(root, f), 'latin1'), report, keys);
   for (const m of keys.methods) {
     if (!METHODS.has(m.name) && !keys.ownMethods.has(m.name)) m.add('unknown-method', m.loc, `:${m.name}() is not a 3.3.5a widget method and is not defined in the addon`);
@@ -167,6 +177,11 @@ export function lintAddon(root, report) {
   for (const [locale, set] of Object.entries(keys.defined)) {
     if (locale === 'enUS') continue; // English text is the key itself
     for (const u of keys.used) if (!set.has(u.key)) u.add('missing-translation', u.loc, `no ${locale} text for "${u.key}"`);
+    if (opts.checkUnusedTranslations !== false && set.size > 1) {
+      for (const [k, info] of keys.definedLocs[locale] ?? []) {
+        if (!keys.literals.has(k)) info.add('unused-translation', info.loc, `${locale} key "${k}" is not used anywhere`, 'warning');
+      }
+    }
   }
   return { files: lua.length, version: lintToc(root, files, report) };
 }
