@@ -239,8 +239,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 1132) + 0.5))
         routeW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, Core.char.planRouteW or ROUTE_DEF))
         routePane:SetWidth(routeW)
-        if dragging then return end
         local rightW = math.max(MIN_MAT, totalW - routeW - G.gap)
+        matList:RepaintBars(rightW - 2 * G.margin)
+        if dragging then return end
         empty:SetWidth(routeW - 60)
         matEmpty:SetWidth(rightW - 40)
         matLegend(math.max(280, rightW - 2 * G.margin - 8))
@@ -251,7 +252,6 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             b:SetPoint("BOTTOMLEFT", bx, G.lower)
             bx = bx + b:GetWidth() + G.space
         end
-        matList:RepaintBars(rightW - 2 * G.margin)
         fitProfitKey()
         if gatherView:IsShown() then gatherView:Layout() end
     end

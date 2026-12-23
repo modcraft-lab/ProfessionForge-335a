@@ -52,7 +52,7 @@ function Widget:Hide()
     if self.scripts.OnHide then self.scripts.OnHide(self) end
 end
 function Widget:IsShown() return self.shown end
-function Widget:GetName() return self.name end
+function Widget:GetName() return type(self.name) == "string" and self.name or nil end
 function Widget:IsVisible()
     local w = self
     while w do

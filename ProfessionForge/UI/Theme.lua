@@ -565,7 +565,7 @@ local function isOwnOwner(owner)
     while owner do
         if owner.pfTip then return true end
         local name = owner.GetName and owner:GetName()
-        if name and name:sub(1, 15) == "ProfessionForge" then return true end
+        if type(name) == "string" and name:sub(1, 15) == "ProfessionForge" then return true end
         owner = owner.GetParent and owner:GetParent()
     end
     return false
