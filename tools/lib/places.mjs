@@ -10,12 +10,14 @@ export function openPlaces() {
   const client = openLocale('enUS'), world = openWorld();
   const dbc = (name) => new Dbc(client.read(`DBFilesClient\\${name}.dbc`));
   const maps = dbc('Map'), mapRow = maps.index(), areas = dbc('AreaTable'), areaRow = areas.index();
-  const zoneMaps = dbc('WorldMapArea'), frames = new Map();
+  const zoneMaps = dbc('WorldMapArea'), frames = new Map(), mapFiles = new Map();
   const floors = dbc('DungeonMap'), floorRow = floors.index();
   const f32 = (table, row, field) => table.buf.readFloatLE(20 + row * table.rowSize + field * 4);
   for (let i = 0; i < zoneMaps.rows; i++) {
     const area = zoneMaps.uint(i, 2);
     if (!area) continue;
+    const mapFile = zoneMaps.string(i, 3);
+    if (mapFile && !mapFiles.has(mapFile)) mapFiles.set(mapFile, area);
     const frame = { map: zoneMaps.uint(i, 1), left: f32(zoneMaps, i, 4), right: f32(zoneMaps, i, 5), top: f32(zoneMaps, i, 6), bottom: f32(zoneMaps, i, 7) };
     // A zone with floors (Dalaran) has no bounds of its own, only a link to its main floor.
     const k = frame.left === frame.right ? floorRow.get(zoneMaps.uint(i, 9)) : undefined;
@@ -54,7 +56,7 @@ export function openPlaces() {
   const at = (frame, v, a, b) => Math.round(((frame[a] - v) / (frame[a] - frame[b])) * 1000) / 10;
 
   return {
-    areas, areaRow, maps, mapRow, frames,
+    areas, areaRow, maps, mapRow, frames, mapFiles,
     // 0: continents, 1: dungeon, 2: raid, 3: battleground, 4: arena.
     mapType: (map) => maps.uint(mapRow.get(map), 2),
     // Indoor cities are not marked in the terrain: there a spawn is far below or above the ground.

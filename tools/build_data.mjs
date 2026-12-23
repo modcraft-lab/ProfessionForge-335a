@@ -144,6 +144,11 @@ ${rows(new Map([...quests].map(([id, { name, ...q }]) => [id, q])))}
 PF.Data.costs = {
 ${rows(costs)}
 }
+
+-- [GetMapInfo() file name] = AreaTable place ID (WorldMapArea.dbc) for world map recipe pins.
+PF.Data.mapFiles = {
+${[...acquisition.mapFiles].map(([file, area]) => `[${str(file)}]=${area},`).join('\n')}
+}
 `);
 
 write('Data/Specs.lua', `${head}

@@ -269,7 +269,14 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         if focus then table.insert(lines, L["Requires: %s"]:format((Locales.Name("focuses", focus)))) end
         local level = Recipes.RequiredLevel(id) or 0
         if level > 1 then table.insert(lines, L["Requires level: %d"]:format(level)) end
-        if cooldown then table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown))) end
+        local cdState = not toLearn and PF.Game.Cooldowns.ForRecipe(id) or nil
+        if cdState and not cdState.ready then
+            table.insert(lines, UI.Paint(L["On cooldown: %s"]:format(SecondsToTime(cdState.remaining)), C.vendor))
+        elseif cdState and cdState.ready then
+            table.insert(lines, UI.Paint(L["Cooldown ready"], C.enough))
+        elseif cooldown then
+            table.insert(lines, L["Cooldown: %s"]:format(SecondsToTime(cooldown)))
+        end
         local profit, guessed, auction = PF.Game.Prices.Profit(id)
         if profit then
             local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(auction))

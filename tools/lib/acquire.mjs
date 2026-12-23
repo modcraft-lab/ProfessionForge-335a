@@ -414,6 +414,8 @@ export function readAcquisition(recipes) {
     const row = extendedRow.get(id), items = [0, 1, 2, 3, 4].map((k) => [extended.uint(row, 4 + k), extended.uint(row, 9 + k)]).filter(([item]) => item);
     out.costs.set(id, { honor: extended.uint(row, 1), arena: extended.uint(row, 2), items });
   }
+  const npcPlaces = new Set([...out.npcs.values()].map((at) => at.place).filter((p) => p && p > 0));
+  out.mapFiles = new Map([...places.mapFiles].filter(([, area]) => npcPlaces.has(area)).sort(([a], [b]) => a.localeCompare(b)));
   client.close();
   places.close();
 

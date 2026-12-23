@@ -13,6 +13,9 @@ local OPTIONS = {
     shopAtMerchant = true, shopAtBank = true, shopAtAuction = true, -- the shopping list opens by itself there
     merchantButton = true, -- a button in the merchant window buys what the queue needs
     auctionPrices = true,  -- the levelling plan takes prices from TradeSkillMaster or Auctionator when one is installed
+    cooldownAlert = true,  -- notify in chat when a tracked profession cooldown finishes
+    vendorHints = true,    -- show unlearned recipe badges on merchants, trainers and NPC tooltips
+    mapPins = true,        -- show unlearned recipe pins on the world map
     planMode = "cheap",    -- levelling strategy: "cheap" (by market & availability) or "wowhead" (Wowhead 1-450 guide)
     planUseStock = false,  -- prioritize reagents already in bags and bank before buying
     autoQueue = true,      -- the queue panel opens for a queue and closes at merchants, the bank, the mail and so on
@@ -119,6 +122,7 @@ function Core.LoadDatabase()
     char.favourites = char.favourites or {}
     char.excluded = char.excluded or {}
     char.chosen = char.chosen or {}
+    char.cooldowns = char.cooldowns or {}
     char.tab = char.tab or "queue"
     Core.account, Core.char = account, char
     choose(char.profile or FIRST)

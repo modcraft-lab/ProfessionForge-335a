@@ -136,3 +136,106 @@ function Sources.CanLearn(recipe, side, who)
     end
     return false
 end
+
+-- Reverse index: recipe pattern itemID -> { recipeID, ... } (for fast merchant scanning).
+local patternRecipes
+function Sources.PatternRecipes(itemID)
+    if not patternRecipes then
+        patternRecipes = {}
+        for recipe, list in pairs(data.sources) do
+            for _, src in ipairs(list) do
+                if src[1] == "item" then
+                    local id = src[2]
+                    patternRecipes[id] = patternRecipes[id] or {}
+                    table.insert(patternRecipes[id], recipe)
+                end
+            end
+        end
+        for _, list in pairs(patternRecipes) do table.sort(list) end
+    end
+    return patternRecipes[itemID]
+end
+
+-- Reverse index per faction side:
+--   npcSources[side][npcID] = { { recipe, line, kind, item, price, cost, limited, skill, level, spell, faction, standing, npcFaction, event }, ... }
+--   zoneNpcs[side][placeID] = { { npc, x, y, sources = ... }, ... }
+local npcCache, zoneCache = {}, {}
+local function ensureNpcIndex(side)
+    if npcCache[side] then return npcCache[side], zoneCache[side] end
+    local byNpc, byZone, seenKey = {}, {}, {}
+    local Recipes = PF.Engine.Recipes
+    local function addEntry(npc, entry)
+        local k = npc .. ":" .. entry.recipe .. ":" .. entry.kind
+        if seenKey[k] then return end
+        seenKey[k] = true
+        byNpc[npc] = byNpc[npc] or {}
+        table.insert(byNpc[npc], entry)
+    end
+    for recipe, list in pairs(data.sources) do
+        local line = Recipes.Profession(recipe)
+        if line then
+            for _, src in ipairs(list) do
+                if src[1] == "trainer" then
+                    local npcs = data.trainers[src[2]] or {}
+                    for _, npc in ipairs(npcs) do
+                        local at = data.npcs[npc]
+                        if at and serves(at[4], side) then
+                            addEntry(npc, {
+                                recipe = recipe, line = line, kind = "trainer",
+                                price = src[3], skill = src[4] or 0, level = src[5] or 0, spell = src[6],
+                                npc = npc, npcFaction = at[6], event = at[7],
+                            })
+                        end
+                    end
+                elseif src[1] == "item" then
+                    local itemID = src[2]
+                    local pat = data.patterns[itemID]
+                    if pat and pat.vendors and serves(pat.side, side) then
+                        local lim = {}
+                        for _, ln in ipairs(pat.limited or {}) do lim[ln] = true end
+                        for _, npc in ipairs(pat.vendors) do
+                            local at = data.npcs[npc]
+                            if at and serves(at[4], side) then
+                                addEntry(npc, {
+                                    recipe = recipe, line = line, kind = "vendor", item = itemID,
+                                    price = pat.price, cost = pat.cost, limited = lim[npc] or nil,
+                                    skill = pat.skill or 0, level = pat.level or 0, spell = pat.spell,
+                                    faction = pat.faction, standing = pat.standing,
+                                    npc = npc, npcFaction = at[6], event = pat.event or at[7],
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for npc, entries in pairs(byNpc) do
+        table.sort(entries, function(a, b)
+            if (a.skill or 0) ~= (b.skill or 0) then return (a.skill or 0) < (b.skill or 0) end
+            return a.recipe < b.recipe
+        end)
+        local at = data.npcs[npc]
+        if at and at[1] and at[1] > 0 and at[2] and at[3] then
+            byZone[at[1]] = byZone[at[1]] or {}
+            table.insert(byZone[at[1]], { npc = npc, x = at[2], y = at[3], sources = entries })
+        end
+    end
+    for _, list in pairs(byZone) do
+        table.sort(list, function(a, b) return a.npc < b.npc end)
+    end
+    npcCache[side], zoneCache[side] = byNpc, byZone
+    return byNpc, byZone
+end
+
+function Sources.NpcSources(npcID, side)
+    if not npcID or not side then return nil end
+    local byNpc = ensureNpcIndex(side)
+    return byNpc[npcID]
+end
+
+function Sources.ZoneNpcs(placeID, side)
+    if not placeID or not side then return nil end
+    local _, byZone = ensureNpcIndex(side)
+    return byZone[placeID]
+end

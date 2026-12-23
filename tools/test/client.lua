@@ -286,7 +286,12 @@ function GetTradeSkillReagentInfo(i, j)
     local r = info and info.reagents and info.reagents[j]
     if r then return "r", "tex", r[2], 0 end
 end
+function GetTradeSkillCooldown(i)
+    local id = Client.trade.recipes[i]
+    return Client.trade.cooldowns and Client.trade.cooldowns[id] or nil
+end
 Client.trainer = nil
+Client.mouseoverGuid = nil
 function IsTradeskillTrainer() return Client.trainer ~= nil end
 function GetNumTrainerServices() return Client.trainer and #Client.trainer.services or 0 end
 function GetTrainerServiceInfo(i)
@@ -300,11 +305,61 @@ function GetTrainerServiceSkillReq(i)
 end
 function GetTrainerServiceLevelReq(i) return Client.trainer.services[i].level or 0 end
 function IsTrainerServiceSkillStep(i) return Client.trainer.services[i].step or false end
-function UnitGUID(unit) return unit == "npc" and Client.trainer and Client.trainer.guid or nil end
+function UnitExists(unit)
+    if unit == "npc" then return Client.trainer ~= nil end
+    if unit == "mouseover" then return Client.mouseoverGuid ~= nil end
+    return unit == "player"
+end
+function UnitIsPlayer(unit) return unit == "player" end
+function UnitPlayerControlled(unit) return unit == "player" end
+function UnitGUID(unit)
+    if unit == "npc" then return Client.trainer and Client.trainer.guid or nil end
+    if unit == "mouseover" then return Client.mouseoverGuid end
+    return nil
+end
 
 MerchantFrame = new("Frame", UIParent)
-MerchantFrame.width, MerchantFrame.height = 384, 512
+MerchantFrame.width, MerchantFrame.height, MerchantFrame.page = 384, 512, 1
 MerchantFrame:SetPoint("TOPLEFT", 0, -104)
+MERCHANT_ITEMS_PER_PAGE = 10
+for i = 1, 10 do
+    local b = new("Button", MerchantFrame)
+    b.width, b.height = 37, 37
+    _G["MerchantItem" .. i .. "ItemButton"] = b
+end
+function MerchantFrame_UpdateMerchantInfo() end
+function hooksecurefunc(tbl, name, fn)
+    if type(tbl) == "string" then
+        local orig = _G[tbl]
+        local hook = name
+        _G[tbl] = function(...)
+            local a, b, c = orig(...)
+            hook(...)
+            return a, b, c
+        end
+    else
+        local orig = tbl[name]
+        tbl[name] = function(...)
+            local a, b, c = orig(...)
+            fn(...)
+            return a, b, c
+        end
+    end
+end
+ClassTrainerFrame = new("Frame", UIParent)
+ClassTrainerFrame.width, ClassTrainerFrame.height = 384, 512
+ClassTrainerFrame:SetPoint("TOPLEFT", 0, -104)
+ClassTrainerFrame:Hide()
+WorldMapFrame = new("Frame", UIParent)
+WorldMapFrame.width, WorldMapFrame.height = 1024, 768
+WorldMapFrame:Hide()
+WorldMapDetailFrame = new("Frame", WorldMapFrame)
+WorldMapDetailFrame.width, WorldMapDetailFrame.height = 1002, 668
+WorldMapDetailFrame:SetPoint("TOPLEFT", 0, 0)
+WORLDMAP_POI_FRAMELEVEL = 10
+Client.mapFile = nil
+function GetMapInfo() return Client.mapFile end
+function ToggleFrame(f) if f:IsShown() then f:Hide() else f:Show() end end
 -- Client.goods = { { item, price, bundle, available, otherCurrency }, ... }
 Client.goods, Client.money = {}, 0
 function GetMerchantNumItems() return #Client.goods end
@@ -398,7 +453,7 @@ function Client.Draw()
 end
 
 -- Client.letters = { { payment, { item, count }, ... }, ... }
-ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 end, os.date
+ATTACHMENTS_MAX_RECEIVE, time, date = 16, function() return 1797000000 + math.floor(Client.now) end, os.date
 Client.letters, Client.side, Client.completedQuests, Client.questLog = {}, "Horde", {}, {}
 Client.race, Client.class = "BloodElf", "PALADIN"
 Client.skills, Client.friends, Client.guild, Client.party, Client.raid, Client.addonMessages = {}, {}, {}, {}, {}, {}

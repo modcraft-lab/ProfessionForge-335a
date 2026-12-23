@@ -39,6 +39,9 @@ Game\Prices.lua
 Game\Plan.lua
 Game\Audit.lua
 Game\Sync.lua
+Game\Cooldowns.lua
+Game\DungeonLink.lua
+Game\VendorHints.lua
 UI\Theme.lua
 UI\List.lua
 UI\Sources.lua
@@ -54,5 +57,7 @@ UI\PlanDetails.lua
 UI\PlanPanel.lua
 UI\SpecsPanel.lua
 UI\ShoppingWindow.lua
+UI\VendorBadges.lua
+UI\MapPins.lua
 UI\SettingsView.lua
 UI\Window.lua

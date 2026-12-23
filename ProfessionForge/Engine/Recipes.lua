@@ -13,6 +13,32 @@ function Recipes.Cooldown(id) return data[id][COOLDOWN] or nil end
 function Recipes.Focus(id) return data[id][FOCUS] or nil end
 function Recipes.IsEnchant(id) return data[id][ENCHANT] end
 
+-- Cooldown group key for long craft cooldowns (>= 1h): all 39 Alchemy transmutes share one 20h category cooldown
+-- (Spell.dbc category 310), while every other long cooldown (Icy Prism, Glacial Bag, Research, etc.) is tracked on its own.
+function Recipes.CooldownGroup(id)
+    local r = data[id]
+    local cd = r and r[COOLDOWN]
+    if not cd or cd < 3600 then return nil end
+    if r[PROFESSION] == 171 and cd == 72000 then return "transmute" end
+    return id
+end
+
+local longCooldowns
+function Recipes.LongCooldowns(line)
+    if not longCooldowns then
+        longCooldowns = {}
+        for id, r in pairs(data) do
+            if r[COOLDOWN] and r[COOLDOWN] >= 3600 then
+                local p = r[PROFESSION]
+                longCooldowns[p] = longCooldowns[p] or {}
+                table.insert(longCooldowns[p], id)
+            end
+        end
+        for _, list in pairs(longCooldowns) do table.sort(list) end
+    end
+    return longCooldowns[line] or {}
+end
+
 -- Tool categories (a kind of tool, such as any blacksmith hammer) and exact tool items.
 function Recipes.Tools(id) return data[id][TOOLS] or {}, data[id][TOOL_ITEMS] or {} end
 

@@ -2,9 +2,9 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C = UI.colors
 
-local COLUMN, ROW = 480, 20
+local COLUMN, ROW = 480, 19
 
--- Read in pairs: left and right column.
+-- Read in pairs: left and right column (8 x 2 symmetrical switches).
 local SWITCHES = {
     { "replaceWindow", "Open instead of the standard window" }, { "merchantButton", "Buy button in the merchant window" },
     { "bankCounts", "Count reagents in the bank" }, { "shopAtMerchant", "Shopping list at merchants" },
@@ -12,7 +12,8 @@ local SWITCHES = {
     { "altsCount", "Count reagents of other characters" }, { "shopAtAuction", "Shopping list at the auction house" },
     { "merchantCounts", "Count reagents sold by merchants" }, { "autoTake", "Take from the bank without a click" },
     { "craftReagents", "Queue crafts missing reagents" }, { "autoBuy", "Buy from merchants without a click" },
-    { "auctionPrices", "Prices from the auction addon" },
+    { "auctionPrices", "Prices from the auction addon" }, { "cooldownAlert", "Notify when craft cooldowns are ready" },
+    { "vendorHints", "Mark unlearned recipes at vendors and trainers" }, { "mapPins", "Show unlearned recipe pins on the world map" },
 }
 local NUMBERS = { { "level", "Character level" }, { "skill", "Skill" }, { "none", "Nothing" } }
 local LANGUAGES = { { "auto", "As in the game" }, { "enUS", "English" }, { "ruRU", "Russian" } }
@@ -40,9 +41,9 @@ function UI.SettingsView(parent, onChange)
     local steppers = {}
     local function stepper(x, key, name, low, high)
         local label = UI.Text(view, "GameFontNormal", C.title, "CENTER")
-        label:SetPoint("TOP", x, -202)
+        label:SetPoint("TOP", x, -212)
         local value = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-        value:SetPoint("TOP", x, -225)
+        value:SetPoint("TOP", x, -235)
         for _, side in ipairs({ -1, 1 }) do
             local button = UI.Button(view, 40, function()
                 local steps = math.floor(Core.profile[key] * 20 + 0.5) + side -- 5 % each
@@ -50,7 +51,7 @@ function UI.SettingsView(parent, onChange)
                 onChange()
             end)
             button.label:SetText(side < 0 and "-" or "+")
-            button:SetPoint("TOP", x + side * 60, -220)
+            button:SetPoint("TOP", x + side * 60, -230)
         end
         table.insert(steppers, function()
             label:SetText(L[name])
@@ -70,9 +71,9 @@ function UI.SettingsView(parent, onChange)
         local buttons = {}
         for i, value in ipairs(values) do
             buttons[i] = UI.Button(view, THIRD, function() onClick(value[1]) end)
-            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -268)
+            buttons[i]:SetPoint("TOP", x + (i - 2) * (THIRD + 4), -278)
         end
-        return heading(x, -250), function(chosen)
+        return heading(x, -260), function(chosen)
             for i, value in ipairs(values) do
                 buttons[i].label:SetText(L[value[2]])
                 buttons[i]:SetActive(value[1] == chosen)
@@ -92,16 +93,16 @@ function UI.SettingsView(parent, onChange)
     syncDiv:SetTexture("Interface\\Buttons\\WHITE8X8")
     syncDiv:SetVertexColor(C.panelEdge[1], C.panelEdge[2], C.panelEdge[3], 0.55)
     syncDiv:SetHeight(1)
-    syncDiv:SetPoint("TOPLEFT", 28, -374)
-    syncDiv:SetPoint("TOPRIGHT", -28, -374)
+    syncDiv:SetPoint("TOPLEFT", 28, -384)
+    syncDiv:SetPoint("TOPRIGHT", -28, -384)
 
     -- Account Sync: full visible list of trusted characters on the left, add / Friends-Guild picker & Sync on the right.
     -- Created before profile EditBox so tests locating the last EditBox keep hitting the profile name box.
-    local syncTitle, addPeerTitle = heading(-COLUMN / 2, -382), heading(COLUMN / 2, -382)
+    local syncTitle, addPeerTitle = heading(-COLUMN / 2, -392), heading(COLUMN / 2, -392)
     local peerPanel = UI.Panel(view)
     peerPanel:SetWidth(2 * HALF + 4)
-    peerPanel:SetHeight(108)
-    peerPanel:SetPoint("TOP", -COLUMN / 2, -400)
+    peerPanel:SetHeight(102)
+    peerPanel:SetPoint("TOP", -COLUMN / 2, -410)
     local peerList = UI.List(peerPanel, function(row)
         row.removeBtn = UI.Button(row, 62, function()
             if row.value then Sync.RemovePeer(row.value.name) end
@@ -131,7 +132,7 @@ function UI.SettingsView(parent, onChange)
         if addPeerBtn then addPeerBtn:SetUsable(text:find("%S") ~= nil) end
     end)
     peerInput:SetMaxLetters(24)
-    peerInput.panel:SetPoint("TOP", COLUMN / 2, -400)
+    peerInput.panel:SetPoint("TOP", COLUMN / 2, -410)
     peerInput.placeholder = UI.Text(peerInput, nil, C.muted)
     peerInput.placeholder:SetPoint("LEFT", 0, 0)
     local function doAddPeer()
@@ -146,7 +147,7 @@ function UI.SettingsView(parent, onChange)
     end
     peerInput:SetScript("OnEnterPressed", doAddPeer)
     addPeerBtn = UI.Button(view, HALF, doAddPeer)
-    addPeerBtn:SetPoint("TOP", COLUMN / 2 - (HALF + 4) / 2, -428)
+    addPeerBtn:SetPoint("TOP", COLUMN / 2 - (HALF + 4) / 2, -438)
     addPeerBtn:SetUsable(false)
 
     local SOURCE_TAG = { target = "target", group = "group", friend = "friend", guild = "guild" }
@@ -226,16 +227,16 @@ function UI.SettingsView(parent, onChange)
         refreshPicker()
         view:Refresh()
     end)
-    pickPeerBtn:SetPoint("TOP", COLUMN / 2 + (HALF + 4) / 2, -428)
+    pickPeerBtn:SetPoint("TOP", COLUMN / 2 + (HALF + 4) / 2, -438)
 
     local syncNowBtn = UI.Button(view, 2 * HALF + 4, function()
         Sync.Now(true)
         view:Refresh()
     end)
-    syncNowBtn:SetPoint("TOP", COLUMN / 2, -456)
+    syncNowBtn:SetPoint("TOP", COLUMN / 2, -466)
 
     local profileHint = UI.Lines(view, 2 * HALF + 4, nil, C.muted, "CENTER")
-    profileHint:SetPoint("TOP", COLUMN / 2, -484)
+    profileHint:SetPoint("TOP", COLUMN / 2, -494)
 
     view:HookScript("OnHide", function() peerPicker:Hide() end)
     Core.OnEvent("FRIENDLIST_UPDATE", refreshPicker)
@@ -243,9 +244,9 @@ function UI.SettingsView(parent, onChange)
     Core.On("SYNC_CHANGED", refreshPicker)
 
     -- Profiles. Left: the one in use; right: a new one.
-    local profileTitle, newTitle = heading(-COLUMN / 2, -300), heading(COLUMN / 2, -300)
+    local profileTitle, newTitle = heading(-COLUMN / 2, -310), heading(COLUMN / 2, -310)
     local profileName = UI.Text(view, "GameFontHighlight", nil, "CENTER")
-    profileName:SetPoint("TOP", -COLUMN / 2, -323)
+    profileName:SetPoint("TOP", -COLUMN / 2, -333)
     profileName:SetWidth(2 * HALF - 100)
     profileName:SetHeight(14)
     local function step(side)
@@ -258,7 +259,7 @@ function UI.SettingsView(parent, onChange)
     for i, side in ipairs({ -1, 1 }) do
         others[i] = UI.Button(view, 40, function() step(side) end)
         others[i].label:SetText(side < 0 and "<" or ">")
-        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -318)
+        others[i]:SetPoint("TOP", -COLUMN / 2 + side * (HALF - 18), -328)
     end
     -- Losing settings takes a second click on the same button.
     local asked
@@ -269,7 +270,7 @@ function UI.SettingsView(parent, onChange)
             asked = not sure and button or nil
             if sure then action() else view:Refresh(true) end
         end)
-        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -344)
+        button:SetPoint("TOP", -COLUMN / 2 + side * (HALF + 4) / 2, -354)
         return button
     end
     local resetProfile, deleteProfile = careful(-1, Core.ResetProfile), careful(1, Core.DeleteProfile)
@@ -277,7 +278,7 @@ function UI.SettingsView(parent, onChange)
     local create
     local newName = UI.EditBox(view, 2 * HALF + 4, function(text) if create then create:SetUsable(text:find("%S") ~= nil) end end)
     newName:SetMaxLetters(24)
-    newName.panel:SetPoint("TOP", COLUMN / 2, -318)
+    newName.panel:SetPoint("TOP", COLUMN / 2, -328)
     newName.placeholder = UI.Text(newName, nil, C.muted)
     newName.placeholder:SetPoint("LEFT", 0, 0)
     local function createProfile()
@@ -286,7 +287,7 @@ function UI.SettingsView(parent, onChange)
     end
     newName:SetScript("OnEnterPressed", createProfile)
     create = UI.Button(view, 2 * HALF + 4, createProfile)
-    create:SetPoint("TOP", COLUMN / 2, -344)
+    create:SetPoint("TOP", COLUMN / 2, -354)
     create:SetUsable(false)
 
     local keyHint = UI.Lines(view, 2 * COLUMN - 80, nil, C.muted, "CENTER")

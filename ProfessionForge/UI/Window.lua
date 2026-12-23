@@ -2,7 +2,11 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
-local TradeSkill, Queue, Shopping, Storage = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping, PF.Game.Storage
+local TradeSkill, Queue, Shopping, Storage, Cooldowns = PF.Game.TradeSkill, PF.Game.Queue, PF.Game.Shopping, PF.Game.Storage, PF.Game.Cooldowns
+
+local function cooldownLabel(entry)
+    return entry.group == "transmute" and L["Transmutation"] or (Locales.Name("recipes", entry.recipe))
+end
 
 local EDGE, HEADER, HEIGHT, ICON = 12, 56, 636, 30
 local RAIL_W, RAIL_PAD, RAIL_GAP, RAIL_DIV_GAP, TAB_H = 42, 14, 5, 15, 34
@@ -132,6 +136,7 @@ local function refreshHeader()
             button.hint = favourites and L["Favourites"] or Locales.Name("professions", line)
             button:SetActive(line == profession and not settings)
             button:SetAlpha((favourites or learned[line] or line == profession) and 1 or 0.4)
+            if button.cdDot then UI.Toggle(button.cdDot, not favourites and Cooldowns.HasReady(line)) end
         end
     end
 end
@@ -220,6 +225,23 @@ local function create()
             if gp then UI.SetIcon(button.icon, gp.icon) end
         else
             UI.SetIcon(button.icon, PF.Data.professions[line][2])
+            local dot = button:CreateTexture(nil, "OVERLAY")
+            dot:SetTexture("Interface\\Buttons\\WHITE8X8")
+            dot:SetWidth(6)
+            dot:SetHeight(6)
+            dot:SetPoint("TOPRIGHT", -2, -2)
+            dot:SetVertexColor(unpack(C.enough))
+            dot:Hide()
+            button.cdDot = dot
+            button:HookScript("OnEnter", function()
+                local cds = Cooldowns.List(line)
+                for _, entry in ipairs(cds) do
+                    local right = entry.ready and L["ready"] or SecondsToTime(entry.remaining)
+                    local col = entry.ready and C.enough or C.vendor
+                    GameTooltip:AddDoubleLine(cooldownLabel(entry), right, C.text[1], C.text[2], C.text[3], col[1], col[2], col[3])
+                end
+                if #cds > 0 then GameTooltip:Show() end
+            end)
         end
         window.professions[line] = button
         if i == 1 then
@@ -402,7 +424,7 @@ local function create()
 end
 
 -- line: a skill line (crafting or gathering) or UI.FAVOURITES. recipe: optional, the recipe to select.
-function UI.OpenProfession(line, recipe)
+function UI.OpenProfession(line, recipe, showUnknown)
     if not window then create() end
     local isGather = Gather.IsPure(line)
     if isGather then
@@ -422,7 +444,7 @@ function UI.OpenProfession(line, recipe)
     elseif isGather then
         window.plan:Refresh()
     else
-        window.recipes:SetProfession(line, recipe)
+        window.recipes:SetProfession(line, recipe, showUnknown)
         if currentMode() == "craft" and window.queue:IsShown() then window.queue:Refresh() end
         if currentMode() == "plan" then window.plan:Refresh() end
         if currentMode() == "specs" then window.specs:Refresh(window.recipes:SpecFilter() or false) end
@@ -478,9 +500,16 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED", "SYNC_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
     Core.On(message, function() refresh() end)
 end
+Core.On("COOLDOWNS_READY", function(list)
+    local names = {}
+    for _, entry in ipairs(list) do table.insert(names, cooldownLabel(entry)) end
+    if #names > 0 then
+        print("ProfessionForge: " .. L["Cooldown ready: %s"]:format(table.concat(names, ", ")))
+    end
+end)
 
 local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
 SLASH_PROFESSIONFORGE1 = "/pf"
@@ -517,6 +546,19 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
     elseif syncCmd and syncCmd:lower() == "now" then
         local n = PF.Game.Sync.Now(true)
         print("ProfessionForge: " .. L["Sync requested (%d online)"]:format(n))
+    elseif lower == "cd" or lower == "cooldowns" then
+        Cooldowns.CheckNow()
+        local cds = Cooldowns.List()
+        if #cds == 0 then
+            print("ProfessionForge: " .. L["No tracked craft cooldowns yet."])
+        else
+            local parts = {}
+            for _, entry in ipairs(cds) do
+                local state = entry.ready and L["ready"] or SecondsToTime(entry.remaining)
+                table.insert(parts, cooldownLabel(entry) .. " (" .. state .. ")")
+            end
+            print("ProfessionForge: " .. L["Craft cooldowns: %s"]:format(table.concat(parts, ", ")))
+        end
     elseif lower == "audit clear" then
         PF.Game.Audit.Clear()
         print("ProfessionForge: " .. L["Audit log cleared"])

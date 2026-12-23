@@ -293,6 +293,10 @@ local function createBuyButton()
     end)
 end
 
+function UI.MerchantBuyShown()
+    return buyButton ~= nil and buyButton:IsShown()
+end
+
 local function updateBuyButton()
     local offers, cost = {}, 0
     if Shopping.Place() == "merchant" and Core.Option("merchantButton") then
@@ -300,13 +304,17 @@ local function updateBuyButton()
         offers, cost = Shopping.Offers(missing)
     end
     if next(offers) and not buyButton then createBuyButton() end
-    if not buyButton then return end
+    if not buyButton then
+        Core.Emit("MERCHANT_BUY_CHANGED")
+        return
+    end
     local canPay = Shopping.CanPay(cost)
     buyButton.offers = offers
     buyButton.hint = L["For the ProfessionForge queue"]
     buyButton.label:SetText((canPay and L["Buy reagents: %s"] or L["Not enough money: %s"]):format(UI.Money(cost)))
     buyButton:SetUsable(canPay and not Shopping.IsBusy())
     UI.Toggle(buyButton, next(offers) ~= nil)
+    Core.Emit("MERCHANT_BUY_CHANGED")
 end
 
 local function update()

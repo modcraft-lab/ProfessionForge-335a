@@ -562,13 +562,14 @@ function UI.RecipesView(parent)
     reset:SetPoint("TOP", empty, "BOTTOM", 0, -12)
 
     -- line: a skill line or UI.FAVOURITES. recipe: set while following a reagent, so the way back is kept.
-    function view:SetProfession(line, recipe)
+    function view:SetProfession(line, recipe, showUnknown)
         if line ~= profession then specFilter = nil end
         profession = line
+        if showUnknown and scope == "Known" then scope = "Unknown" end
         if not recipe then wipe(history) end
         if recipe then select(recipe) end
         refresh()
-        if not recipe then selectFirst() end
+        if recipe then list:Reveal(recipe) else selectFirst() end
     end
 
     -- Filters the list to the exclusive recipes of one specialization (or clears when nil / repeated).

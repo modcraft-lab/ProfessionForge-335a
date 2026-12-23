@@ -1,7 +1,7 @@
 local _, PF = ...
 local UI, L, Locales, Recipes, Sources = PF.UI, PF.L, PF.Locales, PF.Engine.Recipes, PF.Engine.Sources
 local C = UI.colors
-local Character = PF.Game.Character
+local Character, DungeonLink = PF.Game.Character, PF.Game.DungeonLink
 
 -- How every kind of source is named and colored. short: for the narrow column of the recipe list.
 UI.kinds = {
@@ -152,7 +152,13 @@ local function rowsFor(recipe, expanded)
             hiddenInGroup = hiddenInGroup + 1
         else
             shownInGroup = shownInGroup + 1
-            table.insert(rows, { left = source.owner, right = source.where, source = source })
+            local djMatch = DungeonLink.Find(source)
+            local rightText = source.where
+            if djMatch then
+                local tag = UI.Paint("[DJ]", C.others)
+                rightText = rightText ~= "" and (rightText .. "  " .. tag) or tag
+            end
+            table.insert(rows, { left = source.owner, right = rightText, source = source, dj = djMatch })
         end
     end
     if previous then flushHidden(previous) end
@@ -183,6 +189,11 @@ local function createRow(row)
             if giver then GameTooltip:AddLine(giver, unpack(C.text)) end
             if value.source.where ~= "" then GameTooltip:AddLine(value.source.where, unpack(C.text)) end
             if value.source.limited then GameTooltip:AddLine(L["Limited stock"], unpack(C.short)) end
+            if value.dj then
+                GameTooltip:AddLine(value.dj.bossIndex
+                    and L["Click: open boss in DungeonJourney"]
+                    or L["Click: open dungeon in DungeonJourney"], unpack(C.enough))
+            end
             GameTooltip:Show()
         end
     end)
@@ -209,8 +220,10 @@ function UI.WhereToLearn(parent)
             if recipe then list:SetValues(rowsFor(recipe, expanded), true) end
         elseif value.item then
             UI.LinkItem(value.item)
-        elseif value.source and value.source.starter then
-            UI.LinkItem(value.source.starter)
+        elseif value.source and value.source.starter and UI.LinkItem(value.source.starter) then
+            return
+        elseif value.dj and value.source then
+            DungeonLink.Open(value.source)
         end
     end)
     list:SetPoint("TOPLEFT", 0, -16)

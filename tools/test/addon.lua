@@ -3135,5 +3135,197 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     click(ProfessionForgeWindow.modes.craft)
 end)
 
+test("ideas I-4..I-7: craft cooldown alerts, vendor/trainer/mouseover badges, world map recipe pins and DungeonJourney boss link", function()
+    local Core, Cooldowns, VendorHints, DungeonLink = PF.Core, PF.Game.Cooldowns, PF.Game.VendorHints, PF.Game.DungeonLink
+    local ALCH, JC = 171, 755
+
+    -- 1. I-4: Cooldowns group all Alchemy Transmutes into one shared timer, track individual CDs (Research, Icy Prism),
+    -- show ready dot on profession rail icon, update RecipeDetails, and fire COOLDOWNS_READY once on expiry.
+    ProfessionForgeCharDB.cooldowns = {}
+    Client.learned["spell" .. PF.Data.professions[ALCH][1]] = "Alchemy"
+    Client.learned["spell" .. PF.Data.professions[JC][1]] = "Jewelcrafting"
+    local TRANSMUTE_A, TRANSMUTE_B, RESEARCH, ICY_PRISM = 53771, 66659, 60893, 62242
+    local readyEvents = {}
+    Core.On("COOLDOWNS_READY", function(list) table.insert(readyEvents, list) end)
+    Client.trade = {
+        line = ALCH, rank = 450, max = 450,
+        recipes = { TRANSMUTE_A, TRANSMUTE_B, RESEARCH },
+        cooldowns = { [TRANSMUTE_A] = 600, [TRANSMUTE_B] = 600 },
+    }
+    Client.Fire("TRADE_SKILL_SHOW")
+    Client.Wait(0.2)
+    local alchCds = Cooldowns.List(ALCH)
+    equal(#alchCds, 2, "two Alchemy Transmutes collapse into 1 shared cooldown + 1 Research")
+    assert(Cooldowns.HasReady(ALCH), "ready Research marks Alchemy rail icon with ready indicator")
+    assert(ProfessionForgeWindow.professions[ALCH].cdDot:IsShown(), "Alchemy profession icon displays ready CD dot")
+    local tState = Cooldowns.ForRecipe(TRANSMUTE_B)
+    assert(tState and not tState.ready and tState.remaining > 500, "shared Transmute timer applies to all transmute spells")
+    local function visibleContains(needle)
+        for _, f in ipairs(Client.frames) do
+            if f.text and f:IsVisible() then
+                local plain = tostring(f.text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                if plain:find(needle, 1, true) then return f end
+            end
+        end
+    end
+    PF.UI.OpenProfession(ALCH, TRANSMUTE_A)
+    assert(visibleContains(PF.L["On cooldown: %s"]:format(SecondsToTime(tState.remaining))), "RecipeDetails shows live remaining cooldown")
+    PF.UI.OpenProfession(ALCH, RESEARCH)
+    assert(visibleContains(PF.L["Cooldown ready"]), "RecipeDetails shows Cooldown ready for tracked ready craft")
+    -- Casting Icy Prism records its 20h cooldown immediately via UNIT_SPELLCAST_SUCCEEDED.
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", (GetSpellInfo(ICY_PRISM)))
+    local prismCd = Cooldowns.ForRecipe(ICY_PRISM)
+    assert(prismCd and not prismCd.ready and prismCd.remaining > 70000, "UNIT_SPELLCAST_SUCCEEDED records Icy Prism cooldown")
+    -- Advancing past 600s fires COOLDOWNS_READY exactly once (never repeats).
+    Client.Wait(605)
+    equal(#readyEvents, 1, "Transmutation expiry triggers COOLDOWNS_READY once")
+    equal(readyEvents[1][1].group, "transmute", "ready notification carries shared transmute group")
+    Cooldowns.CheckNow()
+    equal(#readyEvents, 1, "subsequent check does not duplicate cooldown notification")
+    slash("cd")
+
+    -- 2. I-5: Merchant & Trainer unlearned recipe badges + slot Learn icon + mouseover NPC tooltip (0 ms in combat).
+    -- Find a real Horde/neutral Jewelcrafting vendor recipe item that the character does not know.
+    local vendorItem, vendorRecipe, vendorNpc
+    for itemID, pat in pairs(PF.Data.patterns) do
+        if pat.vendors and #pat.vendors > 0 and (not pat.side or pat.side == Client.side) then
+            local recs = PF.Engine.Sources.PatternRecipes(itemID)
+            local rec = recs and recs[1]
+            if rec and PF.Engine.Recipes.Profession(rec) == JC then
+                local npc = pat.vendors[1]
+                local at = PF.Data.npcs[npc]
+                if at and (not at[4] or at[4] == Client.side) and at[1] and at[1] > 0 and at[2] and at[3] then
+                    vendorItem, vendorRecipe, vendorNpc = itemID, rec, npc
+                    break
+                end
+            end
+        end
+    end
+    assert(vendorItem and vendorRecipe and vendorNpc, "found real JC vendor recipe with outdoor coordinates")
+    ProfessionForgeCharDB.trades[JC] = { rank = 450, max = 450, known = {} }
+    Client.bags[vendorItem], Client.bank[vendorItem] = nil, nil
+    Client.goods = { { vendorItem, 10000, 1, 1 } }
+    Client.Fire("MERCHANT_SHOW")
+    local mScan = VendorHints.MerchantScan()
+    equal(mScan.total, 1, "MerchantScan detects unlearned JC recipe")
+    assert(MerchantItem1ItemButton and mScan.bySlot[1].recipe == vendorRecipe, "slot 1 mapped to unlearned recipe")
+    local mBadge = assert(Client.Visible(PF.L["Unlearned recipes: %d (can learn: %d)"]:format(1, 1))
+        or Client.Visible(PF.L["Unlearned recipes: %d"]:format(1)), "MerchantFrame shows unlearned recipe badge")
+    -- Clicking the merchant badge jumps straight to that recipe in ProfessionForge.
+    click(mBadge.parent)
+    equal(ProfessionForgeCharDB.profession, JC, "clicking merchant badge opens recipe profession")
+    equal(ProfessionForgeWindow.recipes:Selected(), vendorRecipe, "clicking merchant badge selects unlearned recipe")
+    -- Putting the pattern item in bags clears the merchant badge immediately.
+    Client.bags[vendorItem] = 1
+    Client.Fire("BAG_UPDATE")
+    Client.Wait(0.2)
+    equal(VendorHints.MerchantScan().total, 0, "owning the pattern item clears merchant unlearned hint")
+    Client.bags[vendorItem] = nil
+    Client.Fire("BAG_UPDATE")
+    Client.Wait(0.2)
+    Client.Fire("MERCHANT_CLOSED")
+
+    -- Trainer badge on ClassTrainerFrame.
+    ClassTrainerFrame:Show()
+    Client.trainer = {
+        name = "Test Trainer",
+        guid = string.format("0xF130%06X000001", vendorNpc),
+        services = {
+            { name = "Available Recipe", category = "available", cost = 500 },
+            { name = "Future Recipe", category = "unavailable", cost = 1000 },
+            { name = "Grand Master", category = "available", step = true, cost = 350000 },
+        },
+    }
+    Client.Fire("TRAINER_SHOW")
+    local tScan = VendorHints.TrainerScan()
+    equal(tScan.available, 1, "TrainerScan counts available non-rank recipes")
+    equal(tScan.unavailable, 1, "TrainerScan counts unavailable non-rank recipes")
+    assert(Client.Visible(PF.L["Trainer recipes: %d available (%d later)"]:format(1, 1)), "ClassTrainerFrame shows recipe badge")
+    Client.Fire("TRAINER_CLOSED")
+    ClassTrainerFrame:Hide()
+    Client.trainer = nil
+
+    -- Mouseover NPC tooltip: shows unlearned recipe count out of combat, skipped in combat.
+    Client.mouseoverGuid = string.format("0xF130%06X000002", vendorNpc)
+    GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+    GameTooltip.scripts.OnTooltipSetUnit(GameTooltip)
+    local npcTip = table.concat(Client.tooltip.lines or {}, "\n")
+    assert(npcTip:find("ProfessionForge:", 1, true), "mouseover NPC tooltip appends ProfessionForge unlearned hint")
+    Client.inCombat = true
+    GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+    GameTooltip.scripts.OnTooltipSetUnit(GameTooltip)
+    equal(#(Client.tooltip.lines or {}), 0, "mouseover NPC tooltip does zero work in combat")
+    Client.inCombat = false
+    Client.mouseoverGuid = nil
+
+    -- 3. I-6: Autonomous World Map pins use WorldMapArea.dbc mapFiles, render within canvas bounds, open ProfessionForge, and respect toggle.
+    equal(PF.Data.mapFiles["Dalaran"], 4395, "WorldMapArea.dbc maps Dalaran to AreaTable 4395")
+    local vendorPlace = PF.Data.npcs[vendorNpc][1]
+    local vendorMapFile
+    for mf, area in pairs(PF.Data.mapFiles) do if area == vendorPlace then vendorMapFile = mf; break end end
+    assert(vendorMapFile, "vendor NPC zone has exact WorldMapArea.dbc mapFile")
+    Client.mapFile = vendorMapFile
+    WorldMapFrame:Show()
+    Client.Fire("WORLD_MAP_UPDATE")
+    local activePins = {}
+    for _, pin in ipairs(PF.UI.MapPins.Pins()) do
+        if pin:IsShown() then table.insert(activePins, pin) end
+    end
+    assert(#activePins >= 1, "WorldMap displays at least one unlearned recipe pin in " .. vendorMapFile)
+    activePins[1].scripts.OnEnter(activePins[1])
+    assert(table.concat(Client.tooltip.lines or {}, "\n"):find(PF.L["Click: open in ProfessionForge"], 1, true),
+        "map pin tooltip explains click action")
+    click(activePins[1])
+    assert(ProfessionForgeWindow:IsShown(), "clicking map pin opens ProfessionForge")
+    Core.SetOption("mapPins", false)
+    for _, pin in ipairs(PF.UI.MapPins.Pins()) do assert(not pin:IsShown(), "disabling mapPins hides all pins") end
+    Core.SetOption("mapPins", true)
+    WorldMapFrame:Hide()
+    for _, pin in ipairs(PF.UI.MapPins.Pins()) do assert(not pin:IsShown(), "closing WorldMapFrame releases all pins") end
+    Client.mapFile = nil
+
+    -- 4. I-7: Optional DungeonJourney boss/dungeon integration in WhereToLearn.
+    _G["DungeonJourney"] = nil
+    DungeonLink.ResetCache()
+    assert(not DungeonLink.Available(), "DungeonLink is silently inactive when DungeonJourney is not installed")
+    local ingvarRec = PF.Engine.Sources.PatternRecipes(41793)[1] -- Design: Fierce Monarch Topaz (Ingvar, Utgarde Keep)
+    assert(ingvarRec, "Design: Fierce Monarch Topaz exists in PF.Data")
+    local openedDj
+    _G["DungeonJourney"] = {
+        Data = {
+            dungeons = { utgarde_keep = { name = "Utgarde Keep" } },
+            companion = {
+                utgarde_keep = {
+                    bosses = {
+                        { name = "Prince Keleseth", npcID = 23953 },
+                        { name = "Skarvald", npcID = 24200 },
+                        { name = "Ingvar the Plunderer", npcID = 23954, lootByMode = { heroic = { { itemID = 41793 } } } },
+                    },
+                },
+            },
+            quests = {},
+        },
+        UI = {
+            PrepareBoss = function(_, key, bossIdx) openedDj = key .. "#" .. tostring(bossIdx) end,
+            Prepare = function(_, key) openedDj = key end,
+        },
+    }
+    DungeonLink.ResetCache()
+    assert(DungeonLink.Available(), "DungeonLink detects installed DungeonJourney")
+    PF.UI.OpenProfession(JC, ingvarRec)
+    local djTag = assert(visibleContains("[DJ]"), "WhereToLearn marks DungeonJourney-linked boss row with [DJ]")
+    djTag.parent.scripts.OnEnter(djTag.parent)
+    assert(table.concat(Client.tooltip.lines or {}, "\n"):find(PF.L["Click: open boss in DungeonJourney"], 1, true),
+        "DungeonJourney boss row tooltip shows click hint")
+    click(djTag.parent)
+    equal(openedDj, "utgarde_keep#3", "clicking boss row calls DungeonJourney UI:PrepareBoss with exact boss index")
+
+    -- Cleanup
+    _G["DungeonJourney"] = nil
+    DungeonLink.ResetCache()
+    ProfessionForgeCharDB.cooldowns = {}
+    Client.trade.cooldowns = nil
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end
