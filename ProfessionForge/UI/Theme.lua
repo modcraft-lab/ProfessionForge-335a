@@ -30,7 +30,7 @@ UI.colors = {
 local C = UI.colors
 
 -- One grid for every column, so fields and buttons line up across the window.
-local G = { column = 348, gap = 8, margin = 8, space = 4 }
+local G = { column = 372, gap = 8, margin = 8, space = 4 }
 G.inner = G.column - 2 * G.margin     -- width of the contents of a column
 G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
 G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row

@@ -5,7 +5,7 @@ local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.En
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
-local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 520, 472, 396 -- optimal Levelling split inside 992 px content (520 + 8 + 464)
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 584, 490, 440 -- Levelling split inside 1132 px content (default 584 + 8 + 540)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
@@ -90,7 +90,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     ruler:SetPoint("TOPLEFT", 10, RULER_Y)
     ruler:SetPoint("TOPRIGHT", -10, RULER_Y)
 
-    -- Six strictly equal horizontal Rank Stage cards (170 x 44 px) sitting directly under the 1-450 SkillRuler.
+    -- Six strictly equal horizontal Rank Stage cards (182 x 44 px) sitting directly under the 1-450 SkillRuler.
     local rankCards = UI.RankCards(topBar, function(stage)
         selectedStage = stage
         refresh()
@@ -113,6 +113,17 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         keys[i] = { icon = icon, text = UI.Text(routePane, nil, C.muted), word = mark[3] }
     end
     local profitKey = UI.Text(routePane, nil, C.enough)
+    local legendRight = -12
+    local function fitProfitKey()
+        local roomLeft = routeW + legendRight - (12 + routeTitle:GetStringWidth() + 16)
+        if profitKey:GetText() ~= "" and profitKey:GetStringWidth() <= roomLeft then
+            profitKey:ClearAllPoints()
+            profitKey:SetPoint("TOPRIGHT", legendRight, -11)
+            profitKey:Show()
+        else
+            profitKey:Hide()
+        end
+    end
     local paintOpts = { kindOf = kindOf, ahead = AHEAD }
 
     list = UI.List(routePane, function(row)
@@ -187,7 +198,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     local splitter = UI.Splitter(craftView, G.gap, "planSplitter", "Drag: resize columns", "Right click: default size",
         function() return routeW end,
         function(dx, startW)
-            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 968)
+            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 1132)
             local nextW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, math.floor(startW + dx + 0.5)))
             if nextW == routeW then return end
             Core.char.planRouteW = nextW
@@ -201,6 +212,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         end)
     splitter:SetPoint("TOPLEFT", routePane, "TOPRIGHT", 0, 0)
     splitter:SetPoint("BOTTOMLEFT", routePane, "BOTTOMRIGHT", 0, 0)
+    view.splitter = splitter
 
     local matTitle = UI.Text(rightPane, "GameFontNormal", C.title)
     matTitle:SetPoint("TOPLEFT", 12, -10)
@@ -219,19 +231,18 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     end)
     matList:SetPoint("TOPLEFT", G.margin, -32)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
-    local matEmpty = UI.Lines(matList, 360, nil, C.muted, "CENTER")
+    local matEmpty = UI.Lines(matList, 480, nil, C.muted, "CENTER")
     matEmpty:SetPoint("TOP", 0, -60)
-    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 424, { "bags", "bank", "others", "remote", "vendor" })
+    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 516, { "bags", "bank", "others", "remote", "vendor" })
 
     layoutPanes = function(dragging)
-        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 968) + 0.5))
+        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 1132) + 0.5))
         routeW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, Core.char.planRouteW or ROUTE_DEF))
         routePane:SetWidth(routeW)
         local rightW = math.max(MIN_MAT, totalW - routeW - G.gap)
-        rankCards:Layout(totalW)
         empty:SetWidth(routeW - 60)
         matEmpty:SetWidth(rightW - 40)
-        matLegend(math.max(260, rightW - 2 * G.margin - 8))
+        matLegend(math.max(280, rightW - 2 * G.margin - 8))
         UI.FitRow(actionRow, routeW - 2 * G.margin)
         local bx = G.margin
         for _, b in ipairs(actionRow) do
@@ -239,7 +250,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             b:SetPoint("BOTTOMLEFT", bx, G.lower)
             bx = bx + b:GetWidth() + G.space
         end
-        if not dragging and gatherView:IsShown() then gatherView:Layout(false) end
+        matList:RepaintBars(rightW - 2 * G.margin)
+        fitProfitKey()
+        if not dragging and gatherView:IsShown() then gatherView:Layout() end
     end
 
     function refresh()
@@ -429,25 +442,18 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         else
             routeTitle:SetText(L["Levelling path"])
         end
-        local right = -12
+        legendRight = -12
         for i = #keys, 1, -1 do
             local key = keys[i]
             key.text:SetText(L[key.word])
             key.text:ClearAllPoints()
-            key.text:SetPoint("TOPRIGHT", right, -11)
+            key.text:SetPoint("TOPRIGHT", legendRight, -11)
             key.icon:ClearAllPoints()
             key.icon:SetPoint("RIGHT", key.text, "LEFT", -3, 0)
-            right = right - key.text:GetStringWidth() - 3 - 12 - 10
+            legendRight = legendRight - key.text:GetStringWidth() - 3 - 12 - 10
         end
         profitKey:SetText(Prices.HasAuctionData() and L["sells with profit"] or "")
-        local roomLeft = routeW + right - (12 + routeTitle:GetStringWidth() + 16)
-        if profitKey:GetText() ~= "" and profitKey:GetStringWidth() <= roomLeft then
-            profitKey:ClearAllPoints()
-            profitKey:SetPoint("TOPRIGHT", right, -11)
-            profitKey:Show()
-        else
-            profitKey:Hide()
-        end
+        fitProfitKey()
 
         layoutPanes(false)
         UI.Toggle(ruler, #plan > 0)
@@ -482,9 +488,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             bx = bx + b:GetWidth() + G.space
         end
     end
-    function view:Layout(dragging)
-        if gatherView:IsShown() then gatherView:Layout(dragging) else layoutPanes(dragging) end
-    end
+    view.matList = matList
     view.Refresh = refresh
     return view
 end

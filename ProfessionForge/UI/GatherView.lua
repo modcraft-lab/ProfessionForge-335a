@@ -4,7 +4,7 @@ local C, G = UI.colors, UI.grid
 local Gather = PF.Engine.Gather
 local Storage, Character, TradeSkill = PF.Game.Storage, PF.Game.Character, PF.Game.TradeSkill
 
-local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 520, 472, 396
+local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 584, 490, 440
 local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local GATHER_COLOR = { 0.30, 0.78, 0.66 }
@@ -35,7 +35,7 @@ local function stepTitle(step)
 end
 
 -- Full 2-column Levelling 1-450 view for the 3 pure gathering professions (Herbalism, Skinning, Fishing),
--- sharing the exact horizontal Rank Stage strip + 564 + 8 + 488 = 1060 px geometry with PlanPanel.
+-- sharing the exact horizontal Rank Stage strip + 584 + 8 + 540 = 1132 px geometry with PlanPanel.
 function UI.GatherView(parent, onJumpCraft)
     local view = CreateFrame("Frame", nil, parent)
     local activeLine = Gather.PURE_LINES[1]
@@ -63,7 +63,7 @@ function UI.GatherView(parent, onJumpCraft)
     ruler:SetPoint("TOPLEFT", 10, RULER_Y)
     ruler:SetPoint("TOPRIGHT", -10, RULER_Y)
 
-    -- Horizontal Rank Stage strip (6 equal 170x44 px cards directly beneath the 1-450 SkillRuler).
+    -- Horizontal Rank Stage strip (6 equal 182x44 px cards directly beneath the 1-450 SkillRuler).
     local rankCards = UI.RankCards(topBar, function(stage)
         selectedStage = stage
         refresh()
@@ -159,26 +159,25 @@ function UI.GatherView(parent, onJumpCraft)
     local splitter = UI.Splitter(view, G.gap, "gatherSplitter", "Drag: resize columns", "Right click: default size",
         function() return routeW end,
         function(dx, startW)
-            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 968)
+            local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, view:GetWidth() or 1132)
             local nextW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, math.floor(startW + dx + 0.5)))
             if nextW == routeW then return end
             Core.char.planRouteW = nextW
-            layoutPanes(true)
+            layoutPanes()
         end,
         function() refresh() end,
         function()
             Core.char.planRouteW = nil
-            layoutPanes(false)
+            layoutPanes()
             refresh()
         end)
     splitter:SetPoint("TOPLEFT", routePane, "TOPRIGHT", 0, 0)
     splitter:SetPoint("BOTTOMLEFT", routePane, "BOTTOMRIGHT", 0, 0)
 
     layoutPanes = function()
-        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 968) + 0.5))
+        local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 1132) + 0.5))
         routeW = math.max(MIN_ROUTE, math.min(totalW - G.gap - MIN_MAT, Core.char.planRouteW or ROUTE_DEF))
         routePane:SetWidth(routeW)
-        rankCards:Layout(totalW)
         empty:SetWidth(routeW - 60)
     end
 

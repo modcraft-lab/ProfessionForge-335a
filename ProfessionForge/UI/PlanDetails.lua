@@ -4,16 +4,45 @@ local C = UI.colors
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
+local function paintMaterialBar(row, rowW)
+    local entry = row.value
+    if not entry or entry.heading then
+        for _, p in ipairs(row.parts) do p:Hide() end
+        return
+    end
+    local list = row.list
+    local rw = (type(rowW) == "number" and rowW > 0) and rowW
+        or (list and list.knownW and (list.knownW - (list.scrollable and 12 or 0)))
+        or (row:GetWidth() or 0)
+    local width = math.max(0, math.floor(rw - 28 - 6))
+    local x, left, need = 28, entry.need or 0, entry.need or 0
+    local maxX = 28 + width
+    for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0, entry.remote or 0 }) do
+        local part = math.min(count, left)
+        left = left - part
+        local w = (need > 0 and width > 0) and math.floor(part / need * width + 0.5) or 0
+        if x + w > maxX then w = math.max(0, maxX - x) end
+        row.parts[i]:ClearAllPoints()
+        row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
+        row.parts[i]:SetWidth(math.max(1, w))
+        UI.Toggle(row.parts[i], w > 0)
+        x = x + w
+    end
+end
+
 -- Live 4-color-bar materials checklist (Bags, Bank, same-account Others, synced other-account Remote)
 -- used in the right column of the Levelling workspace.
 function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
     local Shopping, Recipes = PF.Game.Shopping, PF.Engine.Recipes
-    return UI.List(parent, function(row)
+    local list
+    list = UI.List(parent, function(row)
+        row.list = list
         row.track = row:CreateTexture(nil, "BORDER")
         row.track:SetTexture(FLAT)
         row.track:SetVertexColor(0.16, 0.13, 0.09, 1)
         row.track:SetHeight(2)
         row.track:SetPoint("BOTTOMLEFT", 28, 2)
+        row.track:SetPoint("BOTTOMRIGHT", -6, 2)
         row.parts = {}
         for i, key in ipairs({ "enough", "bank", "others", "remote" }) do
             local part = row:CreateTexture(nil, "ARTWORK")
@@ -29,6 +58,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         row.cells = UI.MaterialCells(row)
         row.name = UI.Text(row)
         row.name:SetHeight(14)
+        row:SetScript("OnSizeChanged", function(self, w) paintMaterialBar(self, w) end)
         row:SetScript("OnEnter", function(self)
             if self.value and self.value.item then UI.ShowReagentTooltip(self, self.value.item, self.value) end
         end)
@@ -59,19 +89,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         row.name:SetTextColor(unpack(entry.ready and not entry.isAlt and C.muted or C.text))
         local used = row.cells:Set(entry, 6)
         row.name:SetPoint("RIGHT", -used - 4, 0)
-        local width = math.max(40, row:GetWidth() - 28 - 6)
-        row.track:SetWidth(width)
-        local x, left = 28, entry.need or 0
-        for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0, entry.remote or 0 }) do
-            local part = math.min(count, left)
-            left = left - part
-            local w = (entry.need or 0) > 0 and math.floor(part / entry.need * width + 0.5) or 0
-            row.parts[i]:ClearAllPoints()
-            row.parts[i]:SetPoint("BOTTOMLEFT", x, 2)
-            row.parts[i]:SetWidth(math.max(1, w))
-            UI.Toggle(row.parts[i], w > 0)
-            x = x + w
-        end
+        paintMaterialBar(row)
         if entry.isAlt then
             row.mark:SetVertexColor(0.24, 0.20, 0.12, 0.14)
         elseif isStepReagent(entry.item) then
@@ -92,6 +110,14 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         local maker = Recipes.Maker(entry.item)
         if maker then onOpen(maker) end
     end)
+    function list:RepaintBars(listW)
+        if type(listW) == "number" and listW > 0 then self.knownW = listW end
+        local rowW = self.knownW and (self.knownW - (self.scrollable and 12 or 0)) or nil
+        for _, row in ipairs(self.rows) do
+            if row:IsShown() then paintMaterialBar(row, rowW) end
+        end
+    end
+    return list
 end
 
 -- Builds the inline expanded detail rows (cost summary, optional Fishing hint, reagents and clickable alternatives)
@@ -285,7 +311,7 @@ function UI.PaintPlanRouteRow(row, step, opts)
         row.range:SetWidth(0)
         row.range:SetText(first and first.where or "")
         local countW = math.ceil(row.count:GetStringWidth()) + 14
-        local avail = math.max(120, (row:GetWidth() or ((opts.routeW or 512) - 2 * G.margin - 12)) - 32 - countW - 8)
+        local avail = math.max(120, (row:GetWidth() or ((opts.routeW or 584) - 2 * G.margin - 12)) - 32 - countW - 8)
         local nameW = math.ceil(row.name:GetStringWidth()) + 4
         local whereW = math.ceil(row.range:GetStringWidth()) + 4
         row.range:SetWidth(math.min(whereW, math.max(66, avail - nameW)))

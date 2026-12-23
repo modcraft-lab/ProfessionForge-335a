@@ -4,7 +4,7 @@ local C, G = UI.colors, UI.grid
 local Specs, Recipes = PF.Engine.Specs, PF.Engine.Recipes
 local Character, Bags = PF.Game.Character, PF.Game.Bags
 
-local LEFT_W = 380 -- spacious specialization cards on the left; quest chain & switching on the right
+local LEFT_W = 416 -- spacious specialization cards on the left; quest chain & switching on the right (~636 px)
 local CARD_H = 78
 
 local STATUS_INFO = {
@@ -417,6 +417,10 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
 
         UI.SetIcon(headIcon, valid.icon)
         headTitle:SetText((Locales.Name("specs", valid.id)))
+        headDesc:SetText((Locales.Name("specDesc", valid.id)))
+        details:SetValues(detailRows(line, valid, who), true)
+        legend()
+
         local recCount = valid.recipes and #valid.recipes or 0
         local isFiltered = activeFilterId == valid.id
         filterBtn:SetActive(isFiltered)
@@ -428,15 +432,7 @@ function UI.SpecsPanel(parent, onOpen, onFilterSpec, onChooseProfession)
         else
             filterBtn.label:SetText(L["Show spec recipes (%d)"]:format(recCount))
         end
-        filterBtn:SetWidth(math.max(196, filterBtn.label:GetStringWidth() + 24))
-        view:Layout()
-        headDesc:SetText((Locales.Name("specDesc", valid.id)))
-        details:SetValues(detailRows(line, valid, who), true)
-    end
-    function view:Layout()
-        local rightW = math.max(440, (rightPane:GetWidth() or (968 - LEFT_W - G.gap)))
-        headDesc:SetWidth(math.max(260, rightW - 68))
-        legend(math.max(250, rightW - (filterBtn:GetWidth() or 200) - 32))
+        filterBtn:SetWidth(math.max(200, filterBtn.label:GetStringWidth() + 24))
     end
     function view:Refresh(activeFilter) refresh(activeFilter) end
     return view

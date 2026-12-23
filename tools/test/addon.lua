@@ -990,8 +990,8 @@ test("the queue panel follows the situation", function()
         total = total + b.width
         assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
     end
-    assert(math.abs(total - (348 - 22 - 3 * 4)) < 0.01, total)
-    local wide, narrow, full = 1110, 778, 1066
+    assert(math.abs(total - (372 - 22 - 3 * 4)) < 0.01, total)
+    local wide, narrow = 1206, 826
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
     Queue.Add(BRONZE_TUBE, 2)
@@ -1025,7 +1025,7 @@ test("the queue panel follows the situation", function()
     equal(window:GetWidth(), narrow)
 
     press("Settings")
-    equal(window:GetWidth(), full, "the settings need the room")
+    equal(window:GetWidth(), wide, "the settings need the room")
     press("Settings")
     equal(window:GetWidth(), narrow)
 
@@ -1485,7 +1485,7 @@ test("the levelling tab next to the queue", function()
     PF.UI.OpenProfession(202)
     press("Levelling")
     equal(char.tab, "plan", "the workspace tab is remembered")
-    equal(window:GetWidth(), 1066, "the plan opens at its compact optimal width")
+    equal(window:GetWidth(), 1206, "the plan takes the full spacious window")
     assert(Client.Visible(PF.L["Plan materials"]), "integrated materials checklist shown")
     local checklist, readyCount, totalCount = PF.Game.Plan.Checklist(202)
     assert(#checklist > 0 and Client.Visible(PF.L["Ready: %d / %d"]:format(readyCount, totalCount)), "readiness counter shown")
@@ -1542,7 +1542,7 @@ test("the levelling tab next to the queue", function()
     equal(PF.Core.char.excluded[202], nil)
     -- Clearing the queue does not close the Levelling workspace; switching to Craft shows the queue drawer.
     Queue.Clear()
-    equal(window:GetWidth(), 1066, "the plan stays open")
+    equal(window:GetWidth(), 1206, "the plan stays open")
     click(window.modes.craft)
     equal(char.tab, "craft")
     if not char.queueShown then press("Queue") end
@@ -1605,32 +1605,7 @@ test("the left column can be made wider, long names take more lines", function()
     equal(chips["Can make"].width, chips["Favourites"].width)
     assert(math.abs(Client.Rect(chips["Gives skill"]) - Client.Rect(chips["Can make"]) - chips["Can make"].width - 4) < 0.01, "the chip grid")
     press("Queue")
-    equal(window:GetWidth(), 1110 + 100, "the queue adds its column to the wider window")
-    -- Corner resizer narrows/widens Queue drawer and height within safe bounds, and right-click resets.
-    local grip = window.grip
-    local function dragGrip(dx, dy, button)
-        grip.scripts.OnMouseDown(grip, button or "LeftButton")
-        if not button or button == "LeftButton" then
-            Client.mouse = Client.mouse + dx * window:GetEffectiveScale()
-            Client.mouseY = (Client.mouseY or 0) - dy * window:GetEffectiveScale()
-            Client.Wait(0.05)
-            grip.scripts.OnMouseUp(grip, "LeftButton")
-        end
-    end
-    dragGrip(-100, -100)
-    equal(char.queueWidth, 288, "Queue width clamps safely at minimum 288 px")
-    equal(window:GetHeight(), 636, "Window height never shrinks below the 15-icon vertical rail (636 px)")
-    equal(window:GetWidth(), 778 + 100 + 8 + 288, "Craft + narrowed Queue matches clamped width")
-    -- Header skill bar must never overlap the Queue utility button or workspace tabs even at minimum Queue width.
-    local skL, _, skR = Client.Rect(window.skill)
-    local tabR = select(3, Client.Rect(window.modes.specs))
-    local qBtnL = Client.Rect(window.toggle)
-    assert(skL >= tabR + 8 and skR <= qBtnL - 8, "header skill bar clears tabs and Queue button in Craft+Queue")
-    dragGrip(0, 60)
-    equal(char.winHeight, 696, "Window height increases smoothly via corner grip")
-    dragGrip(0, 0, "RightButton")
-    equal(char.queueWidth, nil, "Right-click grip resets Queue width")
-    equal(char.winHeight, nil, "Right-click grip resets window height")
+    equal(window:GetWidth(), 1206 + 100, "the queue adds its column to the wider window")
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
@@ -2320,27 +2295,67 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     assert(window.recipes:IsShown() and not window.plan:IsShown() and not window.specs:IsShown())
     click(window.modes.plan)
     equal(ProfessionForgeCharDB.tab, "plan")
-    equal(window:GetWidth(), 1066, "Levelling opens at optimal compact width")
+    equal(window:GetWidth(), 1206, "Levelling takes full window width")
     assert(window.plan:IsShown() and not window.recipes:IsShown() and not window.queue:IsShown())
-    -- Corner resizer narrows Levelling safely down to 1042 px while keeping header skill bar clear of tabs & buttons.
-    local grip = window.grip
-    grip.scripts.OnMouseDown(grip, "LeftButton")
-    Client.mouse = Client.mouse - 200 * window:GetEffectiveScale()
+    -- Dragging the Levelling column splitter adjusts column split safely and keeps material progress bars inside row bounds
+    -- BOTH mid-drag (before OnMouseUp) and after release, including multi-segment stock and overflow stock (e.g. 18 / 12).
+    local pSplit = assert(window.plan.splitter, "Levelling column splitter present")
+    local firstMat = assert(window.plan.matList.values[1], "Levelling plan has materials")
+    local savedBag, savedBank = Client.bags[firstMat.item], Client.bank[firstMat.item]
+    -- Seed partial bags + bank stock so the item stays near the top of the checklist with visible bar segments,
+    -- and verify a full-overflow case (> need) too.
+    Client.bags[firstMat.item] = math.max(1, math.floor((firstMat.need or 2) / 2))
+    Client.bank[firstMat.item] = (firstMat.need or 2) + 6
+    Client.Fire("BANKFRAME_OPENED")
+    Client.Fire("BANKFRAME_CLOSED")
+    Client.Fire("BAG_UPDATE")
+    Client.Wait(0.2)
+    -- Reveal the seeded item even if full stock sorted it to the bottom of the checklist.
+    for _, v in ipairs(window.plan.matList.values) do
+        if v.item == firstMat.item then window.plan.matList:Reveal(v) break end
+    end
+    local function checkBars(phase)
+        local checked = 0
+        for _, r in ipairs(window.plan.matList.rows) do
+            if r:IsVisible() and r.value and not r.value.heading then
+                local rowL, _, rowR = Client.Rect(r)
+                assert(rowR - rowL > 0, phase .. ": materials row has positive width")
+                local _, _, trackR = Client.Rect(r.track)
+                assert(trackR <= rowR - 5, phase .. ": progress track stays inside row")
+                for _, part in ipairs(r.parts) do
+                    if part:IsShown() then
+                        checked = checked + 1
+                        local _, _, partR = Client.Rect(part)
+                        assert(partR <= rowR - 5, phase .. ": progress segment stays strictly inside resized materials row")
+                    end
+                end
+            end
+        end
+        assert(checked >= 2, phase .. ": verified multi-segment overflow progress bar (checked=" .. checked .. ")")
+    end
+    pSplit.scripts.OnMouseDown(pSplit, "LeftButton")
+    Client.mouse = Client.mouse + 120 * window:GetEffectiveScale()
     Client.Wait(0.05)
-    grip.scripts.OnMouseUp(grip, "LeftButton")
-    equal(window:GetWidth(), 1042, "Levelling clamps safely at minimum width 1042 px")
-    local skL, _, skR = Client.Rect(window.skill)
-    local tabR = select(3, Client.Rect(window.modes.specs))
-    local qBtnL = Client.Rect(window.toggle)
-    assert(skL >= tabR + 8 and skR <= qBtnL - 8, "header skill bar never overlaps Queue button at min Levelling width")
-    local _, winB = Client.Rect(window)
-    local _, lastIconB = Client.Rect(window.professions[window.order[#window.order]])
-    assert(lastIconB >= winB + 12, "bottom profession rail icon stays strictly inside window frame")
-    grip.scripts.OnMouseDown(grip, "RightButton")
-    equal(window:GetWidth(), 1066, "Right-click grip restores default Levelling width")
+    equal(ProfessionForgeCharDB.planRouteW, 684, "Levelling splitter clamps route pane safely at 684 px (440 px min materials)")
+    checkBars("mid-drag narrow")
+    pSplit.scripts.OnMouseUp(pSplit, "LeftButton")
+    checkBars("after-release narrow")
+    pSplit.scripts.OnMouseDown(pSplit, "LeftButton")
+    Client.mouse = Client.mouse - 260 * window:GetEffectiveScale()
+    Client.Wait(0.05)
+    equal(ProfessionForgeCharDB.planRouteW, 490, "Levelling splitter clamps route pane safely at 490 px min")
+    checkBars("mid-drag wide")
+    pSplit.scripts.OnMouseUp(pSplit, "LeftButton")
+    pSplit.scripts.OnMouseUp(pSplit, "RightButton")
+    equal(ProfessionForgeCharDB.planRouteW, nil, "Right-click resets Levelling column split to default")
+    Client.bags[firstMat.item], Client.bank[firstMat.item] = savedBag, savedBank
+    Client.Fire("BANKFRAME_OPENED")
+    Client.Fire("BANKFRAME_CLOSED")
+    Client.Fire("BAG_UPDATE")
+    Client.Wait(0.2)
     click(window.modes.specs)
     equal(ProfessionForgeCharDB.tab, "specs")
-    equal(window:GetWidth(), 1066, "Specializations takes optimal full window width")
+    equal(window:GetWidth(), 1206, "Specializations takes full window width")
     assert(window.specs:IsShown() and not window.plan:IsShown())
     click(window.modes.craft)
 
@@ -2472,7 +2487,7 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     local prevCardR, cardTop
     for _, rName in ipairs({ "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }) do
         local c = assert(Client.Visible(PF.L[rName]), "horizontal rank card shown: " .. rName).parent
-        equal(c.width, 159, "equal horizontal rank card width: " .. rName)
+        equal(c.width, 182, "equal horizontal rank card width: " .. rName)
         local l, _, r, t = Client.Rect(c)
         assert(not cardTop or math.abs(t - cardTop) < 0.01, "all 6 rank cards share one horizontal row")
         assert(not prevCardR or l >= prevCardR + 3, "rank cards flow strictly left-to-right: " .. rName)

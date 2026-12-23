@@ -2,7 +2,7 @@ local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C = UI.colors
 
-local COLUMN, ROW = 436, 20
+local COLUMN, ROW = 480, 20
 
 -- Read in pairs: left and right column.
 local SWITCHES = {
@@ -17,7 +17,7 @@ local SWITCHES = {
 local NUMBERS = { { "level", "Character level" }, { "skill", "Skill" }, { "none", "Nothing" } }
 local LANGUAGES = { { "auto", "As in the game" }, { "enUS", "English" }, { "ruRU", "Russian" } }
 
-local HALF, THIRD = 198, 130 -- two or three equal buttons in a column, 4 apart
+local HALF, THIRD = 212, 140 -- two or three equal buttons in a column, 4 apart
 
 -- onChange() runs after the size, the opacity or the language has changed.
 function UI.SettingsView(parent, onChange)
@@ -29,8 +29,8 @@ function UI.SettingsView(parent, onChange)
     local switches = {}
     for i, switch in ipairs(SWITCHES) do
         local key = switch[1]
-        switches[i] = UI.Check(view, COLUMN - 44, function() Core.SetOption(key, not Core.Option(key)) end)
-        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 44, -54 - math.floor((i - 1) / 2) * ROW)
+        switches[i] = UI.Check(view, COLUMN - 60, function() Core.SetOption(key, not Core.Option(key)) end)
+        switches[i]:SetPoint("TOPLEFT", view, "TOP", (i % 2 == 1 and -COLUMN or 0) + 60, -54 - math.floor((i - 1) / 2) * ROW)
     end
 
     local QUEUE = 340 -- width of the switch in the middle
