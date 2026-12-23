@@ -12,8 +12,8 @@ UI.sources = {
     { key = "bank", icon = MEDIA .. "Bank", color = C.bank, name = "Bank" },
     { key = "others", icon = MEDIA .. "Others", color = C.others, name = "Others" },
     { key = "remote", icon = MEDIA .. "Account", color = C.remote, name = "Acc." },
-    { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "To buy" },
-    { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "Crafting" },
+    { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "Vendor" },
+    { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "From raw" },
 }
 local LONG = {
     bags = "From the bags",
@@ -22,6 +22,14 @@ local LONG = {
     remote = "More from another account",
     vendor = "More if the rest is bought from merchants",
     craft = "More if reagents are crafted first",
+}
+local LEGEND_HINT = {
+    bags = "Ready to craft right now from your bags",
+    bank = "More crafts using reagents from your bank",
+    others = "More crafts using mail and other characters on this account",
+    remote = "More crafts using characters synced from other accounts",
+    vendor = "More crafts if you buy missing vendor goods (thread, vials, flux)",
+    craft = "More crafts if intermediate reagents are crafted first (cloth into bolts, ore into bars)",
 }
 
 -- "12" for what is ready now, "+4" for what another place adds.
@@ -88,10 +96,21 @@ function UI.PlaceLegend(parent, x, y, width, keys)
     end
     local items, lastWidth = {}, width
     for i, source in ipairs(chosen) do
-        local mark = icon(parent, source)
-        local text = UI.Text(parent, nil, C.muted)
+        local hit = CreateFrame("Frame", nil, parent)
+        hit:SetHeight(16)
+        hit:EnableMouse(true)
+        local mark = icon(hit, source)
+        mark:SetPoint("LEFT", 0, 0)
+        local text = UI.Text(hit, nil, C.muted)
         text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
-        items[i] = { mark = mark, text = text, name = source.name }
+        hit:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L[source.name], unpack(source.color))
+            GameTooltip:AddLine(L[LEGEND_HINT[source.key]], 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        items[i] = { hit = hit, mark = mark, text = text, name = source.name }
     end
     local function place(across)
         lastWidth = across or lastWidth
@@ -103,8 +122,9 @@ function UI.PlaceLegend(parent, x, y, width, keys)
         local gap = #items > 1 and math.max(4, (lastWidth - sum) / (#items - 1)) or 0
         local cx = x
         for _, it in ipairs(items) do
-            it.mark:ClearAllPoints()
-            it.mark:SetPoint("BOTTOMLEFT", math.floor(cx + 0.5), y)
+            it.hit:ClearAllPoints()
+            it.hit:SetWidth(it.w)
+            it.hit:SetPoint("BOTTOMLEFT", math.floor(cx + 0.5), y - 2)
             cx = cx + it.w + gap
         end
     end
@@ -289,20 +309,63 @@ function UI.MaterialCells(row)
     return cells
 end
 
--- Tooltip lines for a recipe: what each place adds, in words.
+local function joinNames(list, resolve, limit)
+    local out = {}
+    for i = 1, math.min(#list, limit or 2) do table.insert(out, resolve(list[i])) end
+    if #list > (limit or 2) then table.insert(out, L["and %d more"]:format(#list - (limit or 2))) end
+    return table.concat(out, ", ")
+end
+
+function UI.FormatPlaces(places, colored)
+    local out = {}
+    for _, key in ipairs(places or {}) do
+        local src = SOURCE_BY_KEY[key]
+        if src then
+            local name = L[src.name]
+            table.insert(out, colored and UI.Paint(name, src.color) or name)
+        end
+    end
+    return table.concat(out, ", ")
+end
+
+local function hasAnyPlace(places, a, b)
+    for _, key in ipairs(places or {}) do
+        if key == a or key == b then return true end
+    end
+    return false
+end
+
+-- Tooltip lines for a recipe: what each place adds, plus concrete vendor items, sub-crafts and storage places.
 function UI.ShowSourcesTooltip(owner, recipe)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetText((Locales.Name("recipes", recipe)))
     local amounts = PF.Game.Bags.Sources(recipe)
+    local detail = (amounts.vendor > 0 or amounts.craft > 0) and PF.Game.Bags.Breakdown(recipe) or nil
     for _, source in ipairs(UI.sources) do
         local amount = amounts[source.key]
         if amount > 0 then
             local r, g, b = unpack(source.color)
-            GameTooltip:AddDoubleLine(L[LONG[source.key]], UI.SourceAmount(source.key, amount), r, g, b, r, g, b)
+            if source.key == "vendor" and detail and #detail.buy > 0 then
+                local buyText = joinNames(detail.buy, function(id) return UI.ItemName(id) end, 2)
+                GameTooltip:AddDoubleLine(L["Buy at vendor: %s"]:format(buyText), UI.SourceAmount("vendor", amount), r, g, b, r, g, b)
+                if #detail.vendorPlaces > 0 then
+                    GameTooltip:AddLine("  " .. L["Other reagents in: %s"]:format(UI.FormatPlaces(detail.vendorPlaces, true)), 0.8, 0.8, 0.8, true)
+                end
+            elseif source.key == "craft" and detail and #detail.craftRecipes > 0 then
+                local craftText = joinNames(detail.craftRecipes, function(id) return Locales.Name("recipes", id) end, 2)
+                GameTooltip:AddDoubleLine(L["Craft first: %s"]:format(craftText), UI.SourceAmount("craft", amount), r, g, b, r, g, b)
+                if #detail.craftPlaces > 0 then
+                    GameTooltip:AddLine("  " .. L["Raw materials in: %s"]:format(UI.FormatPlaces(detail.craftPlaces, true)), 0.8, 0.8, 0.8, true)
+                end
+            else
+                GameTooltip:AddDoubleLine(L[LONG[source.key]], UI.SourceAmount(source.key, amount), r, g, b, r, g, b)
+            end
         end
     end
-    if (amounts.others > 0 or amounts.remote > 0) and UI.RecipeHolderLines then
-        for _, entry in ipairs(UI.RecipeHolderLines(recipe, 4)) do
+    local showHolders = amounts.others > 0 or amounts.remote > 0
+        or (detail and (hasAnyPlace(detail.vendorPlaces, "others", "remote") or hasAnyPlace(detail.craftPlaces, "others", "remote")))
+    if showHolders and UI.RecipeHolderLines then
+        for _, entry in ipairs(UI.RecipeHolderLines(recipe, 4, detail and detail.rawItems)) do
             local r, g, b = unpack(entry.remote and C.remote or C.others)
             GameTooltip:AddLine(entry.text, r, g, b, true)
         end

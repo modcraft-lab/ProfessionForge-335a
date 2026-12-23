@@ -1,5 +1,5 @@
 local _, PF = ...
-local Core, Craftable, Queue = PF.Core, PF.Engine.Craftable, PF.Engine.Queue
+local Core, Recipes, Craftable, Queue = PF.Core, PF.Engine.Recipes, PF.Engine.Craftable, PF.Engine.Queue
 local TradeSkill, Storage = PF.Game.TradeSkill, PF.Game.Storage
 PF.Game.Bags = {}
 local Bags = PF.Game.Bags
@@ -83,6 +83,92 @@ function Bags.Sources(recipe)
         bags = now, bank = bank - now, others = localAll - bank, remote = all - localAll,
         vendor = more(bought, all), craft = more(deep, bought), total = deep,
         reserved = now == 0 and physical > 0 or false,
+    }
+end
+
+local function orderedPlaces(flags, includeBags, includeVendor)
+    local out = {}
+    if includeBags and flags.bags then table.insert(out, "bags") end
+    if flags.bank then table.insert(out, "bank") end
+    if flags.others then table.insert(out, "others") end
+    if flags.remote then table.insert(out, "remote") end
+    if includeVendor and flags.vendor then table.insert(out, "vendor") end
+    return out
+end
+
+-- Detailed explanation of what vendor items must be bought, what intermediates must be crafted first,
+-- and which storage places (Bank / Others / Acc.) hold the remaining or raw materials.
+-- Called only for the hovered tooltip and selected recipe card (zero cost in list rendering).
+function Bags.Breakdown(recipe)
+    local s, sources = free(), Bags.Sources(recipe)
+    local buy, vendorFlags, craftRecipes, craftFlags, rawItems = {}, {}, {}, {}, {}
+    local buySeen, craftSeen, rawSeen = {}, {}, {}
+
+    if sources.vendor > 0 then
+        local bought = Craftable.Direct(recipe, s.merchants)
+        for item, need in Recipes.Reagents(recipe) do
+            local want = bought == math.huge and need or need * bought
+            if Core.Option("merchantCounts") and Bags.Sold(item) then
+                if s.all(item) < want and not buySeen[item] then
+                    buySeen[item] = true
+                    table.insert(buy, item)
+                end
+            elseif s.bags(item) < want then
+                if s.bank(item) > s.bags(item) then vendorFlags.bank = true end
+                if s.bank(item) < want and s.localAll(item) > s.bank(item) then vendorFlags.others = true end
+                if s.localAll(item) < want and s.all(item) > s.localAll(item) then vendorFlags.remote = true end
+            end
+        end
+        table.sort(buy)
+    end
+
+    if sources.craft > 0 then
+        local steps = {}
+        local target = math.min(sources.total, 999)
+        Craftable.Spend(recipe, target, Craftable.Stock(s.merchants), TradeSkill.Knows, steps)
+        local produced, rawNeed = {}, {}
+        for _, step in ipairs(steps) do
+            if not craftSeen[step.recipe] then
+                craftSeen[step.recipe] = true
+                table.insert(craftRecipes, step.recipe)
+            end
+            local prod = Recipes.Product(step.recipe)
+            if prod then produced[prod] = true end
+        end
+        local function addNeed(reag, amount)
+            if not produced[reag] then rawNeed[reag] = (rawNeed[reag] or 0) + amount end
+        end
+        for _, step in ipairs(steps) do
+            for reag, need in Recipes.Reagents(step.recipe) do addNeed(reag, need * step.count) end
+        end
+        local extra = math.min(sources.craft, 999)
+        for reag, need in Recipes.Reagents(recipe) do addNeed(reag, need * extra) end
+        for reag, want in pairs(rawNeed) do
+            if not rawSeen[reag] then
+                rawSeen[reag] = true
+                table.insert(rawItems, reag)
+            end
+            if s.bags(reag) > 0 then craftFlags.bags = true end
+            if s.bags(reag) < want and s.bank(reag) > s.bags(reag) then craftFlags.bank = true end
+            if s.bank(reag) < want and s.localAll(reag) > s.bank(reag) then craftFlags.others = true end
+            if s.localAll(reag) < want and s.all(reag) > s.localAll(reag) then craftFlags.remote = true end
+            if s.all(reag) < want and Core.Option("merchantCounts") and Bags.Sold(reag) then
+                craftFlags.vendor = true
+                if not buySeen[reag] then
+                    buySeen[reag] = true
+                    table.insert(buy, reag)
+                end
+            end
+        end
+        table.sort(rawItems)
+    end
+
+    return {
+        buy = buy,
+        vendorPlaces = orderedPlaces(vendorFlags, false, false),
+        craftRecipes = craftRecipes,
+        craftPlaces = orderedPlaces(craftFlags, false, true),
+        rawItems = rawItems,
     }
 end
 

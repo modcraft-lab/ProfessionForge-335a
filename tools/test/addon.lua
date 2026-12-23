@@ -3588,5 +3588,56 @@ test("pre-release audit regressions: Sync P0/P1/P2, StopOverlay combat, Storage,
     Core.SetOption("planMode", "cheap")
 end)
 
+test("craftable breakdown: Bank + Vendor + From raw + Acc. clarity", function()
+    local Bags = PF.Game.Bags
+    local TAILOR, BOLT_REC, BAG_REC = 197, 26745, 26746
+    local BOLT, THREAD, CLOTH = 21840, 14341, 21877
+    local savedBags, savedBank = Client.bags, Client.bank
+    Client.bags, Client.bank = {}, { [BOLT] = 174, [CLOTH] = 64 }
+    Client.learned["spell" .. PF.Data.professions[TAILOR][1]] = "Tailoring"
+    Client.trade = { line = TAILOR, rank = 450, max = 450, recipes = { BOLT_REC, BAG_REC } }
+    ProfessionForgeDB.characters.Realm.RemoteTailor = {
+        faction = Client.side, remote = true, items = { [CLOTH] = 124 }, mail = {}, professions = {}, seen = time(),
+    }
+    Client.Fire("TRADE_SKILL_SHOW")
+    PF.Core.Emit("OPTION_CHANGED")
+    Client.Wait(0.2)
+
+    local s = Bags.Sources(BAG_REC)
+    equal(s.bags .. " " .. s.vendor .. " " .. s.craft .. " " .. s.total, "0 43 9 52", "Netherweave Bag sources sum")
+    local bd = Bags.Breakdown(BAG_REC)
+    equal(bd.buy[1], THREAD, "identifies exact vendor item to buy (Rune Thread)")
+    equal(bd.vendorPlaces[1], "bank", "surfaces Bank as storage place behind vendor-blocked crafts")
+    equal(bd.craftRecipes[1], BOLT_REC, "identifies exact intermediate recipe to craft first (Bolt of Netherweave)")
+    local cp = table.concat(bd.craftPlaces, ",")
+    assert(cp:find("bank", 1, true) and cp:find("remote", 1, true), "surfaces Bank and Acc. for sub-craft raw cloth: " .. cp)
+
+    -- Hover tooltip on recipe shows concrete vendor item, Bank, sub-craft recipe, raw places and Acc. holder.
+    PF.UI.ShowSourcesTooltip(UIParent, BAG_REC)
+    local tipText = table.concat(Client.tooltip, " | ") .. " | " .. table.concat(Client.tooltip.lines, " | ")
+    assert(tipText:find(PF.UI.ItemName(THREAD), 1, true), "tooltip names Rune Thread: " .. tipText)
+    assert(tipText:find(PF.L["Bank"], 1, true), "tooltip mentions Bank: " .. tipText)
+    assert(tipText:find(PF.Locales.Name("recipes", BOLT_REC), 1, true), "tooltip names Bolt of Netherweave: " .. tipText)
+    assert(tipText:find("RemoteTailor", 1, true), "tooltip names other-account holder of raw cloth: " .. tipText)
+
+    -- RecipeDetails shows combined Bank + Vendor status and concrete top lines + clearer legend labels.
+    PF.UI.OpenProfession(TAILOR, BAG_REC)
+    assert(Client.Visible(PF.L["Vendor"]), "legend uses clearer Vendor label")
+    assert(Client.Visible(PF.L["From raw"]), "legend uses clearer From raw label")
+    local statusWant = PF.L["Reagents: %s + buy from merchants"]:format(PF.L["Bank"])
+    assert(Client.Visible(statusWant), "status line mentions Bank + buy from merchants: " .. statusWant)
+
+    -- Hovering a legend item displays an explanatory tooltip.
+    local fromRawHit = Client.Visible(PF.L["From raw"]).parent
+    fromRawHit.scripts.OnEnter(fromRawHit)
+    assert(table.concat(Client.tooltip.lines, " "):find(PF.L["More crafts if intermediate reagents are crafted first (cloth into bolts, ore into bars)"], 1, true),
+        "legend hover explains From raw")
+
+    ProfessionForgeDB.characters.Realm.RemoteTailor = nil
+    Client.bags, Client.bank = savedBags, savedBank
+    PF.Core.Emit("OPTION_CHANGED")
+    Client.Wait(0.2)
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

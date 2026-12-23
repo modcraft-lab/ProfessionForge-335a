@@ -48,7 +48,7 @@ Written from scratch for `Interface 30300` (Lua 5.1) alongside **[DungeonJourney
 ## Highlights
 
 - **Craft window:** vertical rail for all 14 professions + `★`, replaces `TradeSkillFrame` (with a `Standard window` switch), recipe/reagent search, sorting, scope & quality filters, `+++`/`++`/`+` difficulty marks, resizable list column.
-- **6 reagent sources:** Bags, Bank, Others (same-account alts & mail), **Acc.** (synced other accounts), Vendor, and Craft intermediates. Reagent holders appear directly in the Craft card and item tooltips.
+- **6 reagent sources:** Bags, Bank, Others (same-account alts & mail), **Acc.** (synced other accounts), Vendor (buy missing vendor goods), and From raw (craft intermediates first). Tooltips and the Craft card name what to buy/craft and where the remaining materials sit.
 - **Multi-profession queue & shopping:** shared per-character queue with reagent reservation, automatic intermediate crafts, 60 FPS dual-layer castbar, combat-safe `Stop` button, and a shopping list for bank (with profession bags), merchants, and AH.
 - **1–450 Leveling (crafting & gathering):** `1–450` ruler with 6 rank stage cards, **`By market (TSM)`**, **`Wowhead`** (interchangeable recipe groups), **`+ Fishing`** (0g Cooking), and **`Use stock`**, clickable per-step alternatives (`+N alt.`), draggable column splitter, 4-color materials checklist, 1–450 leveling for Herbalism/Skinning/Fishing, Mining gap veins, plus Milling/Prospecting & alt tooltips.
 - **Missing recipes, World Map pins & vendors:** 3,493 sourced recipes checking specializations, `questDone`, NPC reputation, and holidays; autonomous pins on 72 outdoor maps (hidden on underground floors and once a pattern is in your bags); badges on `MerchantFrame` / `ClassTrainerFrame` / NPC tooltips; optional `[DJ]` link to `DungeonJourney`.
@@ -61,7 +61,7 @@ Written from scratch for `Interface 30300` (Lua 5.1) alongside **[DungeonJourney
 
 - **Locales:** `enUS` / `enGB` and `ruRU`, live switching without `/reload`. English clients skip `ruRU*.lua`.
 - **Client safety:** strict layers `Core → Locales → Data → Engine → Game → UI` (54 files), single `OnUpdate` in `Core/Timer.lua`, single throttled `SetHyperlink` (`>= 0.35 s`) in `Core/ItemQuery.lua`, `xpcall` callback isolation in live WoW, combat pause for `Sync` and `Storage`.
-- **Verification:** `node tools/check.mjs` (Lua 5.1, `WoW.exe 12340` API/events, layers, translations, Zero-PII) + `luacheck 1.2.0` + 166 offline tests (`enUS` and `ruRU`).
+- **Verification:** `node tools/check.mjs` (Lua 5.1, `WoW.exe 12340` API/events, layers, translations, Zero-PII) + `luacheck 1.2.0` + 168 offline tests (`enUS` and `ruRU`).
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/DECISIONS.md](docs/DECISIONS.md).
 

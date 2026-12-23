@@ -86,8 +86,8 @@ local function CraftBar(view, onAmount)
 
     function bar:Amount() return math.max(1, get()) end
 
-    -- sources: from Bags.Sources.
-    function bar:SetRecipe(id, sources)
+    -- sources: from Bags.Sources. detail: optional Bags.Breakdown for vendor/sub-craft status context.
+    function bar:SetRecipe(id, sources, detail)
         local line = Recipes.Profession(id)
         local learned, knows = TradeSkill.Learned()[line], TradeSkill.Knows(id)
         local crafting = Queue.IsCrafting()
@@ -106,12 +106,23 @@ local function CraftBar(view, onAmount)
         elseif crafting and not byHand then
             why = L["The queue is crafting"]
         elseif not opens and sources.bags == 0 then
-            why = sources.reserved and L["Reagents are reserved by the queue"]
-                or sources.bank > 0 and L["Reagents are in the bank"]
-                or sources.others > 0 and L["Reagents are in the mail or with other characters"]
-                or sources.remote > 0 and L["Reagents are on another account"]
-                or sources.vendor > 0 and L["Buy the rest from merchants"]
-                or sources.craft > 0 and L["Reagents can be crafted first, use the queue"] or L["Not enough reagents"]
+            if sources.reserved then
+                why = L["Reagents are reserved by the queue"]
+            elseif sources.bank > 0 then
+                why = L["Reagents are in the bank"]
+            elseif sources.others > 0 then
+                why = L["Reagents are in the mail or with other characters"]
+            elseif sources.remote > 0 then
+                why = L["Reagents are on another account"]
+            elseif sources.vendor > 0 then
+                local places = detail and #detail.vendorPlaces > 0 and UI.FormatPlaces(detail.vendorPlaces)
+                why = places and L["Reagents: %s + buy from merchants"]:format(places) or L["Buy the rest from merchants"]
+            elseif sources.craft > 0 then
+                local places = detail and #detail.craftPlaces > 0 and UI.FormatPlaces(detail.craftPlaces)
+                why = places and L["Raw in %s — craft via queue"]:format(places) or L["Reagents can be crafted first, use the queue"]
+            else
+                why = L["Not enough reagents"]
+            end
         end
         local text, color = UI.CraftStatus(true, id)
         UI.Toggle(slider, not progress:Refresh())
@@ -136,11 +147,13 @@ local function CraftBar(view, onAmount)
     return bar
 end
 
--- Groups other-character / other-account / mail holders across all reagents of `id` into color-tagged lines:
+-- Groups other-character / other-account / mail holders across reagents of `id` (plus optional raw sub-craft items):
 --   { { text = "AltOne: Frostweave Cloth x13", remote = false }, { text = "PeerChar: ...", remote = true } }
-function UI.RecipeHolderLines(id, maxLines)
-    local byWho, order = {}, {}
-    for item in Recipes.Reagents(id) do
+function UI.RecipeHolderLines(id, maxLines, extraItems)
+    local byWho, order, seenItem = {}, {}, {}
+    local function scanItem(item)
+        if seenItem[item] then return end
+        seenItem[item] = true
         local itemName = UI.ItemName(item)
         for _, h in ipairs(PF.Game.Storage.Holders(item)) do
             local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
@@ -150,6 +163,10 @@ function UI.RecipeHolderLines(id, maxLines)
             end
             table.insert(byWho[who].items, itemName .. " x" .. h.amount)
         end
+    end
+    for item in Recipes.Reagents(id) do scanItem(item) end
+    if extraItems then
+        for _, item in ipairs(extraItems) do scanItem(item) end
     end
     local lines, limit = {}, maxLines or 4
     for i = 1, math.min(#order, limit) do
@@ -299,22 +316,39 @@ function UI.RecipeDetails(parent, onOpen, onStar)
             local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(auction))
             table.insert(lines, UI.Paint(text, not guessed and profit > 0 and C.enough or C.muted))
         end
+        local detail = (sources.vendor > 0 or sources.craft > 0) and PF.Game.Bags.Breakdown(id) or nil
         if sources.vendor > 0 then
-            table.insert(lines, UI.Paint(L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor), C.vendor))
+            local buyText = detail and #detail.buy > 0 and UI.ItemName(detail.buy[1]) .. (#detail.buy > 1 and ", ..." or "")
+            local line = buyText and (L["Buy at vendor: %s"]:format(buyText) .. " (" .. UI.SourceAmount("vendor", sources.vendor) .. ")")
+                or (L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor))
+            if detail and #detail.vendorPlaces > 0 then
+                line = UI.Paint(line, C.vendor) .. "  |cff8c8c8c·|r  " .. UI.FormatPlaces(detail.vendorPlaces, true)
+            else
+                line = UI.Paint(line, C.vendor)
+            end
+            table.insert(lines, line)
         end
         if sources.craft > 0 then
-            table.insert(lines, UI.Paint(L["More if reagents are crafted first"] .. ": " .. UI.SourceAmount("craft", sources.craft), C.craft))
+            local craftText = detail and #detail.craftRecipes > 0 and Locales.Name("recipes", detail.craftRecipes[1]) .. (#detail.craftRecipes > 1 and ", ..." or "")
+            local line = craftText and (L["Craft first: %s"]:format(craftText) .. " (" .. UI.SourceAmount("craft", sources.craft) .. ")")
+                or (L["More if reagents are crafted first"] .. ": " .. UI.SourceAmount("craft", sources.craft))
+            if detail and #detail.craftPlaces > 0 then
+                line = UI.Paint(line, C.craft) .. "  |cff8c8c8c·|r  " .. UI.FormatPlaces(detail.craftPlaces, true)
+            else
+                line = UI.Paint(line, C.craft)
+            end
+            table.insert(lines, line)
         end
         self.info:SetText(table.concat(lines, "\n"))
 
-        craft:SetRecipe(id, sources)
+        craft:SetRecipe(id, sources, detail)
         UI.Toggle(controls, not toLearn)
         UI.Toggle(self.where, toLearn)
         if toLearn then self.where:SetRecipe(id) end
         local makeable = showReagents(toLearn and 1 or craft:Amount())
         local reagentCount = 0
         for _ in Recipes.Reagents(id) do reagentCount = reagentCount + 1 end
-        local holderLines = (not toLearn and reagentCount <= 5) and UI.RecipeHolderLines(id, 4) or {}
+        local holderLines = (not toLearn and reagentCount <= 5) and UI.RecipeHolderLines(id, 4, detail and detail.rawItems) or {}
         if #holderLines > 0 then
             local painted, hasLocal, hasRemote = {}, false, false
             for _, entry in ipairs(holderLines) do

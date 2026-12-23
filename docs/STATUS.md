@@ -12,7 +12,7 @@
 - **Невивчені рецепти, карта, торговці, КД і `DungeonJourney` (І-4..І-7):** 3 493 рецепти з джерелами, автономні піни на карті світу (`WorldMapTooltip`, фільтр підземних поверхів, `InCombatLockdown`), бейджі `MerchantFrame` (з урахуванням `Buyback`) / `ClassTrainerFrame` / тултип NPC, зв'язок `[DJ]` із `DungeonJourney`, нагадування КД (`/pf cd`).
 - **100% внутрішньоігрова mesh-синхронізація (`Game/Sync.lua`, Р-43) та двоколонкові `Настройки` (Р-49):** двосторонній білий список на 14 видимих рядків праворуч + вбудований пікер `Из друзей / гильдии` (захист `свой альт`, тротлінг, пауза в бою, миттєве очищення офлайн-пірів, асинхронний обмін цінами `syncPrices`).
 - **Підтримка TSM 4 (4.14.x), TSM 2.8.3 та Auctionator + документація:** [USER_GUIDE.md](USER_GUIDE.md), [TSM_GUIDE.md](TSM_GUIDE.md) (3 перевірені Zero-PII коди імпорту груп+операцій для TSM 4 + таблиця операцій для TSM 2.8.3), [TSM_GROUPS.md](TSM_GROUPS.md), двомовні `README.md` / `README.en.md`, MIT `LICENSE`, [SECURITY.md](SECURITY.md).
-- **Якість і Zero-PII:** `node tools/check.mjs` — **54 Lua-файли, 0 помилок, 0 попереджень, `luacheck: ok`, `privacy: ok`**; тести — **166/166** (`enUS` і `ruRU`); локальна історія Git (89+ комітів) повністю очищена від локальних шляхів і переведена на GitHub `noreply`. `Game/Audit.lua` вимкнений за замовчуванням у 1.0 (`/pf audit on`).
+- **Якість і Zero-PII:** `node tools/check.mjs` — **54 Lua-файли, 0 помилок, 0 попереджень, `luacheck: ok`, `privacy: ok`**; тести — **168/168** (`enUS` і `ruRU`); локальна історія Git (89+ комітів) повністю очищена від локальних шляхів і переведена на GitHub `noreply`. `Game/Audit.lua` вимкнений за замовчуванням у 1.0 (`/pf audit on`).
 
 ## Немає
 
