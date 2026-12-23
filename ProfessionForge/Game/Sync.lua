@@ -265,22 +265,23 @@ local function sendCharacter(target, name, rec)
 end
 
 local function sendPrices(target)
-    local ts, items = Prices.ExportForSync()
-    if not ts or ts <= 0 or not items then return end
-    local parts = {}
-    for id, pair in pairs(items) do
-        local mkt = type(pair) == "table" and pair[1] or pair
-        local minB = type(pair) == "table" and pair[2] or mkt
-        if mkt and mkt > 0 then
-            if minB and minB > 0 and minB ~= mkt then
-                table.insert(parts, to36(id) .. ":" .. to36(mkt) .. ":" .. to36(minB))
-            else
-                table.insert(parts, to36(id) .. ":" .. to36(mkt))
+    Prices.ExportForSyncAsync(function(ts, items)
+        if not ts or ts <= 0 or not items then return end
+        local parts = {}
+        for id, pair in pairs(items) do
+            local mkt = type(pair) == "table" and pair[1] or pair
+            local minB = type(pair) == "table" and pair[2] or mkt
+            if mkt and mkt > 0 then
+                if minB and minB > 0 and minB ~= mkt then
+                    table.insert(parts, to36(id) .. ":" .. to36(mkt) .. ":" .. to36(minB))
+                else
+                    table.insert(parts, to36(id) .. ":" .. to36(mkt))
+                end
             end
         end
-    end
-    if #parts == 0 then return end
-    enqueueWhisper(target, "P;" .. to36(ts) .. ";" .. table.concat(parts, ","), "P:" .. ts)
+        if #parts == 0 then return end
+        enqueueWhisper(target, "P;" .. to36(ts) .. ";" .. table.concat(parts, ","), "P:" .. ts)
+    end)
 end
 
 local function sendDigestTo(target, kind)

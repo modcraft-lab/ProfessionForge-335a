@@ -69,33 +69,69 @@ local function toolSignature()
     return table.concat(bits, ",")
 end
 
-local function stockStamp(line)
-    if not Core.Option("planUseStock") then return "" end
-    local sum = 0
-    for _, id in ipairs(Recipes.List(line)) do
-        for item in Recipes.Reagents(id) do
-            local n = Bags.CountWithBank(item)
-            if n > 0 then sum = sum + (item % 997) * n end
+local lineReagents = {}
+local function uniqueReagents(line)
+    if not lineReagents[line] then
+        local seen, list = {}, {}
+        for _, id in ipairs(Recipes.List(line)) do
+            for item in Recipes.Reagents(id) do
+                if not seen[item] then
+                    seen[item] = true
+                    table.insert(list, item)
+                end
+            end
         end
+        table.sort(list)
+        lineReagents[line] = list
     end
-    return tostring(sum)
+    return lineReagents[line]
 end
 
--- The plan from the current skill of a profession to 450, kept until the skill, recipes, tools, mode or exclusions change.
+local stockStampCache = {}
+local bagsEpoch = 0
+local function stockStamp(line)
+    if not Core.Option("planUseStock") then return "" end
+    local cached = stockStampCache[line]
+    if cached and cached.epoch == bagsEpoch then return cached.value end
+    local parts = {}
+    for _, item in ipairs(uniqueReagents(line)) do
+        local n = Bags.CountWithBank(item)
+        if n > 0 then table.insert(parts, item .. "=" .. n) end
+    end
+    local value = table.concat(parts, ",")
+    stockStampCache[line] = { epoch = bagsEpoch, value = value }
+    return value
+end
+
+local function pruneExpiredChoices(line, rank)
+    local list = Core.char and Core.char.chosen and Core.char.chosen[line]
+    if not list then return end
+    local kept = {}
+    for _, pin in ipairs(list) do
+        if (pin.to or 0) > rank then table.insert(kept, pin) end
+    end
+    if #kept ~= #list then
+        Core.char.chosen[line] = #kept > 0 and kept or nil
+    end
+end
+
+-- The plan from the current skill of a profession to 450, kept until skill, recipes, tools, prices, stock or exclusions change.
 local cache = {}
 function Plan.For(line)
     local state = TradeSkill.State(line)
     local from, cap = state and state.rank or 1, state and state.max or 75
+    pruneExpiredChoices(line, from)
     local excluded = Core.char.excluded[line] or {}
     local rawMode = Core.Option("planMode") or "cheap"
-    local mode = rawMode == "fast" and "wowhead" or (rawMode == "fish" and line ~= 185) and "cheap" or rawMode
+    local mode = (rawMode == "fish" and line ~= 185) and "cheap" or rawMode
     local useStock = Core.Option("planUseStock") == true
     local playerClass = select(2, UnitClass("player")) or ""
     local known = 0
     for _ in pairs(state and state.known or {}) do known = known + 1 end
     local key = table.concat({
         line, from, cap, known, Character.Side() or "", playerClass, mode,
-        useStock and 1 or 0, stockStamp(line), toolSignature(), Plan.stamp or 0,
+        useStock and 1 or 0, stockStamp(line), toolSignature(),
+        Prices.HasAuctionData() and Prices.BestScanTime() or 0, Plan.stamp or 0,
     }, ":")
     if cache.key ~= key then
         local auction = Prices.HasAuctionData()
@@ -356,15 +392,6 @@ function Plan.PlanAltMaterials(line, stage, mainSet)
     return out
 end
 
--- True when the character already owns enough reagents (bags + bank) for one isolated step of the plan.
-function Plan.StepReady(step)
-    if not step or not step.recipe then return false end
-    for item, count in Recipes.Reagents(step.recipe) do
-        if Bags.CountWithBank(item) < count * (step.crafts or 1) then return false end
-    end
-    return true
-end
-
 -- missing = { [item] = to buy/farm }, take = { [item] = to withdraw from the bank } for the plan (or `stage` 1..6).
 function Plan.Shopping(line, stage)
     local missing, take = {}, {}
@@ -420,6 +447,8 @@ function Plan.ClearChoice(line, from, to)
 end
 
 function Plan.ChosenCount(line)
+    local state = TradeSkill.State(line)
+    pruneExpiredChoices(line, state and state.rank or 1)
     local list = Core.char.chosen and Core.char.chosen[line]
     return list and #list or 0
 end
@@ -496,7 +525,13 @@ function Plan.Restore(line, recipe)
 end
 
 -- Prices of another addon or character specializations may arrive later than ours.
-function Plan.Forget() Plan.stamp = (Plan.stamp or 0) + 1 end
+function Plan.Forget()
+    bagsEpoch = bagsEpoch + 1
+    Plan.stamp = (Plan.stamp or 0) + 1
+end
 Core.On("READY", Plan.Forget)
 Core.On("OPTION_CHANGED", Plan.Forget)
 Core.On("CHARACTER_CHANGED", Plan.Forget)
+Core.On("PRICES_CHANGED", Plan.Forget)
+Core.On("BAGS_CHANGED", function() bagsEpoch = bagsEpoch + 1 end)
+Core.On("STORAGE_CHANGED", function() bagsEpoch = bagsEpoch + 1 end)

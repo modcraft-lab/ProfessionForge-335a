@@ -5,6 +5,8 @@ local Prices = PF.Game.Prices
 
 local GUESS = 4      -- without auction data an item with a SellPrice costs this many times what a merchant pays
 local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
+local MAX_FUTURE = 600 -- reject synced scanTime more than 10 min in the future (broken peer clock)
+local EXPORT_SLICE = 300 -- items per frame slice when exporting local auction prices for Sync
 local QUALITY, CLASS, ITEM_LEVEL, SELL = 2, 3, 6, 8 -- fields of PF.Data.items
 local TSM_SOURCES = { "DBMarket", "DBMinBuyout", "DBHistorical" }
 
@@ -61,6 +63,12 @@ local function localScanTime()
         local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
         if ok and type(ts) == "number" and ts > 0 then return ts end
     end
+    if _G["Atr_GetAuctionBuyout"] then
+        local key = syncKey()
+        local map = PF.Core.account and PF.Core.account.auctionatorScan
+        local ts = key and map and map[key]
+        if type(ts) == "number" and ts > 0 then return ts end
+    end
     return nil
 end
 
@@ -102,7 +110,18 @@ local function preferSynced(bucket)
     return not localTs or bucket.scanTime > localTs
 end
 
-PF.Core.OnEvent("AUCTION_HOUSE_CLOSED", function() scanCacheAt = 0 end)
+PF.Core.OnEvent("AUCTION_HOUSE_CLOSED", function()
+    scanCacheAt = 0
+    if _G["Atr_GetAuctionBuyout"] and not (_G["TSM_API"] or _G["TSMAPI"]) and PF.Core.account then
+        local key = syncKey()
+        if key then
+            PF.Core.account.auctionatorScan = PF.Core.account.auctionatorScan or {}
+            PF.Core.account.auctionatorScan[key] = time()
+        end
+    end
+    PF.Core.Emit("PRICES_CHANGED")
+    PF.Core.Emit("PLAN_CHANGED")
+end)
 
 -- The auction price from local TradeSkillMaster/Auctionator or cross-account Sync (whichever scan is newer).
 -- Errors in foreign addons stay with them: a broken price addon must not stop this one.
@@ -147,64 +166,110 @@ function Prices.BestScanTime()
     return syncTs
 end
 
+local exportIds
+local function itemIdList()
+    if not exportIds then
+        exportIds = {}
+        for item in pairs(PF.Data.items) do table.insert(exportIds, item) end
+    end
+    return exportIds
+end
+
+local function readExportPrice(item, tsm4, tsm, auctionator)
+    local mkt, minB
+    if tsm4 and tsm4.GetCustomPriceValue then
+        local v1 = tsm4Price(item, "DBMarket")
+        if v1 then mkt = math.floor(v1 + 0.5) end
+        local v2 = tsm4Price(item, "DBMinBuyout")
+        if v2 then minB = math.floor(v2 + 0.5) end
+        if not mkt and not minB then
+            local v3 = tsm4Price(item, "DBHistorical")
+            if v3 then mkt = math.floor(v3 + 0.5) end
+        end
+    elseif tsm and tsm.GetItemValue then
+        local ok1, v1 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
+        if ok1 and type(v1) == "number" and v1 > 0 then mkt = math.floor(v1 + 0.5) end
+        local ok2, v2 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMinBuyout")
+        if ok2 and type(v2) == "number" and v2 > 0 then minB = math.floor(v2 + 0.5) end
+        if not mkt and not minB then
+            local ok3, v3 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBHistorical")
+            if ok3 and type(v3) == "number" and v3 > 0 then mkt = math.floor(v3 + 0.5) end
+        end
+    elseif auctionator then
+        local _, link = GetItemInfo(item)
+        if link then
+            local ok, v = pcall(auctionator, link)
+            if ok and type(v) == "number" and v > 0 then mkt = math.floor(v + 0.5) end
+        end
+    end
+    if mkt or minB then return { mkt or minB, minB or mkt } end
+    return nil
+end
+
 -- Compact export of profession item prices ({ [itemID] = { market, minBuyout } }) and their scanTime for Game/Sync.
 function Prices.ExportForSync()
     scanCacheAt = 0
     local localTs = localScanTime() or 0
     local bucket = syncBucket()
     local syncTs = bucket and bucket.scanTime or 0
-    if syncTs > localTs and bucket then
-        return syncTs, bucket.items
-    end
+    if syncTs > localTs and bucket then return syncTs, bucket.items end
     local tsm4, tsm, auctionator = _G["TSM_API"], _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
     if localTs <= 0 and not (tsm4 or tsm or auctionator) then return 0, nil end
     local out, count = {}, 0
-    for item in pairs(PF.Data.items) do
-        local mkt, minB
-        if tsm4 and tsm4.GetCustomPriceValue then
-            local v1 = tsm4Price(item, "DBMarket")
-            if v1 then mkt = math.floor(v1 + 0.5) end
-            local v2 = tsm4Price(item, "DBMinBuyout")
-            if v2 then minB = math.floor(v2 + 0.5) end
-            if not mkt and not minB then
-                local v3 = tsm4Price(item, "DBHistorical")
-                if v3 then mkt = math.floor(v3 + 0.5) end
-            end
-        elseif tsm and tsm.GetItemValue then
-            local ok1, v1 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
-            if ok1 and type(v1) == "number" and v1 > 0 then mkt = math.floor(v1 + 0.5) end
-            local ok2, v2 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMinBuyout")
-            if ok2 and type(v2) == "number" and v2 > 0 then minB = math.floor(v2 + 0.5) end
-            if not mkt and not minB then
-                local ok3, v3 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBHistorical")
-                if ok3 and type(v3) == "number" and v3 > 0 then mkt = math.floor(v3 + 0.5) end
-            end
-        elseif auctionator then
-            local _, link = GetItemInfo(item)
-            if link then
-                local ok, v = pcall(auctionator, link)
-                if ok and type(v) == "number" and v > 0 then mkt = math.floor(v + 0.5) end
-            end
-        end
-        if mkt or minB then
-            out[item] = { mkt or minB, minB or mkt }
-            count = count + 1
-        end
+    for _, item in ipairs(itemIdList()) do
+        local pair = readExportPrice(item, tsm4, tsm, auctionator)
+        if pair then out[item], count = pair, count + 1 end
     end
     if count == 0 then return 0, nil end
     return localTs > 0 and localTs or time(), out
 end
 
+-- Non-blocking chunked export (EXPORT_SLICE items per frame) so exporting local TSM/Auctionator data never hitches a frame.
+function Prices.ExportForSyncAsync(onDone)
+    scanCacheAt = 0
+    local localTs = localScanTime() or 0
+    local bucket = syncBucket()
+    local syncTs = bucket and bucket.scanTime or 0
+    if syncTs > localTs and bucket then
+        onDone(syncTs, bucket.items)
+        return
+    end
+    local tsm4, tsm, auctionator = _G["TSM_API"], _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
+    if localTs <= 0 and not (tsm4 or tsm or auctionator) then
+        onDone(0, nil)
+        return
+    end
+    local ids, out, count, idx = itemIdList(), {}, 0, 1
+    local total = #ids
+    local function step()
+        local stop = math.min(total, idx + EXPORT_SLICE - 1)
+        for i = idx, stop do
+            local item = ids[i]
+            local pair = readExportPrice(item, tsm4, tsm, auctionator)
+            if pair then out[item], count = pair, count + 1 end
+        end
+        idx = stop + 1
+        if idx <= total then
+            PF.Core.After(0.01, step)
+        else
+            onDone(count > 0 and (localTs > 0 and localTs or time()) or 0, count > 0 and out or nil)
+        end
+    end
+    step()
+end
+
 -- Stores newer auction prices received via Game/Sync for the current faction+realm.
 function Prices.MergeSynced(scanTime, from, items)
     local key = syncKey()
-    if not key or not PF.Core.account or not scanTime or scanTime <= 0 or not items or next(items) == nil then
+    if not key or not PF.Core.account or not scanTime or scanTime <= 0 or scanTime > time() + MAX_FUTURE
+        or not items or next(items) == nil then
         return false
     end
     PF.Core.account.syncPrices = PF.Core.account.syncPrices or {}
     local cur = PF.Core.account.syncPrices[key]
     if cur and (cur.scanTime or 0) >= scanTime then return false end
     PF.Core.account.syncPrices[key] = { scanTime = scanTime, from = from, items = items }
+    PF.Core.Emit("PRICES_CHANGED")
     PF.Core.Emit("PLAN_CHANGED")
     return true
 end
@@ -284,40 +349,6 @@ function Prices.Craft(id)
     local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
     local cost, guessed = Prices.Reagents(id)
     return cost - (product and Prices.MerchantPays(product) * made(id) or 0), guessed
-end
-
--- Same as Prices.Item, ignoring auction addons (for Fast / offline-guide mode).
-function Prices.BaseItem(item, depth, seen, line)
-    local goods = PF.Game.Bags.Sold(item)
-    local price, kind = goods and goods[1] / goods[2], "merchant"
-    seen = seen or {}
-    if not seen[item] and (depth or 0) < 2 then
-        local maker = Recipes.Maker(item, canCraft, true)
-            or (not price and line and Recipes.Maker(item, function(id)
-                return Recipes.Profession(id) == line and not Recipes.Cooldown(id)
-            end, true))
-        if maker then
-            seen[item] = true
-            local craft, prof = 0, line or Recipes.Profession(maker)
-            for reagent, count in Recipes.Reagents(maker) do
-                craft = craft + Prices.BaseItem(reagent, (depth or 0) + 1, seen, prof) * count
-            end
-            seen[item] = nil
-            craft = craft / made(maker)
-            if not price or craft < price then price, kind = craft, "craft" end
-        end
-    end
-    if price then return price, kind end
-    return estimate(item), "guess"
-end
-
-function Prices.BaseCraft(id)
-    local cost, prof = 0, Recipes.Profession(id)
-    for item, count in Recipes.Reagents(id) do
-        cost = cost + Prices.BaseItem(item, 0, nil, prof) * count
-    end
-    local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
-    return cost - (product and Prices.MerchantPays(product) * made(id) or 0), false
 end
 
 -- Net money one craft earns when its products sell at the auction (after the 5 % auction cut), negative for a loss;
