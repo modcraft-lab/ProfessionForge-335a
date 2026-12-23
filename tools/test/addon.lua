@@ -2726,15 +2726,23 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     equal(#Client.addonMessages, 1, "identical digest sends only one compact D2 reply")
     assert(Client.addonMessages[1].msg:find("D2;", 1, true), "single reply is D2")
 
-    -- 7. Slash commands & Settings UI integration (including 1-click Friends / Guild picker) + cleanup.
+    -- 7. Slash commands & Settings UI integration (including 1-click Friends / Guild picker + own-alt Poka-yoke guard) + cleanup.
     slash("sync list")
     slash("sync now")
-    Client.guild = { { "GuildMate", true }, { "OfflineGuild", false } }
+    ProfessionForgeDB.characters.Realm.LocalAlt = { faction = "Horde", items = {}, mail = {}, professions = {}, localAccount = true, seen = now }
+    Client.guild = { { "GuildMate", true }, { "OfflineGuild", false }, { "LocalAlt", false } }
+    local addOwnOk, addOwnReason = Sync.AddPeer("LocalAlt")
+    equal(addOwnOk, false, "Sync.AddPeer refuses adding own same-account alt")
+    equal(addOwnReason, "own", "Sync.AddPeer reports own-alt reason")
     press("Settings")
     assert(Client.Visible(PF.L["Trusted character"]), "Settings shows Account sync section")
     assert(Client.Visible("PeerOne") and Client.Visible("PeerTwo"), "All trusted peers are visible simultaneously without paging")
     press("From friends / guild")
     assert(Client.Visible(PF.L["Pick from friends / guild"]), "Friends / guild picker opens")
+    assert(Client.Visible(PF.L["own alt"]), "Own same-account alt is clearly tagged as own alt in picker")
+    local altRow = assert(Client.Visible("LocalAlt"), "Own alt visible in picker with label").parent
+    click(altRow)
+    assert(not Sync.IsTrusted("LocalAlt"), "Clicking own alt in picker does NOT add it to syncPeers")
     local gmRow = assert(Client.Visible("GuildMate"), "Online guildmate appears in picker").parent
     click(gmRow)
     assert(Sync.IsTrusted("GuildMate"), "1-click in picker adds guildmate to trusted peers")
@@ -2742,6 +2750,7 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     assert(not Sync.IsTrusted("GuildMate"), "Clicking trusted guildmate again removes them")
     press("From friends / guild")
     press("Settings")
+    ProfessionForgeDB.characters.Realm.LocalAlt = nil
     slash("sync remove PeerOne")
     slash("sync remove PeerTwo")
     equal(#Sync.Peers(), 0, "peers cleaned up")

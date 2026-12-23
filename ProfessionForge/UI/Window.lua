@@ -508,8 +508,9 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
             print("ProfessionForge: " .. L["Trusted characters: %s"]:format(table.concat(parts, ", ")))
         end
     elseif syncCmd and syncCmd:lower() == "add" and syncArg ~= "" then
-        local ok = PF.Game.Sync.AddPeer(syncArg)
-        print("ProfessionForge: " .. (ok and L["%s added to sync"] or L["Cannot add %s to sync"]):format(syncArg))
+        local ok, reason = PF.Game.Sync.AddPeer(syncArg)
+        local msg = ok and L["%s added to sync"] or reason == "own" and L["%s is your own alt on this account"] or L["Cannot add %s to sync"]
+        print("ProfessionForge: " .. msg:format(syncArg))
     elseif syncCmd and syncCmd:lower() == "remove" and syncArg ~= "" then
         local ok = PF.Game.Sync.RemovePeer(syncArg)
         print("ProfessionForge: " .. (ok and L["%s removed from sync"] or L["%s is not in sync list"]):format(syncArg))

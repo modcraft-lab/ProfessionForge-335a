@@ -166,6 +166,23 @@ function Storage.WhoHasProfession(line, minSkill)
     return out
 end
 
+-- True when `name` is known to be a character on THIS WoW account (current player or local alt, not a synced peer).
+function Storage.IsOwnAccount(name)
+    if not own or not name or name == "" then return false end
+    local key = fold(name)
+    if key == fold(UnitName("player")) then return true end
+    local realm = GetRealmName()
+    local peers = Core.account and Core.account.syncPeers and Core.account.syncPeers[realm]
+    for cname, rec in pairs(Core.account.characters[realm] or {}) do
+        if fold(cname) == key then
+            if rec == own or rec.localAccount then return true end
+            if not rec.remote and not (peers and peers[key]) then return true end
+            return false
+        end
+    end
+    return false
+end
+
 -- All same-realm, same-faction character records (used by Game/Sync for digest and mesh relay).
 function Storage.RealmCharacters()
     return reachable()
@@ -339,6 +356,9 @@ Core.On("READY", function()
     own.localAccount, own.remote = true, nil
     own.professions = own.professions or {}
     own.faction = UnitFactionGroup("player")
+    -- Self-healing Poka-yoke: if this character was ever accidentally listed in syncPeers of its own account, remove it.
+    local peers = Core.account.syncPeers and Core.account.syncPeers[realm]
+    if peers and peers[fold(name)] then peers[fold(name)] = nil end
     rememberProfessions()
 end)
 Core.On("OPTION_CHANGED", function() localCache, remoteCache = nil, nil end)

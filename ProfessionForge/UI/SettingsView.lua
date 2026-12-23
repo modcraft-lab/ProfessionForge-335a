@@ -136,7 +136,13 @@ function UI.SettingsView(parent, onChange)
     peerInput.placeholder:SetPoint("LEFT", 0, 0)
     local function doAddPeer()
         peerInput:ClearFocus()
-        if Sync.AddPeer(peerInput:GetText()) then peerInput:SetText("") end
+        local name = peerInput:GetText()
+        local ok, reason = Sync.AddPeer(name)
+        if ok then
+            peerInput:SetText("")
+        elseif reason == "own" then
+            print("ProfessionForge: " .. L["%s is your own alt on this account"]:format(name))
+        end
     end
     peerInput:SetScript("OnEnterPressed", doAddPeer)
     addPeerBtn = UI.Button(view, HALF, doAddPeer)
@@ -177,15 +183,36 @@ function UI.SettingsView(parent, onChange)
         row.name:SetPoint("LEFT", 22, 0)
         row.name:SetPoint("RIGHT", row.tag, "LEFT", -8, 0)
         row.name:SetHeight(14)
+        row:SetScript("OnEnter", function(self)
+            if self.value and self.value.ownAlt then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(self.value.name, unpack(C.others))
+                GameTooltip:AddLine(L["Same account — already shared automatically"], 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, entry)
-        UI.Toggle(row.check, entry.trusted)
+        UI.Toggle(row.check, entry.trusted and not entry.ownAlt)
         row.name:SetText(entry.name)
-        row.name:SetTextColor(unpack(entry.trusted and C.enough or entry.online and C.text or C.muted))
-        local src = L[SOURCE_TAG[entry.source] or "friend"]
-        row.tag:SetText(entry.online and (src .. " · " .. UI.Paint(L["online"], C.enough)) or src)
-        row.tag:SetTextColor(unpack(C.muted))
+        if entry.ownAlt then
+            row.name:SetTextColor(unpack(C.others))
+            row.tag:SetText(L["own alt"])
+            row.tag:SetTextColor(unpack(C.others))
+            row:SetAlpha(0.75)
+        else
+            row.name:SetTextColor(unpack(entry.trusted and C.enough or entry.online and C.text or C.muted))
+            local src = L[SOURCE_TAG[entry.source] or "friend"]
+            row.tag:SetText(entry.online and (src .. " · " .. UI.Paint(L["online"], C.enough)) or src)
+            row.tag:SetTextColor(unpack(C.muted))
+            row:SetAlpha(1)
+        end
     end, function(entry)
         if not entry then return end
+        if entry.ownAlt then
+            if entry.trusted then Sync.RemovePeer(entry.name) end
+            return
+        end
         if entry.trusted then Sync.RemovePeer(entry.name) else Sync.AddPeer(entry.name) end
         refreshPicker()
         view:Refresh()

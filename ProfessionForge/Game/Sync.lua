@@ -437,6 +437,7 @@ function Sync.AddPeer(name)
     local clean = shortName(name)
     local key = fold(clean)
     if key == "" or key == fold(UnitName("player")) then return false end
+    if Storage.IsOwnAccount(clean) then return false, "own" end
     local peers = peerTable()
     if not peers then return false end
     peers[key] = clean
@@ -475,7 +476,11 @@ function Sync.Candidates()
             if prio < cur.prio then cur.source, cur.prio = source, prio end
             return
         end
-        local entry = { name = clean, source = source, online = on, prio = prio, trusted = peers[key] ~= nil }
+        local entry = {
+            name = clean, source = source, online = on, prio = prio,
+            trusted = peers[key] ~= nil,
+            ownAlt = Storage.IsOwnAccount(clean),
+        }
         byKey[key] = entry
         table.insert(list, entry)
     end
@@ -505,6 +510,7 @@ function Sync.Candidates()
         end
     end
     table.sort(list, function(a, b)
+        if a.ownAlt ~= b.ownAlt then return not a.ownAlt end
         if a.online ~= b.online then return a.online end
         if a.prio ~= b.prio then return a.prio < b.prio end
         return a.name < b.name
