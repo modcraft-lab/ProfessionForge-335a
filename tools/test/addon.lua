@@ -2403,20 +2403,83 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     local wowheadCrafts = 0
     for _, s in ipairs(Plan.For(JEWELCRAFTING)) do if s.recipe then wowheadCrafts = wowheadCrafts + s.crafts end end
     assert(wowheadCrafts < cheapCrafts, "wowhead mode uses fewer crafts than cheap mode: " .. wowheadCrafts .. " vs " .. cheapCrafts)
-    -- Engineering 1-75 in Wowhead mode follows Rough Blasting Powder -> Handful of Copper Bolts -> Arclight Spanner -> Copper Tube.
+    -- Engineering 1-75 in Wowhead mode follows fixed-count "Save for later" batches + Arclight Spanner + Rough Copper Bomb.
     ProfessionForgeCharDB.trades[202] = { rank = 1, max = 75, known = {} }
     Plan.Forget()
     local engGuide = Plan.For(202)
-    equal(engGuide[1].recipe, 3918, "Wowhead Engineering starts with Rough Blasting Powder")
-    equal(engGuide[2].recipe, 3922, "then Handful of Copper Bolts")
+    equal(engGuide[1].recipe, 3918, "Wowhead Engineering starts with Rough Blasting Powder batch")
+    equal(engGuide[1].crafts, 60, "Rough Blasting Powder batch crafts 60 for later")
+    equal(engGuide[2].recipe, 3922, "then Handful of Copper Bolts batch")
+    equal(engGuide[2].crafts, 30, "Copper Bolts batch crafts 30 for later")
     equal(engGuide[3].recipe, 7430, "then inserts Arclight Spanner tool")
-    equal(engGuide[4].recipe, 3924, "then Copper Tube")
-    Plan.Exclude(202, 3924)
+    equal(engGuide[4].recipe, 3923, "then Rough Copper Bomb consuming saved powder and bolts")
+    Plan.Exclude(202, 3923)
     local engBridged = Plan.For(202)
     for _, s in ipairs(engBridged) do
-        assert(not s.gap and s.recipe ~= 3924, "excluding a Wowhead step bridges without gaps")
+        assert(not s.gap and s.recipe ~= 3923, "excluding a Wowhead step bridges without gaps")
     end
     Plan.Restore(202)
+
+    -- Engineering 300-450 in Wowhead mode executes exact 300-320 intermediate batches (40 Bolts, 20 Elemental Blasting Powder,
+    -- 10 Casings), followed by Fel Iron Bomb, Adamantite Grenade, and White Smoke Flare (with trainer alternatives),
+    -- splitting Volatile Blasting Trigger across the 375 Grand Master trainer and leaking zero finished intermediates.
+    ProfessionForgeCharDB.trades[202] = { rank = 300, max = 375, known = {} }
+    Plan.Forget()
+    local eng300 = Plan.For(202)
+    local byRec = {}
+    for _, s in ipairs(eng300) do
+        if s.recipe then byRec[s.recipe] = (byRec[s.recipe] or 0) + s.crafts end
+    end
+    equal(byRec[30305], 40, "Wowhead Eng 300-320 crafts 40 Fel Iron Bolts")
+    equal(byRec[30303], 20, "Wowhead Eng 300-320 crafts 20 Elemental Blasting Powder")
+    equal(byRec[30304], 10, "Wowhead Eng 300-320 crafts 10 Fel Iron Casing (never 59)")
+    assert(byRec[30310] and byRec[30310] <= 12, "Fel Iron Bomb stays ~8-10 crafts: " .. tostring(byRec[30310]))
+    equal(byRec[30311], 10, "Adamantite Grenade is exact 10 orange crafts (325-335)")
+    assert(byRec[30341] and byRec[30341] >= 20 and byRec[30341] <= 35, "White Smoke Flare covers 335-350")
+    equal(byRec[56349], 35, "Wowhead Eng 350-375 crafts 35 Cobalt Bolts")
+    equal(byRec[53281], 14, "Volatile Blasting Trigger splits across 375 trainer totaling 14")
+    local engStage5 = {}
+    for _, s in ipairs(eng300) do if s.recipe and s.from and s.from < 350 then table.insert(engStage5, s) end end
+    local mats5 = Levelling.Materials(engStage5)
+    equal(mats5[23445], 70, "Stage 5 needs 70 Fel Iron Bars (40 bolts + 10 casings)")
+    equal(mats5[23446], 40, "Stage 5 needs 40 Adamantite Bars (10 grenades)")
+    equal(mats5[22574], 20, "Stage 5 needs 20 Mote of Fire for Elemental Blasting Powder")
+    equal(mats5[22573], 40, "Stage 5 needs 40 Mote of Earth for Elemental Blasting Powder")
+    for _, mid in ipairs({ 23781, 23782, 23783, 39681, 39690, 39682, 39683 }) do
+        equal(Levelling.Materials(eng300)[mid], nil, "no finished Engineering intermediate leaked: " .. mid)
+    end
+    -- Use stock skips already-owned batch products (40 Bolts + 10 Casings owned -> skips both batches).
+    Client.bags[23783] = 40
+    Client.bank[23782] = 10
+    Core.SetOption("planUseStock", true)
+    Plan.Forget()
+    local engStock = Plan.For(202)
+    for _, s in ipairs(engStock) do
+        assert(s.recipe ~= 30305 and s.recipe ~= 30304, "Use stock skips fully owned batch intermediates")
+    end
+    wipe(Client.bags)
+    wipe(Client.bank)
+    Core.SetOption("planUseStock", false)
+    -- Tailoring and Leatherworking Wowhead batches supply all downstream bolts / Heavy Borean Leather without leaks.
+    ProfessionForgeCharDB.trades[197] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    local tailMats = Levelling.Materials(Plan.For(197))
+    for _, bid in ipairs({ 2996, 2997, 4305, 4339, 14048, 21840, 41510, 41511 }) do
+        equal(tailMats[bid], nil, "no finished Tailoring cloth bolt leaked: " .. bid)
+    end
+    ProfessionForgeCharDB.trades[165] = { rank = 1, max = 75, known = {} }
+    Plan.Forget()
+    equal(Levelling.Materials(Plan.For(165))[38425], nil, "no Heavy Borean Leather leaked in Wowhead LW")
+    -- Non-404 Wowhead guide URLs for Mining and First Aid, and First Aid 400-450 switches to Heavy Frostweave Bandage when known.
+    equal(Levelling.GuideUrl(186, "enUS"), "https://www.wowhead.com/wotlk/guide/professions/mining/overview-leveling-routes")
+    equal(Levelling.GuideUrl(129, "enUS"), "https://www.wowhead.com/wotlk/guide/professions/first-aid/overview")
+    ProfessionForgeCharDB.trades[129] = { rank = 360, max = 450, known = { [45546] = true } }
+    Plan.Forget()
+    local faPlan = Plan.For(129)
+    equal(faPlan[1].recipe, 45545, "First Aid 360-400 uses Frostweave Bandage")
+    equal(faPlan[1].to, 400, "Frostweave Bandage stops at 400 once Heavy Frostweave is known")
+    equal(faPlan[2].recipe, 45546, "First Aid 400-450 uses Heavy Frostweave Bandage")
+    equal(faPlan[2].to, 450, "First Aid reaches 450 cleanly with no gap")
 
     -- 2. Accessibility guards in By market mode: Tailoring avoids Moonwell Mooncloth (18560, focus 883)
     -- and non-Rogue Cooking avoids Ravenholdt Thistle Tea (9513).

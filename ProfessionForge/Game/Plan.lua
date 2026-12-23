@@ -1,5 +1,5 @@
 local _, PF = ...
-local Core, Recipes, Levelling, Sources = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources
+local Core, Recipes, Levelling, Sources, Guides = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources, PF.Engine.Guides
 local TradeSkill, Character, Prices, Bags = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags
 PF.Game.Plan = {}
 local Plan = PF.Game.Plan
@@ -142,7 +142,9 @@ function Plan.For(line)
         local how = {
             mode = mode,
             auction = auction,
-            Learn = learn,
+            Learn = function(id)
+                return learn(id, mode == "wowhead" and Guides.AllowsLimited(line, id))
+            end,
             LearnTool = learnTool,
             Cost = function(id)
                 if isFishMode then
