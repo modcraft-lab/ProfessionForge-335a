@@ -1,5 +1,7 @@
 # Посібник користувача ProfessionForge (3.3.5a)
 
+> [← README](../README.md) · [TSM 4 / TSM 2.8.3 і коди імпорту](TSM_GUIDE.md) · [Рядки груп TSM 2.8.3](TSM_GROUPS.md) · [Безпека](SECURITY.md)
+
 Коротка практична інструкція для **ProfessionForge 1.0.0** (WoW 3.3.5a, Warmane, `ruRU` / `enUS`, сумісність з ElvUI).
 
 ---

@@ -13,6 +13,17 @@ Standalone professions addon for **WoW: Wrath of the Lich King 3.3.5a (build 123
 
 Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556 recipes**, **5,927 items**, **1,271 NPCs**, **59 objects**, **127 quests**, **16 specializations (34 quests)**, **122 zones & instances** (`72` outdoor `WorldMapArea.dbc` maps), **57 factions**, **14 tool categories**, and **5 holidays** in `enUS` and `ruRU`. Generated reproducibly from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** commit.
 
+## Quick Links: Guides & TSM Import Presets
+
+| What you need | Direct link |
+| :--- | :--- |
+| Using ProfessionForge **without TSM and with TSM**, queue, leveling, cooldowns | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) _(UK)_ |
+| Setting up **cross-account sync** (bags, mail, professions, auction prices) | [Cross-account sync](docs/USER_GUIDE.md#5-синхронізація-між-акаунтами) |
+| **TSM 4 vs TSM 2.8.3 vs Auctionator** comparison | [TSM comparison](docs/TSM_GUIDE.md#1-порівняння-tsm-4-tsm-283-та-auctionator-на-335a) |
+| **Ready-to-import TSM 4 strings** (1,631 items + operations) | [TSM 4 import](docs/TSM_GUIDE.md#3-варіант-a--імпорт-для-tradeskillmaster-4-414x-backport) |
+| **TSM 2.8.3 group strings & operation formulas** | [TSM 2.8.3 setup](docs/TSM_GUIDE.md#4-варіант-b--налаштування-для-tradeskillmaster-283) · [Group strings](docs/TSM_GROUPS.md) |
+| Warmane safety & Zero-PII policy | [docs/SECURITY.md](docs/SECURITY.md) |
+
 ---
 
 ## Screenshots
