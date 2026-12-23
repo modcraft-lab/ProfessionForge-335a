@@ -122,9 +122,14 @@ function Queue.CraftByHand(recipe, count)
 end
 
 -- Cancels remaining repeats and flags the batch as stopping; clicking Stop also triggers secure /stopcasting.
+-- If no cast is currently active (gap between repeats), ends the batch immediately instead of waiting for timeout.
 function Queue.Stop()
     if not batch then return end
     StopTradeSkillRepeat()
+    if not batch.cast then
+        stop("stopped")
+        return
+    end
     batch.stopping = true
     batch.total = batch.total - batch.left + 1
     batch.left = 1
@@ -169,7 +174,20 @@ end
 Core.OnEvent("UNIT_SPELLCAST_FAILED", failed)
 Core.OnEvent("UNIT_SPELLCAST_INTERRUPTED", failed)
 
+local NON_CRAFT_ERROR_KEYS = {
+    "ERR_OUT_OF_RANGE", "ERR_BADATTACKPOS", "ERR_BADATTACKFACING", "ERR_ATTACK_FACING",
+    "SPELL_FAILED_OUT_OF_RANGE", "ERR_UNIT_NOT_FOUND", "ERR_INVALID_ATTACK_TARGET", "ERR_GENERIC_NO_TARGET",
+}
+local function isNonCraftError(text)
+    for _, key in ipairs(NON_CRAFT_ERROR_KEYS) do
+        local msg = _G[key]
+        if msg and msg == text then return true end
+    end
+    return false
+end
+
 Core.OnEvent("UI_ERROR_MESSAGE", function(text)
+    if isNonCraftError(text) then return end
     lastError, lastErrorAt = text, GetTime()
     -- The client may refuse without any cast event, for example when an anvil is missing.
     if batch and not batch.started and GetTime() - batch.at < ANSWER then

@@ -33,10 +33,10 @@ local checkAndArm
 local function armNext(soonest)
     local now = time()
     if not soonest or soonest <= now then return end
-    local wait = soonest - now + 1
-    if wait > ARM_WINDOW then return end
-    if armedAt > now and armedAt <= soonest + 1 then return end
-    armedAt = soonest + 1
+    local wait = math.min(soonest - now + 1, ARM_WINDOW)
+    local targetAt = now + wait
+    if armedAt > now and armedAt <= targetAt then return end
+    armedAt = targetAt
     Core.After(wait, function()
         armedAt = 0
         checkAndArm()
@@ -83,11 +83,13 @@ local function record(recipe, line, remaining, group)
     local duration = Recipes.Cooldown(recipe) or (remaining and math.floor(remaining + 0.5)) or 0
     if remaining and remaining > 60 then
         local readyAt = math.floor(now + remaining + 0.5)
-        -- Preserve notified=false for an active cooldown; avoid jitter-emitting on 1-2s rounding differences.
-        local same = prev and prev.readyAt and math.abs(prev.readyAt - readyAt) <= 3 and prev.recipe == recipe
+        local grp = group or Recipes.CooldownGroup(recipe)
+        -- Preserve notified=false for an active cooldown; skip redundant writes across shared-group spells.
+        local same = prev and prev.readyAt and math.abs(prev.readyAt - readyAt) <= 3
+            and (prev.recipe == recipe or (grp and prev.group == grp))
         if same then return false end
         db[key] = {
-            recipe = recipe, line = line, group = group or Recipes.CooldownGroup(recipe),
+            recipe = recipe, line = line, group = grp,
             readyAt = readyAt, duration = duration, notified = false,
         }
         return true

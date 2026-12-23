@@ -1837,6 +1837,13 @@ end)
 test("Warmane passive auditor records discrepancies and empirical skill-up rates", function()
     local Audit = PF.Game.Audit
     Audit.Clear()
+    assert(not Audit.Active(), "background audit is disabled by default for release 1.0")
+    Client.goods = { { FLUX, 100, 1, 2 } }
+    Client.Fire("MERCHANT_SHOW")
+    Client.Fire("MERCHANT_CLOSED")
+    equal(Audit.Summary().merchantsChecked, 0, "disabled auditor records nothing in the background")
+    slash("audit on")
+    assert(Audit.Active(), "/pf audit on enables passive auditor")
     -- Recipe audit: unknown spell + color mismatch + reagent mismatch.
     Client.trade = {
         rank = 260, max = 300,
@@ -1880,6 +1887,8 @@ test("Warmane passive auditor records discrepancies and empirical skill-up rates
     equal(s.points, 1, "recorded +1 skill point")
     slash("audit")
     slash("audit clear")
+    slash("audit off")
+    assert(not Audit.Active(), "/pf audit off disables passive auditor")
     equal(Audit.Summary().recipes, 0, "cleared by /pf audit clear")
     equal(Audit.Summary().trainersChecked, 0, "checked counters cleared too")
     Client.trainer = nil

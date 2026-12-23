@@ -112,6 +112,7 @@ function Core.LoadDatabase()
     account.syncPeers = account.syncPeers or {}
     account.syncPrices = account.syncPrices or {}
     account.audit = account.audit or {
+        enabled = false,
         recipes = {}, trainers = {}, merchants = {}, skillups = {},
         checked = { recipes = {}, trainers = {}, merchants = {} },
     }

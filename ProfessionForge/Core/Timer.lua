@@ -5,10 +5,16 @@ local Core = PF.Core
 local frame, jobs, frames = CreateFrame("Frame"), {}, {}
 frame:Hide()
 frame:SetScript("OnUpdate", function(self, elapsed)
-    for _, run in pairs(frames) do run(elapsed) end
+    local testMode = _G["PF_UNDER_TEST"] ~= nil
+    for _, run in pairs(frames) do
+        if testMode then run(elapsed) else xpcall(function() run(elapsed) end, geterrorhandler()) end
+    end
     local now = GetTime()
     for i = #jobs, 1, -1 do
-        if jobs[i].at <= now then table.remove(jobs, i).run() end
+        if jobs[i].at <= now then
+            local job = table.remove(jobs, i)
+            if testMode then job.run() else xpcall(job.run, geterrorhandler()) end
+        end
     end
     if #jobs == 0 and not next(frames) then self:Hide() end
 end)

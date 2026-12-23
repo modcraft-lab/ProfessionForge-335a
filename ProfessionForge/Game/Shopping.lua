@@ -40,19 +40,22 @@ function Shopping.CanPay(cost) return GetMoney() >= cost end
 
 function Shopping.Buy(missing)
     if Shopping.IsBusy() then return end
-    local offers, total = Shopping.Offers(missing)
-    if not next(offers) or not Shopping.CanPay(total) then return end
-    local left = MAX_PURCHASES
+    local offers = Shopping.Offers(missing)
+    if not next(offers) then return end
+    local left, budget, bought = MAX_PURCHASES, GetMoney(), 0
     for _, offer in pairs(offers) do
+        local unitCost = offer.purchases > 0 and (offer.cost / offer.purchases) or 0
+        local affordable = unitCost > 0 and math.min(offer.purchases, math.floor(budget / unitCost)) or offer.purchases
         local stack = offer.bundle == 1 and math.max(1, GetMerchantItemMaxStack(offer.index)) or 1
-        local purchases = offer.purchases
+        local purchases = affordable
         while purchases > 0 and left > 0 do
             local count = math.min(purchases, stack)
             if offer.bundle == 1 then BuyMerchantItem(offer.index, count) else BuyMerchantItem(offer.index) end
-            purchases, left = purchases - count, left - 1
+            purchases, left, bought = purchases - count, left - 1, bought + count
+            budget = budget - count * unitCost
         end
     end
-    pause()
+    if bought > 0 then pause() end
 end
 
 -- Finds a place in the bags: first a started stack with enough room, then an empty slot in a matching profession bag,

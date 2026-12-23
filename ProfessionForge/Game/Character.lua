@@ -5,9 +5,10 @@ local Character = PF.Game.Character
 
 local completedQuests
 local activeQuests = {}
+local lastQuestQuery = 0
 
 local function scanQuestLog()
-    local fresh, changed = {}, false
+    local fresh, changed, removed = {}, false, false
     local n = GetNumQuestLogEntries()
     for i = 1, n or 0 do
         local _, _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
@@ -16,13 +17,11 @@ local function scanQuestLog()
             if not activeQuests[questID] then changed = true end
         end
     end
-    if not changed then
-        for id in pairs(activeQuests) do
-            if not fresh[id] then changed = true; break end
-        end
+    for id in pairs(activeQuests) do
+        if not fresh[id] then changed, removed = true, true; break end
     end
     activeQuests = fresh
-    return changed
+    return changed, removed
 end
 
 function Character.Side() return (UnitFactionGroup("player")) end
@@ -92,7 +91,12 @@ Core.OnEvent("QUEST_QUERY_COMPLETE", function()
 end)
 Core.OnEvent("QUEST_LOG_UPDATE", function()
     Core.Debounce("questlog", 0.2, function()
-        if scanQuestLog() then Core.Emit("CHARACTER_CHANGED") end
+        local changed, removed = scanQuestLog()
+        if removed and (GetTime() - lastQuestQuery) >= 30 then
+            lastQuestQuery = GetTime()
+            QueryQuestsCompleted()
+        end
+        if changed then Core.Emit("CHARACTER_CHANGED") end
     end)
 end)
 -- The client changes the level and the reputation a moment after these events.

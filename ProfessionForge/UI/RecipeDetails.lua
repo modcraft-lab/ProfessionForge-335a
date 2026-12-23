@@ -163,26 +163,43 @@ function UI.RecipeHolderLines(id, maxLines)
 end
 
 -- Shows same-account and other-account reagent holders on ANY item tooltip across the game (bags, bank, AH, mail, chat).
+-- Cached per itemID and skipped during combat so raid hover tooltips cost 0 ms.
+local tipHolderCache = {}
+PF.Core.On("STORAGE_CHANGED", function() wipe(tipHolderCache) end)
+PF.Core.On("OPTION_CHANGED", function() wipe(tipHolderCache) end)
+PF.Core.On("SYNC_CHANGED", function() wipe(tipHolderCache) end)
 GameTooltip:HookScript("OnTooltipSetItem", function(tip)
-    if UI._inReagentTooltip or not PF.Core.Option or not PF.Core.Option("altsCount") then return end
+    if UI._inReagentTooltip or InCombatLockdown() or not PF.Core.Option or not PF.Core.Option("altsCount") then return end
     local _, link = tip:GetItem()
     local item = link and tonumber(link:match("item:(%d+)"))
     if not item then return end
-    local holders = PF.Game.Storage.Holders(item)
-    if not holders or #holders == 0 then return end
-    local locParts, remParts = {}, {}
-    for _, h in ipairs(holders) do
-        local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
-        local dst = h.remote and remParts or locParts
-        if #dst < 4 then table.insert(dst, who .. " (" .. h.amount .. ")") end
+    local cached = tipHolderCache[item]
+    if cached == nil then
+        local holders = PF.Game.Storage.Holders(item)
+        if not holders or #holders == 0 then
+            cached = false
+        else
+            local locParts, remParts = {}, {}
+            for _, h in ipairs(holders) do
+                local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
+                local dst = h.remote and remParts or locParts
+                if #dst < 4 then table.insert(dst, who .. " (" .. h.amount .. ")") end
+            end
+            cached = {
+                loc = #locParts > 0 and table.concat(locParts, ", ") or nil,
+                rem = #remParts > 0 and table.concat(remParts, ", ") or nil,
+            }
+        end
+        tipHolderCache[item] = cached
     end
-    if #locParts > 0 then
+    if not cached then return end
+    if cached.loc then
         local r, g, b = unpack(C.others)
-        tip:AddLine(L["With others: %s"]:format(table.concat(locParts, ", ")), r, g, b, true)
+        tip:AddLine(L["With others: %s"]:format(cached.loc), r, g, b, true)
     end
-    if #remParts > 0 then
+    if cached.rem then
         local r, g, b = unpack(C.remote)
-        tip:AddLine(L["Another account: %s"]:format(table.concat(remParts, ", ")), r, g, b, true)
+        tip:AddLine(L["Another account: %s"]:format(cached.rem), r, g, b, true)
     end
 end)
 

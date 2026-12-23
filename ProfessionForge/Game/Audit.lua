@@ -8,6 +8,7 @@ local Audit = PF.Game.Audit
 -- chances on non-grey crafts. Findings are stored in Core.account.audit for offline inspection.
 
 local GAME_COLOR = { optimal = "orange", medium = "yellow", easy = "green", trivial = "grey" }
+local MAX_ENTRIES = 200 -- cap stored audit tables so SavedVariables never grow unbounded
 
 local function db()
     local store = Core.account and Core.account.audit
@@ -17,6 +18,26 @@ local function db()
     store.checked.trainers = store.checked.trainers or {}
     store.checked.merchants = store.checked.merchants or {}
     return store
+end
+
+local function canStore(tbl, key)
+    if tbl[key] ~= nil then return true end
+    local n = 0
+    for _ in pairs(tbl) do
+        n = n + 1
+        if n >= MAX_ENTRIES then return false end
+    end
+    return true
+end
+
+function Audit.Active()
+    local store = db()
+    return store ~= nil and store.enabled == true
+end
+
+function Audit.SetActive(on)
+    local store = db()
+    if store then store.enabled = on == true end
 end
 
 local function npcId(unit)
@@ -33,9 +54,9 @@ local function auditTradeSkill()
         local link = kind ~= "header" and GetTradeSkillRecipeLink(i)
         local id = link and tonumber(link:match("enchant:(%d+)"))
         if id then
-            store.checked.recipes[id] = true
+            if canStore(store.checked.recipes, id) then store.checked.recipes[id] = true end
             if not PF.Data.recipes[id] then
-                store.recipes[id] = { missing = true, name = name }
+                if canStore(store.recipes, id) then store.recipes[id] = { missing = true, name = name } end
             else
                 local diff = nil
                 local gameColor = GAME_COLOR[kind]
@@ -77,7 +98,7 @@ local function auditTradeSkill()
                         end
                     end
                 end
-                if diff then
+                if diff and canStore(store.recipes, id) then
                     diff.name = name
                     store.recipes[id] = diff
                 end
@@ -92,7 +113,7 @@ local function auditTrainer()
     if total == 0 then return end
     local id = npcId("npc") or UnitName("npc") or "unknown"
     local npcName = UnitName("npc")
-    store.checked.trainers[id] = npcName or true
+    if canStore(store.checked.trainers, id) then store.checked.trainers[id] = npcName or true end
     local prev = store.trainers[id]
     local ranks = prev and prev.ranks or {}
     local found, services = false, 0
@@ -113,7 +134,7 @@ local function auditTrainer()
             end
         end
     end
-    if found or prev then
+    if (found or prev) and canStore(store.trainers, id) then
         store.trainers[id] = { name = npcName, ranks = ranks, services = services, seen = time() }
     end
 end
@@ -127,9 +148,10 @@ local function auditMerchant()
         local item = link and tonumber(link:match("item:(%d+)"))
         local goods = item and PF.Data.goods[item]
         if goods then
-            store.checked.merchants[item] = true
+            if canStore(store.checked.merchants, item) then store.checked.merchants[item] = true end
             local _, _, price, bundle, available, _, otherCurrency = GetMerchantItemInfo(i)
-            if otherCurrency or (available and available > 0) or bundle ~= goods[2] or (price and price > goods[1]) then
+            if (otherCurrency or (available and available > 0) or bundle ~= goods[2] or (price and price > goods[1]))
+                and canStore(store.merchants, item) then
                 store.merchants[item] = {
                     npc = npcId("npc"), npcName = UnitName("npc"),
                     game = { price = price, bundle = bundle, available = available, currency = otherCurrency and true or false },
@@ -154,7 +176,7 @@ local function recipeBySpellName(line, spellName)
 end
 
 local function recordCraft(unit, spellName)
-    if unit ~= "player" then return end
+    if unit ~= "player" or not Audit.Active() then return end
     local line = TradeSkill.Current()
     local state = line and TradeSkill.State(line)
     local store = state and db()
@@ -224,10 +246,10 @@ function Audit.Clear()
     wipe(store.checked.merchants)
 end
 
-Core.On("TRADE_OPENED", auditTradeSkill)
-Core.OnEvent("TRADE_SKILL_UPDATE", function() Core.Debounce("auditTrade", 0.2, auditTradeSkill) end)
-Core.OnEvent("TRAINER_SHOW", auditTrainer)
-Core.OnEvent("TRAINER_UPDATE", function() Core.Debounce("auditTrainer", 0.15, auditTrainer) end)
-Core.OnEvent("MERCHANT_SHOW", auditMerchant)
-Core.OnEvent("MERCHANT_UPDATE", function() Core.Debounce("auditMerchant", 0.15, auditMerchant) end)
+Core.On("TRADE_OPENED", function() if Audit.Active() then auditTradeSkill() end end)
+Core.OnEvent("TRADE_SKILL_UPDATE", function() if Audit.Active() then Core.Debounce("auditTrade", 0.2, auditTradeSkill) end end)
+Core.OnEvent("TRAINER_SHOW", function() if Audit.Active() then auditTrainer() end end)
+Core.OnEvent("TRAINER_UPDATE", function() if Audit.Active() then Core.Debounce("auditTrainer", 0.15, auditTrainer) end end)
+Core.OnEvent("MERCHANT_SHOW", function() if Audit.Active() then auditMerchant() end end)
+Core.OnEvent("MERCHANT_UPDATE", function() if Audit.Active() then Core.Debounce("auditMerchant", 0.15, auditMerchant) end end)
 Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", recordCraft)

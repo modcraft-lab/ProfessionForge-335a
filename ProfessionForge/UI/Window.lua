@@ -504,8 +504,14 @@ Core.On("TRADE_OPENED", function(line)
     if here then refresh() else UI.OpenProfession(line) end
 end)
 Core.On("TRADE_CLOSED", function() if window then window:Hide() end end)
-for _, message in ipairs({ "TRADE_CHANGED", "BAGS_CHANGED", "STORAGE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
+for _, message in ipairs({ "TRADE_CHANGED", "CHARACTER_CHANGED", "QUEUE_CHANGED", "OPTION_CHANGED", "PLAN_CHANGED" }) do
     Core.On(message, function() refresh() end)
+end
+local function refreshSoon()
+    if window and window:IsShown() then Core.Debounce("winRefresh", 0.05, refresh) end
+end
+for _, message in ipairs({ "BAGS_CHANGED", "STORAGE_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
+    Core.On(message, refreshSoon)
 end
 Core.On("COOLDOWNS_READY", function(list)
     local names = {}
@@ -563,6 +569,12 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
             end
             print("ProfessionForge: " .. L["Craft cooldowns: %s"]:format(table.concat(parts, ", ")))
         end
+    elseif lower == "audit on" then
+        PF.Game.Audit.SetActive(true)
+        print("ProfessionForge: " .. L["Audit logging enabled"])
+    elseif lower == "audit off" then
+        PF.Game.Audit.SetActive(false)
+        print("ProfessionForge: " .. L["Audit logging disabled"])
     elseif lower == "audit clear" then
         PF.Game.Audit.Clear()
         print("ProfessionForge: " .. L["Audit log cleared"])
