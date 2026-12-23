@@ -4,9 +4,10 @@ local C = UI.colors
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
-local function paintMaterialBar(row, rowW)
+local function paintMaterialBar(row, rowW, force)
     local entry = row.value
     if not entry or entry.heading then
+        row._barW, row._barEntry = nil, nil
         for _, p in ipairs(row.parts) do p:Hide() end
         return
     end
@@ -15,6 +16,8 @@ local function paintMaterialBar(row, rowW)
         or (list and list.knownW and (list.knownW - (list.scrollable and 12 or 0)))
         or (row:GetWidth() or 0)
     local width = math.max(0, math.floor(rw - 28 - 6))
+    if not force and row._barW == width and row._barEntry == entry then return end
+    row._barW, row._barEntry = width, entry
     local x, left, need = 28, entry.need or 0, entry.need or 0
     local maxX = 28 + width
     for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0, entry.remote or 0 }) do
@@ -58,7 +61,9 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         row.cells = UI.MaterialCells(row)
         row.name = UI.Text(row)
         row.name:SetHeight(14)
-        row:SetScript("OnSizeChanged", function(self, w) paintMaterialBar(self, w) end)
+        row:SetScript("OnSizeChanged", function(self, w)
+            if not UI._moving then paintMaterialBar(self, w) end
+        end)
         row:SetScript("OnEnter", function(self)
             if self.value and self.value.item then UI.ShowReagentTooltip(self, self.value.item, self.value) end
         end)
@@ -89,7 +94,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         row.name:SetTextColor(unpack(entry.ready and not entry.isAlt and C.muted or C.text))
         local used = row.cells:Set(entry, 6)
         row.name:SetPoint("RIGHT", -used - 4, 0)
-        paintMaterialBar(row)
+        paintMaterialBar(row, nil, true)
         if entry.isAlt then
             row.mark:SetVertexColor(0.24, 0.20, 0.12, 0.14)
         elseif isStepReagent(entry.item) then
@@ -114,7 +119,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         if type(listW) == "number" and listW > 0 then self.knownW = listW end
         local rowW = self.knownW and (self.knownW - (self.scrollable and 12 or 0)) or nil
         for _, row in ipairs(self.rows) do
-            if row:IsShown() then paintMaterialBar(row, rowW) end
+            if row:IsShown() then paintMaterialBar(row, rowW, true) end
         end
     end
     return list

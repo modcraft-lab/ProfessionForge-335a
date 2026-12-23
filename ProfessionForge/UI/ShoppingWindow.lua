@@ -12,14 +12,13 @@ local FLAT = "Interface\\Buttons\\WHITE8X8"
 local window
 local openedHere -- the place that opened the window, so it closes together with that place
 local mode, planLine, planStage = "queue", nil, nil
-local lastW, lastH, lastTitleW = 0, 0, 0
+local lastW, lastH = 0, 0
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, math.floor((v or lo) + 0.5))) end
 
 local function updateTitle()
     if not window then return end
     local w = window:GetWidth() or DEF_W
-    lastTitleW = w
     local maxW = math.max(120, w - 56)
     if mode == "plan" and planLine then
         local profName = Locales.Name("professions", planLine)
@@ -34,20 +33,18 @@ local function updateTitle()
 end
 
 local function syncSize(force)
-    if not window then return end
+    if not window or (not force and UI._moving) then return end
     local w = math.floor((window:GetWidth() or DEF_W) + 0.5)
     local h = math.floor((window:GetHeight() or DEF_H) + 0.5)
     if not force and w == lastW and h == lastH then return end
-    local widthChanged = force or w ~= lastW
     lastW, lastH = w, h
-    if widthChanged then
-        local inner = math.max(240, w - 2 * G.margin - 16)
-        window.legend(inner)
-        if force or math.abs(w - lastTitleW) >= 10 then updateTitle() end
+    -- During live resize, anchored rows stretch natively in C++ and list:OnSizeChanged rebuilds only every 24 px;
+    -- defer legend/title font measurements and full SetValues until mouse release (force = true) for 0 stutter.
+    if force then
+        window.legend(math.max(240, w - 2 * G.margin - 16))
+        updateTitle()
+        if window.list.values then window.list:SetValues(window.list.values, true) end
     end
-    -- During live drag, window.list's own OnSizeChanged already redraws once per 24 px height step;
-    -- force-sync only on mouse release / reset to avoid duplicate per-pixel redraws.
-    if force and window.list.values then window.list:SetValues(window.list.values, true) end
 end
 
 local function currentRows()

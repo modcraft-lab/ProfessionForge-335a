@@ -553,9 +553,7 @@ function UI.RecipesView(parent)
         end
         qStrip:SetWidth(G.inner + extra)
         specChip:SetWidth(G.inner + extra)
-        legend(G.inner + extra - 8)
-        empty:SetWidth(G.inner + extra - 40)
-        if not dragging then list:Draw() end
+        if not dragging then legend(G.inner + extra - 8); empty:SetWidth(G.inner + extra - 40); list:Draw() end
     end
     empty:SetPoint("TOP", 0, -40)
     reset = UI.Button(list, G.half, resetAll)

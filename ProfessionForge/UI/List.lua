@@ -24,7 +24,8 @@ function UI.List(parent, create, fill, onClick)
     bar:GetThumbTexture():SetWidth(6)
     bar:GetThumbTexture():SetHeight(40)
 
-    local function visible() return math.max(0, math.floor(list:GetHeight() / ROW)) end
+    -- +0.5 guards exact multiples of ROW (e.g. 384 px at 90% scale) from sub-pixel jitter flipping visible() during window drags.
+    local function visible() return math.max(0, math.floor((list:GetHeight() + 0.5) / ROW)) end
 
     local function newRow(i)
         local row = CreateFrame("Button", nil, list)
@@ -89,8 +90,9 @@ function UI.List(parent, create, fill, onClick)
     end
 
     -- Only rebuild rows when vertical resizing actually changes the number of visible rows (every 24 px);
-    -- horizontal width changes stretch anchored rows natively in C++ with zero Lua redraw overhead.
+    -- skip completely while moving a window and let horizontal stretches run natively in C++.
     list:SetScript("OnSizeChanged", function(self)
+        if UI._moving then return end
         if visible() ~= self.lastShown then self:SetValues(self.values, true) end
     end)
     list:EnableMouseWheel(true)

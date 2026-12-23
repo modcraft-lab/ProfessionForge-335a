@@ -3,17 +3,32 @@ local Core = PF.Core
 
 -- The only OnUpdate in the addon. The frame is hidden while nothing is scheduled or animating, so idle cost is zero.
 local frame, jobs, frames = CreateFrame("Frame"), {}, {}
+local curFn, curElapsed
+local function runFrame() curFn(curElapsed) end
+local function runJob() curFn() end
 frame:Hide()
 frame:SetScript("OnUpdate", function(self, elapsed)
     local testMode = _G["PF_UNDER_TEST"] ~= nil
+    local err = not testMode and geterrorhandler() or nil
+    curElapsed = elapsed
     for _, run in pairs(frames) do
-        if testMode then run(elapsed) else xpcall(function() run(elapsed) end, geterrorhandler()) end
+        if testMode then
+            run(elapsed)
+        else
+            curFn = run
+            xpcall(runFrame, err)
+        end
     end
     local now = GetTime()
     for i = #jobs, 1, -1 do
         if jobs[i].at <= now then
             local job = table.remove(jobs, i)
-            if testMode then job.run() else xpcall(job.run, geterrorhandler()) end
+            if testMode then
+                job.run()
+            else
+                curFn = job.run
+                xpcall(runJob, err)
+            end
         end
     end
     if #jobs == 0 and not next(frames) then self:Hide() end
