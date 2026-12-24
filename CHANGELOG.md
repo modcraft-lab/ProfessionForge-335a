@@ -11,6 +11,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - **Make-or-buy forecast for levelling plans** (`Engine/Forecast.lua`, `Engine/Choice.lua`, `Engine/Levelling.lua`): the plan is built in passes. The first finds which intermediates (cloth bolts, inks, grinding stones, engineering parts) the route uses; the next one values a craft by what it saves later. Each missing intermediate is bought or crafted right before its step, whichever costs less, and the material list shows the raw goods.
 - **Prices through raw goods** (`Game/Prices.lua`, `Engine/Gather.lua`): pigments, prospected gems, bars, Primals, Eternals, greater essences and Dream Shards without an auction price are valued by herbs, ore or their smaller parts. It counts as a known price only when this character, an alt or the planned profession can do the work.
 - **Profit gauge for alternatives** (`Engine/Alternatives.lua`, `UI/PlanAlternatives.lua`): every alternative of a step has five bars, from much dearer to much cheaper than the recipe of the plan. The rating and the price column count what is still to be paid: reagents not owned anywhere, plus the recipe, minus the products sold to a merchant. Reagents and tradable recipe items in the bags, the bank, the mail and on other characters are free. The tooltip shows the sum line by line, and "+N alt." turns green when a cheaper recipe exists.
+- **Amount field in the queue** (`UI/QueuePanel.lua`, `Game/Queue.lua`): the amount of the selected entry can be typed (1 to 999). Enter or leaving the field applies it, Escape cancels. An amount below what is left of the running batch stops the batch.
+- **Faster amount steps** (`UI/RecipeDetails.lua`, `UI/QueuePanel.lua`): `-`, `+` and the mouse wheel over an amount field change it by 1, with Shift by 5, with Ctrl by 10.
 
 ### Changed
 
@@ -22,13 +24,14 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Choosing an amount while crafting by hand** (`UI/RecipeDetails.lua`, `UI/CraftStatus.lua`): another recipe keeps its slider and amount while the first one is crafted, and the repeat counter no longer overwrites a number being typed.
 - First Aid 410–450 in Wowhead mode had no recipe; the guide names Heavy Frostweave Bandage.
 - Market mode ordered most ready-made intermediates from the auction house even when crafting them cost less.
 - Plans started in the middle of a rank bracket no longer rely on intermediates from steps that were never done.
 - Recipe colours of characters with a racial skill bonus (+5, +10, +15) change that many points later.
 - Stock coverage of a step counts the intermediates that have to be crafted first.
 
-**Two new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
+**Four new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
 
 ---
 

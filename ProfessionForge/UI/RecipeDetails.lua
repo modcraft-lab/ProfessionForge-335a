@@ -9,6 +9,19 @@ function UI.ItemName(item)
     return Locales.MatchesClient() and GetItemInfo(item) or Locales.Name("items", item)
 end
 
+-- Buttons and the wheel change an amount by 1, with Shift by 5, with Ctrl by 10. direction: 1 or -1.
+function UI.Step(direction)
+    return direction * (IsControlKeyDown() and 10 or IsShiftKeyDown() and 5 or 1)
+end
+
+-- box: from UI.EditBox. The panel around it is a little larger and takes the wheel too.
+function UI.StepByWheel(box, onStep)
+    for _, part in ipairs({ box, box.panel }) do
+        part:EnableMouseWheel(true)
+        part:SetScript("OnMouseWheel", function(_, delta) onStep(UI.Step(delta)) end)
+    end
+end
+
 local function requirements(id)
     local out = {}
     local categories, items = Recipes.Tools(id)
@@ -26,7 +39,7 @@ local function CraftBar(view, onAmount)
     local TradeSkill, Queue = PF.Game.TradeSkill, PF.Game.Queue
     -- limit: crafts from the bags. top: the end of the slider and "Max", with every other place and crafted reagents:
     -- the queue accepts it and tells what to bring.
-    local recipe, limit, top, opens = nil, 0, 1, false
+    local recipe, limit, top, opens, knows = nil, 0, 1, false, false
 
     local amount, slider, create
     local createName = ""
@@ -41,14 +54,15 @@ local function CraftBar(view, onAmount)
         onAmount(get())
     end
 
-    local less = UI.Button(view, SIDE, function() set(get() - 1) end)
+    local less = UI.Button(view, SIDE, function() set(get() + UI.Step(-1)) end)
     less.label:SetText("-")
     less:SetPoint("BOTTOMLEFT", G.margin, G.upper)
     amount = UI.EditBox(view, G.half - 2 * (SIDE + G.space), follow)
     amount:SetNumeric(true)
     amount:SetJustifyH("CENTER")
     amount.panel:SetPoint("LEFT", less, "RIGHT", G.space, 0)
-    local more = UI.Button(view, SIDE, function() set(get() + 1) end)
+    UI.StepByWheel(amount, function(by) if knows then set(get() + by) end end)
+    local more = UI.Button(view, SIDE, function() set(get() + UI.Step(1)) end)
     more.label:SetText("+")
     more:SetPoint("LEFT", amount.panel, "RIGHT", G.space, 0)
     local max = UI.Button(view, G.half, function() set(top) end)
@@ -79,7 +93,7 @@ local function CraftBar(view, onAmount)
     end)
     slider = UI.Slider(view, G.inner, set)
     slider:SetPoint("BOTTOMLEFT", G.margin, G.slider)
-    -- While crafting by hand the progress takes the place of the slider.
+    -- While the shown recipe is crafted by hand the progress takes the place of the slider.
     local progress = UI.CraftBar(view, true)
     progress:SetPoint("BOTTOMLEFT", G.margin, G.slider - 1)
     local status = UI.Status(view, G.raise)
@@ -89,7 +103,8 @@ local function CraftBar(view, onAmount)
     -- sources: from Bags.Sources. detail: optional Bags.Breakdown for vendor/sub-craft status context.
     function bar:SetRecipe(id, sources, detail)
         local line = Recipes.Profession(id)
-        local learned, knows = TradeSkill.Learned()[line], TradeSkill.Knows(id)
+        local learned = TradeSkill.Learned()[line]
+        knows = TradeSkill.Knows(id)
         local crafting = Queue.IsCrafting()
         local byHand = crafting and Queue.Batch().byHand
         opens = learned and TradeSkill.Current() ~= line or false
@@ -125,24 +140,27 @@ local function CraftBar(view, onAmount)
             end
         end
         local text, color = UI.CraftStatus(true, id)
-        UI.Toggle(slider, not progress:Refresh())
+        UI.Toggle(slider, not progress:Refresh(id))
         status:SetText(byHand and text or why or text or "")
         status:SetTextColor(unpack((byHand or not why) and color or C.short))
         createName = byHand and L["Stop"] or opens and L["Open profession"] or Recipes.IsEnchant(id) and L["Enchant"] or L["Create"]
         if byHand or opens or Recipes.IsEnchant(id) then limit = 0 end -- these names stay as they are
-        if another then amount:SetText("1") end
+        if another and not amount:HasFocus() then amount:SetText("1") end
         follow()
         create:SetUsable(byHand or not why)
         stopOverlay:SetShownSafe(byHand)
         max.label:SetText(L["Max: %d"]:format(math.min(sources.total, 999)))
         toQueue.label:SetText(L["To queue"])
+        less.hint = L["Shift: ±5, Ctrl: ±10"]
+        more.hint = less.hint
         for _, part in ipairs({ less, more, max, toQueue }) do part:SetUsable(knows) end
         slider:SetUsable(knows and top > 1)
     end
 
     PF.Core.On("REPEAT_CHANGED", function(left)
         local batch = Queue.Batch()
-        if left > 0 and batch and batch.byHand then amount:SetText(tostring(left)) end
+        local here = batch and batch.byHand and batch.recipe == recipe
+        if left > 0 and here and not amount:HasFocus() then amount:SetText(tostring(left)) end
     end)
     return bar
 end

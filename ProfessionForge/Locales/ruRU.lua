@@ -221,6 +221,7 @@ PF.Locales.strings.ruRU = {
     ["Russian"] = "Русский",
     ["Search by recipe or reagent"] = "Поиск по рецепту или реагенту",
     ["Settings"] = "Настройки",
+    ["Shift: ±5, Ctrl: ±10"] = "Shift: ±5, Ctrl: ±10",
     ["Shopping list"] = "Список закупок",
     ["Shopping list at merchants"] = "Список закупок у торговцев",
     ["Shopping list at the auction house"] = "Список закупок на аукционе",

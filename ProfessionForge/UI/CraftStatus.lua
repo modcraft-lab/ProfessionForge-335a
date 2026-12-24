@@ -184,9 +184,9 @@ function UI.CraftBar(parent, byHand)
         end
     end
 
-    -- Shows or hides the bar; true while it is shown.
-    function bar:Refresh()
-        local shown = crafting(byHand)
+    -- Shows or hides the bar; true while it is shown. recipe: optional, only while this recipe is being crafted.
+    function bar:Refresh(recipe)
+        local shown = crafting(byHand) and (not recipe or Queue.Batch().recipe == recipe)
         UI.Toggle(self, shown)
         if shown then
             self:Update()

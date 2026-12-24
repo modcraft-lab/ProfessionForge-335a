@@ -178,6 +178,19 @@ function Widget:SetValue(value)
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
 end
 function Widget:GetValue() return self.value or 0 end
+-- One field at a time has the keyboard; Client.focus is that field.
+function Widget:HasFocus() return Client.focus == self end
+function Widget:SetFocus()
+    if Client.focus == self then return end
+    if Client.focus then Client.focus:ClearFocus() end
+    Client.focus = self
+    if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+end
+function Widget:ClearFocus()
+    if Client.focus ~= self then return end
+    Client.focus = nil
+    if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+end
 function Widget:HookScript(name, f)
     local before = self.scripts[name]
     self.scripts[name] = function(...)
@@ -379,6 +392,9 @@ end
 function GetMerchantItemMaxStack() return 20 end
 BuyMerchantItem = record("buy")
 
+-- Client.shift and Client.ctrl are true while the key is held.
+function IsShiftKeyDown() return Client.shift end
+function IsControlKeyDown() return Client.ctrl end
 -- Client.modifier = "CHATLINK" or "DRESSUP" while a key is held; Client.chatOpen when the chat has an edit box open.
 function IsModifiedClick(kind) return Client.modifier == kind end
 HandleModifiedItemClick, ChatFrame_OpenChat = record("item link"), record("open chat")
