@@ -4679,5 +4679,142 @@ test("market mode: a recipe from the auction house or a merchant with a few of t
     end)
 end)
 
+test("bags changed on one account reach the other at once: one short message, ahead of the queue, without a digest round", function()
+    local Sync, Storage, Codec = PF.Game.Sync, PF.Game.Storage, PF.Game.SyncCodec
+    local STONE, GEM = 2840, 3576
+    local bags, slots, friends, guild, trainer = Client.bags, Client.slots, Client.friends, Client.guild, Client.trainer
+    local records = ProfessionForgeDB.characters.Realm
+    local side = Codec.FactionCode(UnitFactionGroup("player"))
+    local function change(amounts)
+        for item, amount in pairs(amounts) do Client.bags[item] = amount end
+        Client.slots = { [0] = {} }
+        for item, amount in pairs(Client.bags) do
+            if amount > 0 then table.insert(Client.slots[0], { item, amount }) end
+        end
+        Client.Fire("BAG_UPDATE", 0)
+    end
+    local function wait(seconds) for _ = 1, seconds * 10 do Client.Wait(0.1) end end
+    local function sent(kind)
+        local out = {}
+        for _, m in ipairs(Client.addonMessages) do
+            local body = m.msg:match("^M;[^;]+;1;%d+;(.*)$")
+            if body and body:sub(1, #kind + 1) == kind .. ";" then table.insert(out, body) end
+        end
+        return out
+    end
+    local id = 0
+    local function receive(payload, sender)
+        id = id + 1
+        Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;t" .. id .. ";1;1;" .. payload, "WHISPER", sender or "TradePeer")
+    end
+    local function delta(from, to, list)
+        return table.concat({ "I", "TradePeer", side, Codec.To36(from), Codec.To36(to), list, Codec.EncodeProfs({ [755] = { 77, 150 } }) }, ";")
+    end
+    local function entry(item, amount) return Codec.To36(item) .. ":" .. Codec.To36(amount) end
+
+    Client.bags, Client.friends, Client.guild = {}, { { "TradePeer", true } }, {}
+    change({ [STONE] = 12, [GEM] = 5 })
+    slash("sync add TradePeer")
+    wait(60)
+    equal(Sync.QueueSize(), 0, "quiet before the trade")
+
+    -- The giver: the other account knows within a second.
+    wipe(Client.addonMessages)
+    local before = records.Hero.seen
+    change({ [STONE] = 2, [GEM] = 0 })
+    wait(1)
+    local out = sent("I")
+    equal(#out, 1, "one message about the changed bags")
+    local from, to, list = out[1]:match("^I;Hero;" .. side .. ";([^;]+);([^;]+);([^;]*);")
+    assert(Codec.From36(from) <= before and Codec.From36(to) == records.Hero.seen, "the message says which copy it changes")
+    assert(list == entry(STONE, 2) .. "," .. entry(GEM, 0) or list == entry(GEM, 0) .. "," .. entry(STONE, 2), "only what changed, also what is gone: " .. list)
+
+    -- Nothing changed: nothing is sent, and the record does not look newer than the copies of it.
+    wait(20)
+    wipe(Client.addonMessages)
+    local seen = records.Hero.seen
+    Client.Fire("BAG_UPDATE", 0)
+    wait(10)
+    equal(#Client.addonMessages, 0, "no messages without a change")
+    equal(records.Hero.seen, seen, "and no newer record")
+
+    -- A burst is merged, and the messages follow each other without a gap.
+    for amount = 3, 12 do
+        change({ [STONE] = amount })
+        wait(0.6)
+    end
+    wait(4)
+    out = sent("I")
+    assert(#out >= 2 and #out <= 4, "a burst of ten changes is merged: " .. #out)
+    local last = seen
+    for _, body in ipairs(out) do
+        local a, b = body:match("^I;Hero;[^;]*;([^;]+);([^;]+);")
+        assert(Codec.From36(a) <= last and Codec.From36(b) > last, "each message continues the one before")
+        last = Codec.From36(b)
+    end
+    assert(out[#out]:find(entry(STONE, 12), 1, true), "the last one has the final amount")
+
+    -- The receiver: the amounts of the giver change in the open window at once.
+    local now = time()
+    receive(table.concat({ "C", "TradePeer", side, Codec.To36(now - 50), "0", entry(STONE, 12) .. "," .. entry(GEM, 3), "", "" }, ";"))
+    local stone, gem = Storage.RemoteElsewhere(STONE), Storage.RemoteElsewhere(GEM)
+    receive(delta(now - 55, now - 40, entry(STONE, 2) .. "," .. entry(GEM, 0)))
+    equal(Storage.RemoteElsewhere(STONE), stone - 10, "given away: no longer counted for the giver")
+    equal(Storage.RemoteElsewhere(GEM), gem - 3, "all given away")
+    equal(records.TradePeer.professions[755][1], 77, "the skill arrives with the bags")
+    equal(PF.Game.Bags.PhysicalAmounts(STONE).remote, stone - 10, "and the window counts the same")
+    receive(delta(now - 55, now - 45, entry(STONE, 99)))
+    receive(delta(now - 40, now - 30, entry(STONE, 99)), "Stranger")
+    equal(Storage.RemoteElsewhere(STONE), stone - 10, "an older message and a stranger change nothing")
+
+    -- An older copy than the message continues is not patched: the full record is asked for.
+    wait(20)
+    wipe(Client.addonMessages)
+    receive(delta(now - 20, now - 10, entry(STONE, 1)))
+    equal(Storage.RemoteElsewhere(STONE), stone - 10, "a message with a gap before it is not applied")
+    wait(1)
+    equal(#sent("D1"), 1, "the full record is asked for instead")
+
+    -- A long transfer in the queue does not hold the message up.
+    wait(20)
+    local many, n = {}, 0
+    for item in pairs(PF.Data.items) do
+        n = n + 1
+        if n <= 300 then many[item] = 5 end
+    end
+    records.BigAlt = { faction = UnitFactionGroup("player"), items = many, mail = {}, professions = {}, seen = now, mailSeen = 0, remote = true }
+    receive("D1;" .. side .. ";0;")
+    assert(Sync.QueueSize() > 5, "a long transfer waits")
+    wipe(Client.addonMessages)
+    change({ [STONE] = 7 })
+    wait(1.2)
+    equal(#sent("I"), 1, "the changed bags go first")
+    assert(Sync.QueueSize() > 0, "while the transfer is still going on")
+    records.BigAlt = nil
+    wait(60)
+
+    -- A trade proves that the partner is online, also when no list of the client shows it.
+    Client.friends = {}
+    Client.Fire("FRIENDLIST_UPDATE")
+    wait(130)
+    wipe(Client.addonMessages)
+    change({ [STONE] = 8 })
+    wait(2)
+    equal(#sent("I"), 0, "nobody is known to be online")
+    Client.trainer = { name = "TradePeer" }
+    Client.Fire("TRADE_SHOW")
+    wait(4)
+    change({ [STONE] = 1 })
+    wait(1)
+    equal(#sent("I"), 1, "the partner of a trade gets the message")
+
+    slash("sync remove TradePeer")
+    records.TradePeer = nil
+    Client.bags, Client.slots, Client.friends, Client.guild, Client.trainer = bags, slots, friends, guild, trainer
+    Client.Fire("BAG_UPDATE", 0)
+    wait(2)
+    Storage.Invalidate()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

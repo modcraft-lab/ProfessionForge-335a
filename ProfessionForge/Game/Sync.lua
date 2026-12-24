@@ -1,5 +1,9 @@
 local _, PF = ...
 local Core, Storage, Prices = PF.Core, PF.Game.Storage, PF.Game.Prices
+local Codec = PF.Game.SyncCodec
+local to36, from36, factionCode, factionFromCode = Codec.To36, Codec.From36, Codec.FactionCode, Codec.FactionFromCode
+local splitUtf8, encodeMap, decodeMap = Codec.SplitUtf8, Codec.EncodeMap, Codec.DecodeMap
+local encodeProfs, decodeProfs = Codec.EncodeProfs, Codec.DecodeProfs
 PF.Game.Sync = {}
 local Sync = PF.Game.Sync
 
@@ -11,6 +15,7 @@ local DIGEST_COOLDOWN = 15    -- seconds before replying to another digest from 
 local HELLO_COOLDOWN = 300    -- seconds between guild/party/raid presence pings (never spam)
 local ROSTER_COOLDOWN = 10    -- minimum seconds between ShowFriends/GuildRoster refreshes
 local SEEN_TTL = 120          -- seconds an inbound addon message proves a peer is online
+local ITEMS_INTERVAL = 3      -- seconds between messages about changed bags, so looting and crafting do not flood the queue
 local INBOX_TTL = 60          -- seconds before dropping incomplete multi-chunk buffers
 
 local fold = Storage.Fold
@@ -18,41 +23,6 @@ local fold = Storage.Fold
 local function shortName(sender)
     if not sender then return "" end
     return (sender:match("^([^%-]+)") or sender):match("^%s*(.-)%s*$")
-end
-
-local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
-local function to36(n)
-    n = math.floor(tonumber(n) or 0)
-    if n <= 0 then return "0" end
-    local out = {}
-    while n > 0 do
-        local r = n % 36
-        table.insert(out, 1, DIGITS:sub(r + 1, r + 1))
-        n = math.floor(n / 36)
-    end
-    return table.concat(out)
-end
-local function from36(s) return tonumber(s or "", 36) or 0 end
-local function factionCode(f) return f == "Alliance" and "A" or f == "Horde" and "H" or "" end
-local function factionFromCode(c) return c == "A" and "Alliance" or c == "H" and "Horde" or nil end
-
--- Splits a UTF-8 string into chunks of at most `limit` bytes without cutting mid-character.
-local function splitUtf8(text, limit)
-    local chunks, i, len = {}, 1, #text
-    if len == 0 then return { "" } end
-    while i <= len do
-        local j = math.min(len, i + limit - 1)
-        if j < len then
-            -- Back up while next byte is a UTF-8 continuation byte (0x80..0xBF).
-            while j >= i and text:byte(j + 1) >= 128 and text:byte(j + 1) < 192 do
-                j = j - 1
-            end
-            if j < i then j = math.min(len, i + limit - 1) end
-        end
-        table.insert(chunks, text:sub(i, j))
-        i = j + 1
-    end
-    return chunks
 end
 
 local function peerTable()
@@ -187,7 +157,8 @@ drain = function()
     end
 end
 
-local function enqueueWhisper(target, payload, dedup)
+-- urgent: goes ahead of everything that is not, because a price list alone can take a minute to send.
+local function enqueueWhisper(target, payload, dedup, urgent)
     local key = fold(shortName(target))
     if not Sync.IsTrusted(target) or not isPeerOnline(key) then return false end
     local tag = dedup and (key .. ":" .. dedup) or nil
@@ -197,49 +168,20 @@ local function enqueueWhisper(target, payload, dedup)
     local msgId = sessionPrefix .. to36(nextMsgId)
     local parts = splitUtf8(payload, MAX_CHUNK)
     local tot = #parts
+    local at = #outbox + 1
+    if urgent then
+        at = 1
+        while outbox[at] and outbox[at].urgent do at = at + 1 end
+    end
     for i, chunk in ipairs(parts) do
         local wire = "M;" .. msgId .. ";" .. i .. ";" .. tot .. ";" .. chunk
-        table.insert(outbox, {
+        table.insert(outbox, at + i - 1, {
             channel = "WHISPER", target = shortName(target), key = key,
-            text = wire, dedup = tag, last = (i == tot),
+            text = wire, dedup = tag, last = (i == tot), urgent = urgent,
         })
     end
     scheduleDrain(0.05)
     return true
-end
-
-local function encodeMap(map)
-    local parts = {}
-    for k, v in pairs(map or {}) do if v and v > 0 then table.insert(parts, to36(k) .. ":" .. to36(v)) end end
-    return table.concat(parts, ",")
-end
-
-local function decodeMap(text)
-    local out = {}
-    for k, v in (text or ""):gmatch("([^,:]+):([^,:]+)") do
-        local id, qty = from36(k), from36(v)
-        if id > 0 and qty > 0 then out[id] = qty end
-    end
-    return out
-end
-
-local function encodeProfs(profs)
-    local parts = {}
-    for line, pair in pairs(profs or {}) do
-        if pair and pair[1] and pair[1] > 0 then
-            table.insert(parts, to36(line) .. ":" .. to36(pair[1]) .. ":" .. to36(pair[2] or 75))
-        end
-    end
-    return table.concat(parts, ",")
-end
-
-local function decodeProfs(text)
-    local out = {}
-    for l, s, m in (text or ""):gmatch("([^,:]+):([^,:]+):([^,:]+)") do
-        local line, skill, max = from36(l), from36(s), from36(m)
-        if line > 0 and skill > 0 then out[line] = { skill, max > 0 and max or 75 } end
-    end
-    return out
 end
 
 local function buildDigest(kind)
@@ -290,6 +232,37 @@ local function sendDigestTo(target, kind)
     if kind == "D1" and digestSentAt[key] and (now - digestSentAt[key]) < DIGEST_COOLDOWN then return end
     if enqueueWhisper(target, buildDigest(kind), kind) then
         digestSentAt[key] = now
+    end
+end
+
+-- What changed in the own bags goes out at once in one short message; the digest round would take many seconds.
+local unsent, unsentFrom
+local lastItemsAt = -ITEMS_INTERVAL
+local function sendItems()
+    lastItemsAt = GetTime()
+    local own = Storage.RealmCharacters()[UnitName("player")]
+    local parts = {}
+    for item, amount in pairs(unsent) do table.insert(parts, to36(item) .. ":" .. to36(amount)) end
+    local payload = table.concat({
+        "I", UnitName("player"), factionCode(own.faction), to36(unsentFrom), to36(own.seen),
+        table.concat(parts, ","), encodeProfs(own.professions),
+    }, ";")
+    unsent, unsentFrom = nil, nil
+    scanRoster()
+    for key, display in pairs(peerTable() or {}) do
+        enqueueWhisper(rosterOnline[key] or display, payload, nil, true)
+    end
+end
+
+local function handleItems(sender, rest)
+    local name, fCode, fromStr, toStr, list, profs = rest:match("^([^;]+);([^;]*);([^;]*);([^;]*);([^;]*);(.*)$")
+    if not name then return end
+    local items = {}
+    for id, amount in list:gmatch("([^,:]+):([^,:]+)") do items[from36(id)] = from36(amount) end
+    local from, to = from36(fromStr), from36(toStr)
+    if not Storage.PatchRemote(name, factionFromCode(fCode), from, to, items, decodeProfs(profs)) then
+        digestSentAt[fold(sender)] = nil
+        sendDigestTo(sender, "D1")
     end
 end
 
@@ -348,6 +321,8 @@ local function processPayload(sender, payload)
         handleDigest(sender, kind, rest)
     elseif kind == "C" then
         handleCharacter(sender, rest)
+    elseif kind == "I" then
+        handleItems(sender, rest)
     elseif kind == "P" then
         handlePrices(sender, rest)
     elseif kind == "H" then
@@ -584,6 +559,21 @@ Core.OnEvent("PLAYER_ENTERING_WORLD", function()
         Sync.RequestRoster()
         Sync.Now(false)
     end)
+end)
+-- Whoever trades with us is online, also without a common guild, group or friend list.
+Core.OnEvent("TRADE_SHOW", function()
+    local partner = shortName(UnitName("npc"))
+    if not Sync.IsTrusted(partner) then return end
+    local key = fold(partner)
+    rosterOffline[key], seenOnline[key] = nil, GetTime()
+    sendDigestTo(partner, "D1")
+end)
+Core.On("OWN_ITEMS_CHANGED", function(items, from)
+    local peers = peerTable()
+    if not peers or next(peers) == nil then return end
+    unsent, unsentFrom = unsent or {}, unsentFrom or from
+    for item, amount in pairs(items) do unsent[item] = amount end
+    Core.Debounce("sync_items", math.max(0, lastItemsAt + ITEMS_INTERVAL - GetTime()), sendItems)
 end)
 Core.On("STORAGE_CHANGED", function()
     Core.Debounce("sync_push", 5, function() Sync.Now(false) end)

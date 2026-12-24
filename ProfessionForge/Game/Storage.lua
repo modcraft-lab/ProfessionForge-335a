@@ -30,6 +30,7 @@ local localCache   -- [item] = amount on same-account alts + own mail; nil: coun
 local remoteCache  -- [item] = amount on synced other-account characters + their mail; nil: count again
 local trackedItems, trackedSet, skillByName
 local dirty, dirtyFull = false, false
+local changedAt    -- own.seen of the last change of own.items: every copy seen since then has the same items
 
 -- Case folding for matching syncPeers keys without depending on Locales/.
 local CYR = { [string.char(208, 129)] = string.char(208, 181), [string.char(209, 145)] = string.char(208, 181) }
@@ -254,6 +255,26 @@ function Storage.Forget(name)
     return true
 end
 
+-- Applies { [item] = amount, 0 when none is left } and the professions to a synced character. The copy here must be as of `from` or later.
+-- Returns false when it is older, so that the caller asks for the full record.
+function Storage.PatchRemote(name, faction, from, to, items, professions)
+    if not own or name == UnitName("player") or faction ~= own.faction then return true end
+    local cur = Core.account.characters[GetRealmName()][name]
+    if cur and (cur.localAccount or (cur.seen or 0) >= to) or to > time() + MAX_FUTURE then return true end
+    if not cur or not cur.remote or (cur.seen or 0) < from then return false end
+    for item, amount in pairs(items) do cur.items[item] = amount > 0 and amount or nil end
+    cur.seen, cur.professions = to, professions
+    localCache, remoteCache = nil, nil
+    Core.Emit("STORAGE_CHANGED")
+    return true
+end
+
+-- Two saves within one second still need different times, or other accounts take the second one for known.
+local function stamp()
+    local now, last = time(), own.seen or 0
+    own.seen = last >= now and last - now < 10 and last + 1 or now
+end
+
 -- Records all learned crafting and gathering professions via GetSkillLineInfo plus cached trade states.
 -- Only prunes removed professions when no skill header is collapsed (collapsed headers hide skills from GetSkillLineInfo).
 local function rememberProfessions()
@@ -306,7 +327,7 @@ local function rememberProfessions()
         end
     end
     if changed then
-        own.seen = time()
+        stamp()
         Core.Emit("STORAGE_CHANGED")
     end
 end
@@ -315,7 +336,7 @@ end
 -- Incremental scan only checks reagents currently in bags plus previously recorded items (~50-100 items, ~15x faster).
 local function rememberItems(full)
     if not own then return end
-    local bagSlots = GetContainerNumSlots(0) or 0
+    local bagSlots, delta = GetContainerNumSlots(0) or 0, {}
     if not full and bagSlots > 0 and own.seen then
         local check, _, set = {}, tracked()
         for item in pairs(own.items) do check[item] = true end
@@ -327,7 +348,7 @@ local function rememberItems(full)
         end
         for item in pairs(check) do
             local amount = GetItemCount(item, true)
-            own.items[item] = amount > 0 and amount or nil
+            if amount ~= (own.items[item] or 0) then delta[item] = amount end
         end
     else
         local fresh, count = {}, 0
@@ -343,10 +364,20 @@ local function rememberItems(full)
             dirty, dirtyFull = false, false
             return
         end
-        own.items = fresh
+        for item, amount in pairs(fresh) do
+            if own.items[item] ~= amount then delta[item] = amount end
+        end
+        for item in pairs(own.items) do
+            if not fresh[item] then delta[item] = 0 end
+        end
     end
-    own.seen = time()
     dirty, dirtyFull = false, false
+    local from, changed = changedAt, next(delta) ~= nil
+    if not changed and not full and own.seen then return end
+    for item, amount in pairs(delta) do own.items[item] = amount > 0 and amount or nil end
+    stamp()
+    if changed or not from then changedAt = own.seen end
+    if changed and from then Core.Emit("OWN_ITEMS_CHANGED", delta, from) end
 end
 
 local function scheduleSave(full)
@@ -355,7 +386,7 @@ local function scheduleSave(full)
         dirty = true
         return
     end
-    Core.Debounce("storage", 1, function()
+    Core.Debounce("storage", 0.3, function()
         if InCombatLockdown() then dirty = true; return end
         rememberItems(dirtyFull)
     end)

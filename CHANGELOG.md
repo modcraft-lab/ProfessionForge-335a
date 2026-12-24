@@ -6,6 +6,10 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reagents given to a character on another account are no longer counted twice** (`Game/Sync.lua`, `Game/SyncCodec.lua`, `Game/Storage.lua`): a change of the bags did not start an exchange between accounts, so the other window kept the old amounts until a friend, guild or group event. Now the changed amounts go to the trusted characters online in one short message about a second later, and the open window updates by itself. An open trade also counts as proof that the partner is online. Both accounts need this version.
+
 ---
 
 ## [1.1.0] - 2026-12-24
