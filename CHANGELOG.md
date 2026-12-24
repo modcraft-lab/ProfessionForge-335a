@@ -6,6 +6,10 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+---
+
+## [1.1.0] - 2026-12-24
+
 ### Added
 
 - **Make-or-buy forecast for levelling plans** (`Engine/Forecast.lua`, `Engine/Choice.lua`, `Engine/Levelling.lua`): the plan is built in passes. The first finds which intermediates (cloth bolts, inks, grinding stones, engineering parts) the route uses; the next one values a craft by what it saves later. Each missing intermediate is bought or crafted right before its step, whichever costs less, and the material list shows the raw goods.
@@ -13,7 +17,6 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - **Profit gauge for alternatives** (`Engine/Alternatives.lua`, `UI/PlanAlternatives.lua`): every alternative of a step has five bars, from much dearer to much cheaper than the recipe of the plan. The rating and the price column count what is still to be paid: reagents not owned anywhere, plus the recipe, minus the products sold to a merchant. Reagents and tradable recipe items in the bags, the bank, the mail and on other characters are free. The tooltip shows the sum line by line, and "+N alt." turns green when a cheaper recipe exists.
 - **Amount field in the queue** (`UI/QueuePanel.lua`, `Game/Queue.lua`): the amount of the selected entry can be typed (1 to 999). Enter or leaving the field applies it, Escape cancels. An amount below what is left of the running batch stops the batch.
 - **Faster amount steps** (`UI/RecipeDetails.lua`, `UI/QueuePanel.lua`): `-`, `+` and the mouse wheel over an amount field change it by 1, with Shift by 5, with Ctrl by 10.
-
 - **Alternatives count everything the player can use** (`Engine/Alternatives.lua`, `Game/Prices.lua`, `Game/Learning.lua`): own herbs, ore, Motes, Crystallized elements and lesser essences count as what they become when this character or an alt can do the work, and own raw goods for a missing intermediate count too. Recipes sold only at the auction house or by a merchant with a few copies are offered with their price. The tooltip also says when the product sells at the auction with a profit.
 
 ### Changed
@@ -38,7 +41,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - Recipe colours of characters with a racial skill bonus (+5, +10, +15) change that many points later.
 - Stock coverage of a step counts the intermediates that have to be crafted first.
 
-**Four new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
+**Five new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
 
 ---
 

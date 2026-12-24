@@ -3,7 +3,7 @@
 ## Notes: Profession recipes, crafting queue, missing recipes and leveling for 3.3.5a
 ## Notes-ruRU: Рецепты профессий, очередь, недостающие рецепты и прокачка для 3.3.5a
 ## Author: modcraft-lab
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: ProfessionForgeDB
 ## SavedVariablesPerCharacter: ProfessionForgeCharDB
 
