@@ -32,6 +32,10 @@ Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556
 | :---: | :---: |
 | ![Craft and Queue](docs/screenshots/02-craft-queue.jpg) | ![Leveling with alternatives](docs/screenshots/07-levelling-alternatives.jpg) |
 
+| Profit gauge of an alternative: bars and the price breakdown |
+| :---: |
+| ![Profit gauge](docs/screenshots/18-levelling-profit-gauge.jpg) |
+
 | Cooking `+ Fishing` synergy | Gathering 1–450 (farming zones & paired professions) |
 | :---: | :---: |
 | ![Cooking + Fishing](docs/screenshots/08-levelling-cooking-fishing.jpg) | ![Fishing 1-450](docs/screenshots/09-gathering-fishing.jpg) |
@@ -55,7 +59,7 @@ Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556
 | :---: | :---: |
 | ![Queue and shopping](docs/screenshots/05-queue-shopping.jpg) | ![Cooldown tooltip](docs/screenshots/03-cooldown-tooltip.jpg) |
 
-Full 17-screenshot index: [`docs/screenshots/`](docs/screenshots/README.md).
+Full 18-screenshot index: [`docs/screenshots/`](docs/screenshots/README.md).
 </details>
 
 ---

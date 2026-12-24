@@ -32,6 +32,10 @@
 | :---: | :---: |
 | ![Крафт і черга](docs/screenshots/02-craft-queue.jpg) | ![Прокачка з альтернативами](docs/screenshots/07-levelling-alternatives.jpg) |
 
+| Вигідність альтернативи: стовпчики й розклад ціни в підказці |
+| :---: |
+| ![Вигідність альтернатив](docs/screenshots/18-levelling-profit-gauge.jpg) |
+
 | Синергія Кулінарії `+ Fishing` | Прокачка збиральної професії (зони й парні профи) |
 | :---: | :---: |
 | ![Кулінарія + Рибальство](docs/screenshots/08-levelling-cooking-fishing.jpg) | ![Рибальство 1-450](docs/screenshots/09-gathering-fishing.jpg) |
@@ -55,7 +59,7 @@
 | :---: | :---: |
 | ![Черга і закупки](docs/screenshots/05-queue-shopping.jpg) | ![Готовий КД](docs/screenshots/03-cooldown-tooltip.jpg) |
 
-Усі 17 скріншотів: [`docs/screenshots/`](docs/screenshots/README.md).
+Усі 18 скріншотів: [`docs/screenshots/`](docs/screenshots/README.md).
 </details>
 
 ---
