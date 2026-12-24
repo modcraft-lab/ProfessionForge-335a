@@ -28,6 +28,7 @@ Engine\Sources.lua
 Engine\Guides.lua
 Engine\Forecast.lua
 Engine\Choice.lua
+Engine\Alternatives.lua
 Engine\Levelling.lua
 Engine\Gather.lua
 Engine\Specs.lua
@@ -53,6 +54,7 @@ UI\WhereToLearn.lua
 UI\RecipeDetails.lua
 UI\RecipesView.lua
 UI\QueuePanel.lua
+UI\PlanAlternatives.lua
 UI\SkillRuler.lua
 UI\GatherView.lua
 UI\PlanDetails.lua

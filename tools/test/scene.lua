@@ -187,6 +187,24 @@ local scenes = {
             target.parent.scripts.OnClick(target.parent, "LeftButton")
         end
     end,
+    plan_profit = function() -- the guide's ring at 400-420 and its alternatives, with reagents for 20 of 24 rings in the bank
+        _G.TSMAPI = { GetItemValue = function(_, link)
+            local item = PF.Data.items[tonumber(link:match("%d+"))]
+            local id = tonumber(link:match("%d+"))
+            return item and math.max(3000, (item[8] or 0) * (4 + id * 7919 % 12))
+        end }
+        ProfessionForgeCharDB.trades[JEWELCRAFTING] = { rank = 395, max = 450, known = {} }
+        for item, count in PF.Engine.Recipes.Reagents(58145) do Client.bank[item] = count * 20 end
+        Client.Fire("BANKFRAME_OPENED")
+        Client.Fire("BANKFRAME_CLOSED")
+        PF.Core.SetOption("planMode", "wowhead")
+        PF.Core.SetOption("planUseStock", false)
+        PF.Game.Plan.Forget()
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(JEWELCRAFTING)
+        local target = Client.Visible("400–420")
+        target.parent.scripts.OnClick(target.parent, "LeftButton")
+    end,
     shopping = function() press("Shopping list") end,
 }
 function Scene(name)

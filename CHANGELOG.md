@@ -10,15 +10,19 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 - **Make-or-buy forecast for levelling plans** (`Engine/Forecast.lua`, `Engine/Choice.lua`, `Engine/Levelling.lua`): the plan is built in passes. The first finds which intermediates (cloth bolts, inks, grinding stones, engineering parts) the route uses; the next one values a craft by what it saves later. Each missing intermediate is bought or crafted right before its step, whichever costs less, and the material list shows the raw goods.
 - **Prices through raw goods** (`Game/Prices.lua`, `Engine/Gather.lua`): pigments, prospected gems, bars, Primals, Eternals, greater essences and Dream Shards without an auction price are valued by herbs, ore or their smaller parts. It counts as a known price only when this character, an alt or the planned profession can do the work.
+- **Profit gauge for alternatives** (`Engine/Alternatives.lua`, `UI/PlanAlternatives.lua`): every alternative of a step has five bars, from much dearer to much cheaper than the recipe of the plan. The rating and the price column count what is still to be paid: reagents not owned anywhere, plus the recipe, minus the products sold to a merchant. Reagents and tradable recipe items in the bags, the bank, the mail and on other characters are free. The tooltip shows the sum line by line, and "+N alt." turns green when a cheaper recipe exists.
 
 ### Changed
 
-- **Wowhead mode:** a step takes the recipe the guide names, unless own reagents of another one are at hand and stock counts, or the recipe is excluded. Groups of equal recipes (gem cuts, glyphs, flasks, Dalaran cooking) take the cheapest. Cheaper recipes are listed among the alternatives.
-- "Save for later" batches follow the crafts that use them: they shrink when the player starts later or excludes a consumer, and never below what the skill itself needs.
+- **Wowhead mode is an exact copy of the guide pages.** Every step takes the recipe the page names, also when it comes from a quest, a drop, research or a reputation vendor, or has a cooldown (Icy Prism, Northrend Inscription Research); the step says how to get it. "Any of these" rows (gem cuts, glyphs, flasks, meta gems) use own reagents first with "Use stock", then the cheapest. Only an excluded or unavailable recipe is replaced, and the step then names the one from the guide.
+- Mining in Wowhead mode is labelled as an own route, because Wowhead has no smelting guide.
+- "Save for later" batches have the count of the page. They shrink only when the player excludes or replaces a recipe that uses them, and never below what the skill itself needs.
+- Without auction prices the plan crafts an intermediate the player can already make instead of buying it.
 - Vendor recipes that need reputation are planned once the character has the standing.
 
 ### Fixed
 
+- First Aid 410–450 in Wowhead mode had no recipe; the guide names Heavy Frostweave Bandage.
 - Market mode ordered most ready-made intermediates from the auction house even when crafting them cost less.
 - Plans started in the middle of a rank bracket no longer rely on intermediates from steps that were never done.
 - Recipe colours of characters with a racial skill bonus (+5, +10, +15) change that many points later.

@@ -2386,7 +2386,7 @@ test("levelling modes, Wowhead guides, 3-column rank stages, accessibility guard
     -- bridges excluded steps cleanly, and exposes exact profession-specific Wowhead URLs in ruRU and enUS.
     equal(Levelling.GuideUrl(202, "ruRU"), "https://www.wowhead.com/wotlk/ru/guide/professions/engineering/leveling-1-450")
     equal(Levelling.GuideUrl(202, "enUS"), "https://www.wowhead.com/wotlk/guide/professions/engineering/leveling-1-450")
-    local knownHoles = { [129] = "410-450", [SMELTING] = "340-350 375-450" }
+    local knownHoles = { [SMELTING] = "340-350 375-450" }
     Core.SetOption("planMode", "cheap")
     Plan.Forget()
     local cheapCrafts = 0
@@ -2654,7 +2654,8 @@ test("Wowhead alternative groups: cheapest market gem, mixed stock consumption, 
     -- 2. Excluding the chosen gem switches cleanly to the next cheapest alternative in the same group (Huge Citrine).
     Plan.Exclude(JEWELCRAFTING, 53894)
     local p2 = Plan.For(JEWELCRAFTING)
-    equal(p2[1].recipe, 53872, "excluding Dark Jade switches to next cheapest group gem (Inscribed Huge Citrine)")
+    assert(p2[1].recipe ~= 53894, "the excluded cut is gone")
+    equal(Levelling.PrimaryReagent(p2[1].recipe), 36932, "another cut of the cheapest gem takes its place")
     Plan.Restore(JEWELCRAFTING)
 
     -- 3. Use stock in Wowhead mode combines multiple different owned gems from bags/bank first, then buys the cheapest.
@@ -3091,11 +3092,11 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     end
     assert(step350 and step350.recipe == SHADOW_REC, "Cheapest Shadow Crystal auto-selected on 350-375")
     assert(#step350.others >= 5, "All 5 other Northrend gems listed as alternatives on 350-375: got " .. #step350.others)
-    -- Verify 440-450 NEVER auto-picks 20h CD Icy Prism, yet lists it as an optional alternative.
-    assert(step440 and step440.recipe ~= ICY_PRISM, "Icy Prism (20h CD) is never auto-picked")
-    local hasPrism = false
-    for _, alt in ipairs(step440.others or {}) do if alt == ICY_PRISM then hasPrism = true end end
-    assert(hasPrism, "Icy Prism (20h CD) is offered as an optional alternative on 440-450")
+    -- The guide names Icy Prism with its 20h cooldown at 440-450; recipes without a cooldown stand next to it.
+    equal(step440 and step440.recipe, ICY_PRISM, "440-450 as in the guide")
+    local quick = 0
+    for _, alt in ipairs(step440.others) do if not PF.Engine.Recipes.Cooldown(alt) then quick = quick + 1 end end
+    assert(quick > 0, "440-450 offers recipes without a cooldown")
 
     -- Click the 350-375 step in the UI: alternatives header, legend bank icon + "18" (no prose),
     -- AND right-hand Plan materials show step alternative materials + optional Shopping alternatives!
@@ -3113,8 +3114,10 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     -- Also check ShoppingWindow ("All materials") displays optional alternatives section without altering missing/take,
     -- AND supports resizing taller/wider with saved size + right-click reset (and hides extra rows on shrink).
     press("All materials")
-    assert(Client.Visible(PF.L["Alternative materials (optional)"]), "Plan ShoppingWindow lists optional alternative materials")
     local shopWin = assert(ProfessionForgeShopping, "Shopping window exists")
+    local optional = false
+    for _, value in ipairs(shopWin.list.values) do optional = optional or value.heading == PF.L["Alternative materials (optional)"] end
+    assert(optional, "Plan ShoppingWindow lists optional alternative materials")
     assert(shopWin.resizable and shopWin.grip, "Plan/Shopping window is resizable with a corner grip")
     local origW, origH = shopWin:GetWidth(), shopWin:GetHeight()
     shopWin.grip.scripts.OnMouseDown(shopWin.grip, "LeftButton")
@@ -3182,7 +3185,8 @@ test("visible & interactive step alternatives: distinct materials, manual choice
     local marketPlan = Plan.For(JC)
     local marketAltFound = false
     for _, s in ipairs(marketPlan) do
-        if s.from and s.from >= 350 and s.others and #s.others >= 3 then marketAltFound = true; break end
+        if s.from and s.from >= 350 and s.others and #s.others >= 3 then marketAltFound = true end
+        assert(s.recipe ~= ICY_PRISM, "the market mode never picks a cooldown by itself")
     end
     assert(marketAltFound, "By market mode also surfaces multiple distinct-material alternatives")
 
@@ -3856,7 +3860,7 @@ test("levelling engine: a guide step takes the recipe Wowhead names, a pool take
         assert(step.recipe ~= BAND and not step.gap, "without it the plan takes another recipe")
         equal(stepOf(planAt(JEWELCRAFTING, 395, { mode = "wowhead", price = price }), 396).recipe, RUBY_BAND, "395-400 as in the guide")
 
-        -- Own reagents of an alternative win over the guide while stock counts.
+        -- Own reagents do not replace the recipe of the guide: they make the alternative the most profitable one.
         local alternative
         for _, id in ipairs(others) do
             local at = Recipes.Thresholds(id)
@@ -3865,7 +3869,11 @@ test("levelling engine: a guide step takes the recipe Wowhead names, a pool take
         local bags = {}
         for item, count in Recipes.Reagents(alternative) do bags[item] = count * 100 end
         step = stepOf(planAt(JEWELCRAFTING, 400, { mode = "wowhead", price = price, bags = bags }), 402)
-        assert(step.recipe ~= BAND, "own reagents are used first")
+        equal(step.recipe, BAND, "the guide stays the guide")
+        equal(step.others[1], alternative, "the alternative with own reagents comes first")
+        equal(step.worth[alternative].level, 5, "and is much cheaper")
+        equal(step.worth[alternative].buy, 0, "with nothing to buy")
+        assert(step.better, "the step says so")
 
         -- A pool of equal cuts: whichever gem is cheap at the auction is the one to cut.
         for _, gem in ipairs({ 36917, 36929, 36920, 36932, 36923 }) do
@@ -4023,6 +4031,196 @@ test("levelling engine: racial bonuses move the colours, reputation opens its me
         Client.Fire("BAG_UPDATE", 0)
         Client.Wait(0.2)
         equal(Plan.Coverage(plan), 0, "and does not when some of it is missing")
+    end)
+end)
+
+-- The step tables of the Wowhead guides, read from the pages by hand: from-to = recipe, "|" = any of them, "*" = the
+-- count of a "save these for later" row. "gems" = any uncommon gem cut, "glyphs" = any glyph.
+local PAGES = {
+    [171] = "1-60=2330*59 60-110=2337 110-140=3447 140-155=3173 155-185=7181 185-205=11449 205-215=11450 215-230=11457 230-231=11459 231-250=11460 250-265=11467 265-285=17553 285-300=17556 300-310=33732 310-325=28545 325-335=45061 335-340=28551 340-350=28555 350-360=53838 360-365=53839 365-375=53842 375-380=53812 380-385=53900 385-395=54218 395-405=53840 405-415=53905 415-425=53837 425-430=60350 430-435=57427 435-450=53903|53901|53902",
+    [164] = "1-30=2660 30-65=3320*60 65-75=2665 75-90=3326*35 90-100=2666 100-105=7818 105-110=2666 110-125=2668 125-140=3337*35 140-150=2672 150-155=14379 155-165=3506 165-190=3501 190-200=7223 200-210=9920*30 210-225=9928 225-235=9935 235-250=9961|9964 250-260=16641 260-270=16643 270-275=16644 275-290=16649 290-300=16652 300-305=34607 305-316=29547 316-321=29552 321-325=29548 325-335=32284 335-340=29556 340-350=29728 350-360=52569 360-370=54550 370-380=55835 380-385=54918 385-390=54941 390-395=55204 395-400=59436 400-405=54949 405-416=55206 416-425=55656 425-430=55839 430-440=59406 440-450=55303",
+    [333] = "1-2=7421 2-90=7418 90-100=7457 100-101=7795 101-110=14807 110-135=13419 135-155=13501 155-156=13628 156-185=13536 185-200=13661 200-201=13702 201-220=13661 220-225=13746 225-230=13815 230-235=13836 235-250=13858 250-265=25127 265-290=20017 290-299=20028 299-300=20051 300-301=32664 301-310=34002 310-316=27899 316-330=33996 330-335=34009 335-340=44383 340-350=28019 350-351=32665 351-360=60609 360-375=60616 375-376=32667 376-380=60616 380-385=44555 385-395=60623 395-410=44500 410-415=44484 415-420=44508 420-425=44489 425-426=60619 426-430=44489 430-435=47672 435-445=44625 445-450=60763",
+    [202] = "1-30=3918*60 30-50=3922*30 50-51=7430 51-75=3923 75-90=3929*60 90-100=3931 100-105=3973 105-125=3938*25 125-135=3978 135-150=3945*30|3942*15 150-160=3953*15 160-175=3955 175-176=12590 176-195=12585*60 195-200=12589 200-215=12591*20 215-238=12599*40 238-250=12619 250-260=19788*30 260-285=19791 285-300=19800 300-320=30305*40|30303*20|30304*10 320-325=30310 325-335=30311 335-350=30341 350-375=56349*35|53281*14 375-385=56464*10 385-390=56463 390-400=56471*15 400-405=61471 405-410=56468 410-415=67326 415-425=56477 425-430=61483|56514 430-435=56467 435-450=56462",
+    [773] = "1-18=52738*17 18-35=45382 35-53=52843*22 53-75=52739 75-80=53462*20 80-100=glyphs 100-105=57704*40 105-125=glyphs 125-130=57706*10 130-145=glyphs 145-150=59480 150-155=57707*47 155-200=glyphs 200-205=57709*55 205-245=glyphs 245-250=59488 250-255=57711*35 255-260=50608 260-275=glyphs 275-290=57712 290-305=57713*45 305-350=glyphs 350-355=57715*90 355-360=50610 360-365=50603 365-370=58490 370-375=58482 375-380=57716*50 380-385=glyphs 385-386=61177 386-400=glyphs 400-405=50620 405-410=50611 410-415=50604 415-420=58491 420-430=58483 430-450=61177",
+    [755] = "1-35=25255*55 35-50=32179 50-80=25278*50 80-100=25287 100-110=25318 110-120=32807 120-150=25610 150-180=25615*40 180-185=32808 185-210=25620 210-220=26874 220-225=26876 225-250=26880*56 250-260=26883 260-281=26902 281-295=36526 295-300=34961 300-325=gems 325-335=38068*12 335-340=gems 340-350=31052 350-395=gems 395-400=56193 400-420=58145 420-440=55402|55399|55394|55386 440-450=62242",
+    [165] = "1-20=2881 20-45=2152 45-55=9058 55-100=3756 100-120=3763 120-135=2167 135-150=7135 150-155=7135|20649 155-165=3818*20 165-180=3780 180-190=7151 190-200=7156 200-205=10487 205-235=10507 235-250=10548 250-265=19058 265-290=19052 290-300=19071 300-325=32456 325-335=32455*66 335-350=32473 350-380=50962 380-386=50948 386-390=50947 390-405=50936*300 405-410=51571 410-420=60601|60611 420-425=60720 425-435=60721 435-440=50965|50967 440-450=60759",
+    [197] = "1-45=2963*102 45-67=8776 67-75=2397 75-100=2964*45 100-110=12046 110-125=3848 125-145=3839*201 145-160=8760 160-170=8762 170-175=3871 175-185=3865*94 185-205=8791 205-215=8799 215-220=12061 220-230=12053 230-250=12072 250-260=18401*200 260-280=18402 280-300=18417 300-325=26745*140 325-331=26747 331-336=26771 336-346=26772 346-350=26774 350-375=55899*595 375-380=55908 380-385=55906 385-395=55907 395-400=55914 400-405=55900*230 405-410=55920 410-415=55922 415-425=55924 425-440=56007 440-446=56027|56025|56029 446-450=56026|56024|56028",
+    [185] = "350-365=57421 365-375=45553 375-400=53056",
+    [129] = "1-40=3275 40-80=3276 80-115=3277 115-150=3278 150-180=7928 180-210=7929 210-240=10840 240-260=10841 260-290=18629 290-300=18630 300-330=27032 330-360=27033 360-400=45545 400-450=45546",
+}
+
+test("levelling engine: the Wowhead mode is the page of the guide, skill by skill and batch by batch, for every profession", function()
+    restoreAfter(function()
+        local GLYPH = 16
+        local function isGlyph(id) local info = PF.Data.items[Recipes.Product(id) or 0] return info and info[3] == GLYPH end
+        local function isCut(id) local reagents = Recipes.Reagents(id) return reagents() and not reagents() end
+        for i, line in ipairs({ 171, 164, 333, 202, 773, 755, 165, 197, 185, 129 }) do
+            local allowed, batches, first = {}, {}, nil
+            for from, to, spec in PAGES[line]:gmatch("(%d+)%-(%d+)=(%S+)") do
+                first = first or tonumber(from)
+                local names = {}
+                for name, count in spec:gmatch("([^|*]+)%*?(%d*)") do
+                    names[tonumber(name) or name] = true
+                    if count ~= "" then batches[tonumber(name)] = tonumber(count) end
+                end
+                for skill = tonumber(from), tonumber(to) - 1 do allowed[skill] = names end
+            end
+            local function onPage(id, skill)
+                local names = allowed[skill] or {}
+                return names[id] or names.glyphs and isGlyph(id) or names.gems and isCut(id)
+            end
+            local made = {}
+            for _, step in ipairs(planAt(line, 1, { mode = "wowhead", side = i % 2 == 0 and "Alliance" or "Horde" })) do
+                if step.recipe then made[step.recipe] = (made[step.recipe] or 0) + step.crafts end
+                for skill = step.from or 0, (step.to or 0) - 1 do
+                    if allowed[skill] then
+                        -- A batch may end, and a rod may be made, two points away from the round number of the page.
+                        local fits = step.recipe and (onPage(step.recipe, skill) or onPage(step.recipe, skill - 2) or onPage(step.recipe, skill + 2))
+                        assert(fits, ("%d at %d: %s is not on the page"):format(line, skill, tostring(step.recipe)))
+                    end
+                end
+            end
+            for id, count in pairs(batches) do equal(made[id], count, line .. ": the batch of " .. id) end
+        end
+    end)
+end)
+
+test("levelling engine: alternatives are ranked by what is left to pay, with reagents and recipes of the bank and of other characters", function()
+    restoreAfter(function()
+        local Core, Alternatives = PF.Core, PF.Engine.Alternatives
+        for _, case in ipairs({ { 100, 100, 3 }, { 40, 100, 3 }, { 400000, 1000000, 5 }, { 800000, 1000000, 4 }, { 1050000, 1000000, 3 },
+            { 1300000, 1000000, 2 }, { 3000000, 1000000, 1 }, { -200000, 100000, 5 } }) do
+            equal(Alternatives.Level(case[1], case[2]), case[3], case[1] .. " next to " .. case[2])
+        end
+
+        local BAND = 58145
+        local friend = ProfessionForgeDB.characters.Realm.Friend
+        ProfessionForgeDB.characters.Realm.Friend = { faction = "Horde", items = {}, mail = {}, seen = time() }
+        local function price() return 100000 end
+        local function at400(setup)
+            setup.mode, setup.side, setup.price = setup.mode or "wowhead", "Horde", price
+            Core.Emit("OPTION_CHANGED")
+            return stepOf(planAt(JEWELCRAFTING, 400, setup), 402)
+        end
+        local function sorted(step)
+            for i = 2, #step.others do
+                local a, b = step.worth[step.others[i - 1]], step.worth[step.others[i]]
+                assert(a.later ~= b.later and b.later or a.later == b.later and a.key <= b.key, "the most profitable first")
+            end
+        end
+        local step = at400({})
+        equal(step.recipe, BAND, "the ring of the guide")
+        sorted(step)
+        local id = step.others[#step.others]
+        local before = step.worth[id]
+        equal(before.own, 0, "nothing is owned")
+        local items = ProfessionForgeDB.characters.Realm.Friend.items
+        for item, count in Recipes.Reagents(id) do items[item] = count * 200 end
+        step = at400({})
+        equal(step.recipe, BAND, "still the ring of the guide")
+        sorted(step)
+        local after = step.worth[id]
+        assert(after and after.buy < before.buy and after.own > 0, "reagents of another character are not bought again")
+        assert(after.level >= before.level, "the mark goes up")
+
+        -- A design that only drops, held by another character, is as good as learned in both modes; a soulbound one is not.
+        local function designOf(isBound)
+            for _, recipe in ipairs(Recipes.List(JEWELCRAFTING)) do
+                local source = PF.Data.sources[recipe]
+                local pattern = #source == 1 and source[1][1] == "item" and PF.Data.patterns[source[1][2]]
+                if pattern and not pattern.vendors and (pattern.bound == true) == isBound and Recipes.Thresholds(recipe) >= 350
+                    and not Recipes.Cooldown(recipe) then return recipe, source[1][2] end
+            end
+        end
+        for _, isBound in ipairs({ false, true }) do
+            local cut, design = designOf(isBound)
+            local cheap = {}
+            for item in Recipes.Reagents(cut) do cheap[item] = true end
+            for _, mode in ipairs({ "cheap", "wowhead" }) do
+                local function worthOfCut()
+                    Core.Emit("OPTION_CHANGED")
+                    local plan = planAt(JEWELCRAFTING, math.max(350, (Recipes.Thresholds(cut)) - 5), { mode = mode, side = "Horde",
+                        price = function(item) return cheap[item] and 1 or 5000000 end })
+                    for _, s in ipairs(plan) do if s.worth and s.worth[cut] then return s.worth[cut] end end
+                end
+                wipe(items)
+                equal(worthOfCut(), nil, mode .. ": not offered without its design")
+                items[design] = 1
+                local worth = worthOfCut()
+                if isBound then
+                    equal(worth, nil, mode .. ": a soulbound design stays with its character")
+                else
+                    equal(worth and worth.learn, 0, mode .. ": offered at no price once another character holds the design")
+                    equal(worth.way, "owned", mode .. ": and the plan says why")
+                end
+            end
+        end
+        ProfessionForgeDB.characters.Realm.Friend = friend
+        Core.Emit("OPTION_CHANGED")
+    end)
+end)
+
+test("levelling engine: a guide step whose tool opens later does not stop the plan when its batches are already owned", function()
+    restoreAfter(function()
+        for _, line in ipairs({ 202, 333 }) do
+            local bags = {}
+            for id in pairs(PF.Engine.Guides.Named(line)) do
+                local product = PF.Engine.Forecast.Product(id)
+                local isTool = false
+                for _, info in pairs(PF.Data.tools) do for _, item in ipairs(info[2]) do isTool = isTool or item == product end end
+                if product and not isTool then bags[product] = 200 end
+            end
+            local plan = planAt(line, 1, { mode = "wowhead", bags = bags })
+            local at = 1
+            for _, step in ipairs(plan) do
+                if step.from then
+                    equal(step.from, at, line .. ": no hole")
+                    at = step.to
+                end
+            end
+            equal(at, 450, line .. ": the plan reaches the top")
+        end
+    end)
+end)
+
+test("levelling engine: an alternative shows its gauge, what is left to pay and why", function()
+    restoreAfter(function()
+        local L = PF.L
+        local BAND = 58145
+        local tab = ProfessionForgeCharDB.tab
+        planAt(JEWELCRAFTING, 395, { mode = "wowhead", price = function(item) return 1000 + item * 7919 % 90000 end })
+        ProfessionForgeCharDB.tab = "plan"
+        PF.UI.OpenProfession(JEWELCRAFTING)
+        click(assert(Client.Visible("400–420"), "the step of the guide is on the route").parent)
+        local step = stepOf(PF.Game.Plan.For(JEWELCRAFTING), 402)
+        equal(step.recipe, BAND)
+        assert(#step.others > 0, "the step has alternatives")
+        local seen = 0
+        for _, f in ipairs(Client.frames) do
+            local value = f:IsVisible() and rawget(f, "gauge") and rawget(f, "value")
+            if value and value.altRecipe then
+                seen = seen + 1
+                local worth = step.worth[value.altRecipe]
+                equal(value.altWorth, worth, "the row knows what its recipe costs")
+                local lit = 0
+                for _, bar in ipairs(f.gauge.bars) do
+                    assert(bar:IsVisible(), "five bars")
+                    local _, _, right = Client.Rect(bar)
+                    assert(right <= Client.Rect(f.icon), "left of the icon")
+                    if bar.color[4] == 1 then lit = lit + 1 end
+                end
+                equal(lit, worth.level or 0, "as many lit bars as the level")
+                f.scripts.OnEnter(f)
+                local paid = false
+                for _, line in ipairs(Client.tooltip) do paid = paid or line:find(L[worth.net >= 0 and "Still to pay" or "Gain"], 1, true) == 1 end
+                assert(paid, "the tooltip says what is left to pay")
+            elseif value then
+                for _, bar in ipairs(f.gauge.bars) do assert(not bar:IsVisible(), "no gauge on other rows") end
+            end
+        end
+        equal(seen, #step.others, "every alternative has a row")
+        ProfessionForgeCharDB.tab = tab
+        click(ProfessionForgeWindow.modes.craft)
     end)
 end)
 

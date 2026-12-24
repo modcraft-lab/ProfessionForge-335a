@@ -414,30 +414,7 @@ function UI.ShowPlanStepTooltip(row)
         if step.item then
             UI.ShowReagentTooltip(row, step.item)
         elseif step.altRecipe then
-            local money = UI.Money
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            GameTooltip:SetText((Locales.Name("recipes", step.altRecipe)), unpack(C.title))
-            if step.altPinned then
-                GameTooltip:AddLine(L["Chosen manually — click again to restore automatic selection"], unpack(C.enough))
-            else
-                GameTooltip:AddLine(L["Click: use this recipe for skill %d-%d"]:format(step.altFrom, step.altTo), unpack(C.enough))
-            end
-            GameTooltip:AddLine(L["Skill %d-%d, about %d crafts"]:format(step.altFrom, step.altCoversTo or step.altTo, step.altCrafts or 1), 1, 1, 1)
-            GameTooltip:AddLine(L["Reagent cost for step: %s"]:format(money(step.altCost or 0)), 1, 1, 1)
-            if step.altCd and step.altCd > 0 then
-                GameTooltip:AddLine(L["Cooldown: %d h"]:format(math.floor(step.altCd / 3600 + 0.5)), unpack(C.vendor))
-            end
-            GameTooltip:AddLine(" ")
-            for item, cnt in PF.Engine.Recipes.Reagents(step.altRecipe) do
-                local need = cnt * (step.altCrafts or 1)
-                local p = PF.Game.Bags.PhysicalAmounts(item)
-                local near = p.bags + p.bank
-                local localAll = near + p.others
-                local all = localAll + p.remote
-                local cr, cg, cb = unpack(near >= need and C.enough or localAll >= need and C.others or all >= need and C.remote or C.short)
-                GameTooltip:AddDoubleLine(UI.ItemName(item), math.min(all, need) .. " / " .. need, 1, 1, 1, cr, cg, cb)
-            end
-            GameTooltip:Show()
+            UI.ShowAlternativeTooltip(row, step)
         elseif step.altHeader and step.pinned then
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             GameTooltip:SetText(L["Click to restore automatic selection for this step"], unpack(C.title))
@@ -525,6 +502,10 @@ function UI.ShowPlanStepTooltip(row)
         end
         if step.learn then GameTooltip:AddLine(L["Learn first: %s"]:format(money(step.learn)), unpack(C.vendor)) end
         if step.special then GameTooltip:AddLine(L["Learn first, for a special currency"], unpack(C.vendor)) end
+        if step.way then GameTooltip:AddLine(UI.RecipeWay(step.way), unpack(step.way == "owned" and C.enough or C.vendor)) end
+        if step.instead then
+            GameTooltip:AddLine(L["The guide names %s: it is excluded or not available to you"]:format((Locales.Name("recipes", step.instead))), C.vendor[1], C.vendor[2], C.vendor[3], true)
+        end
         if step.save and step.save > 0 then
             GameTooltip:AddLine(L["Keep %d for later steps"]:format(step.save), unpack(C.title))
         end
@@ -541,6 +522,7 @@ function UI.ShowPlanStepTooltip(row)
             local names = {}
             for _, id in ipairs(step.others) do table.insert(names, (Locales.Name("recipes", id))) end
             GameTooltip:AddLine(L["Also fit: %s"]:format(table.concat(names, ", ")), 0.7, 0.7, 0.7, true)
+            if step.better then GameTooltip:AddLine(L["There is a cheaper alternative: click the step"], unpack(C.enough)) end
         end
     end
     GameTooltip:Show()

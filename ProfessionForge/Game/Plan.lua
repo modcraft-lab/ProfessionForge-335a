@@ -1,6 +1,6 @@
 local _, PF = ...
 local Core, Recipes, Levelling, Sources, Guides = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources, PF.Engine.Guides
-local Forecast = PF.Engine.Forecast
+local Forecast, Alternatives = PF.Engine.Forecast, PF.Engine.Alternatives
 local TradeSkill, Character, Prices, Bags = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags
 PF.Game.Plan = {}
 local Plan = PF.Game.Plan
@@ -39,17 +39,43 @@ local function teachersOf(id, side)
     return bySide[id]
 end
 
--- A recipe the plan may use: known, or taught by a trainer or a permanent non-holiday merchant that the character can
--- use now (reputation, specialization, class and NPC faction). Returns price, required skill, special-currency flag
--- and virtual travel convenience cost (used only for scoring, never added to displayed gold).
-local function learn(id, allowLimited)
+-- The recipe item itself in the bags, the bank, the mail or on another character.
+local function holdsRecipe(id)
+    for _, source in ipairs(PF.Data.sources[id] or {}) do
+        if source[1] == "item" then
+            local p = Bags.PhysicalAmounts(source[2])
+            if p.bags + p.bank + p.others + p.remote > 0 then return PF.Data.patterns[source[2]].skill or 0, source[2] end
+        end
+    end
+end
+
+-- The easiest way to a recipe that no open trainer or merchant teaches: a quest, a drop, a vendor that wants reputation.
+local function hardWay(id)
+    local best
+    for _, source in ipairs((Sources.Of(id, Character.Side()))) do
+        local locked = source.event or source.spell and not Character.Knows(source.spell)
+        if not locked and (not best or Sources.Rank(source.kind) < Sources.Rank(best.kind)) then best = source end
+    end
+    if not best or best.kind == "unused" then return end
+    local sold = best.kind == "vendor" or best.kind == "trainer"
+    local price = sold and best.price or best.item and Prices.Auction(best.item) or 0
+    return price, best.skill or 0, false, REMOTE_VENDOR_TRIP, sold and "standing" or best.kind
+end
+
+-- A recipe the plan may use: known, held as an item, or taught by a trainer or a permanent non-holiday merchant that the
+-- character can use now (reputation, specialization, class and NPC faction). Returns price, required skill, special-currency
+-- flag, virtual travel cost (used only for scoring, never added to displayed gold) and the way when it is not a plain
+-- purchase: "owned", or for a recipe the guide names also "standing" and the other kinds of Sources.
+local function learn(id, isNamed)
     if TradeSkill.Knows(id) then return 0, 0, false, 0 end
+    local skill = holdsRecipe(id)
+    if skill then return 0, skill, false, 0, "owned" end
     local playerClass = select(2, UnitClass("player"))
     local price, at, special, travel
     for _, source in ipairs(teachersOf(id, Character.Side())) do
         local kind = source.kind
         local classOk = source.item ~= THISTLE_TEA_RECIPE or playerClass == "ROGUE"
-        if (allowLimited or not source.limited) and classOk and not Sources.Missing(source, WHO) then
+        if (isNamed or not source.limited) and classOk and not Sources.Missing(source, WHO) then
             local currency = source.cost ~= nil
             local trip = kind == "vendor" and (CAPITALS[source.place] and CITY_VENDOR_TRIP or REMOTE_VENDOR_TRIP) or 0
             local costScore = (source.price or 0) + trip
@@ -58,6 +84,7 @@ local function learn(id, allowLimited)
             if better then price, at, special, travel = source.price or 0, source.skill or 0, currency, trip end
         end
     end
+    if not price and isNamed then return hardWay(id) end
     return price, at, special, travel
 end
 
@@ -85,6 +112,12 @@ local function toolSignature()
     end
     table.sort(bits)
     return table.concat(bits, ",")
+end
+
+-- Units of an item anywhere the player can get them from.
+local function owned(item)
+    local p = Bags.PhysicalAmounts(item)
+    return p.bags + p.bank + p.others + p.remote
 end
 
 local lineReagents = {}
@@ -121,6 +154,19 @@ local function stockStamp(line)
     return value
 end
 
+-- Recipe items at hand change which recipes the plan may use.
+local recipeStamp = {}
+local function recipesHeld(line)
+    if recipeStamp.line ~= line or recipeStamp.epoch ~= bagsEpoch then
+        local ids = {}
+        for _, id in ipairs(Recipes.List(line)) do
+            if holdsRecipe(id) then table.insert(ids, id) end
+        end
+        recipeStamp = { line = line, epoch = bagsEpoch, value = table.concat(ids, ",") }
+    end
+    return recipeStamp.value
+end
+
 local function pruneExpiredChoices(line, rank)
     local list = Core.char and Core.char.chosen and Core.char.chosen[line]
     if not list then return end
@@ -148,7 +194,7 @@ function Plan.For(line)
     for _ in pairs(state and state.known or {}) do known = known + 1 end
     local key = table.concat({
         line, from, cap, known, Character.Side() or "", playerClass, mode,
-        useStock and 1 or 0, stockStamp(line), toolSignature(),
+        useStock and 1 or 0, stockStamp(line), recipesHeld(line), toolSignature(),
         Prices.HasAuctionData() and Prices.BestScanTime() or 0, Plan.stamp or 0,
     }, ":")
     if cache.key ~= key then
@@ -161,7 +207,7 @@ function Plan.For(line)
             mode = mode,
             auction = auction,
             Learn = function(id)
-                return learn(id, mode == "wowhead" and Guides.AllowsLimited(line, id))
+                return learn(id, mode == "wowhead" and Guides.Named(line)[id])
             end,
             LearnTool = learnTool,
             ItemPrice = function(item)
@@ -171,6 +217,7 @@ function Plan.For(line)
             end,
             Sell = isFishMode and function() return 0 end or Prices.MerchantPays,
             Stock = useStock and Bags.CountWithBank or nil,
+            Owned = owned,
             HasTool = hasTool,
             HasItem = hasItem,
             excluded = excluded,
@@ -178,7 +225,11 @@ function Plan.For(line)
             cap = math.max(cap, 75),
         }
         cache.key = key
-        cache.plan = Levelling.Plan(line, math.max(1, from), TOP, how)
+        cache.plan, cache.context = Levelling.Plan(line, math.max(1, from), TOP, how)
+        cache.epoch = bagsEpoch
+    elseif cache.epoch ~= bagsEpoch then
+        cache.epoch = bagsEpoch
+        Alternatives.Fill(cache.context, cache.plan) -- they count what the player owns now
     end
     return cache.plan
 end
@@ -458,7 +509,7 @@ function Plan.ChosenCount(line)
     return list and #list or 0
 end
 
--- Estimates crafts, gold cost and per-place owned crafts ({ bags, bank, others, near }) for skill range [from, to).
+-- Crafts and per-place owned crafts ({ bags, bank, others, near }) for skill range [from, to).
 function Plan.AltSummary(line, altId, from, to)
     local state = TradeSkill.State(line)
     local bonus = Levelling.Bonus(state and state.max)
@@ -471,10 +522,7 @@ function Plan.AltSummary(line, altId, from, to)
         end
     end
     crafts = math.max(1, math.ceil(crafts - 0.001))
-    local useStock = Core.Option("planUseStock") == true
-    local rawMode = Core.Option("planMode") or "cheap"
-    local isFish = rawMode == "fish" and line == 185
-    local cost, bagsCan, nearCan, localCan, allCan = 0, nil, nil, nil, nil
+    local bagsCan, nearCan, localCan, allCan
     for item, count in Recipes.Reagents(altId) do
         local p = Bags.PhysicalAmounts(item)
         local b = math.floor(p.bags / count)
@@ -485,17 +533,6 @@ function Plan.AltSummary(line, altId, from, to)
         nearCan = nearCan and math.min(nearCan, n) or n
         localCan = localCan and math.min(localCan, l) or l
         allCan = allCan and math.min(allCan, a) or a
-        local need = count * crafts
-        local buy = useStock and math.max(0, need - (p.bags + p.bank)) or need
-        local isRawFish = isFish and PF.Data.gather and PF.Data.gather[item] and PF.Data.gather[item].fish ~= nil
-        if buy > 0 and not isRawFish then
-            cost = cost + buy * (Prices.Item(item, 0, nil, line) or 0)
-        end
-    end
-    local prod = not Recipes.IsEnchant(altId) and Recipes.Product(altId)
-    if prod and not isFish then
-        local minM, maxM = Recipes.Made(altId)
-        cost = cost - (Prices.MerchantPays(prod) or 0) * ((minM + maxM) / 2) * crafts
     end
     local bagsN, nearN, localN, allN = bagsCan or 0, nearCan or 0, localCan or 0, allCan or 0
     local stock = {
@@ -505,7 +542,7 @@ function Plan.AltSummary(line, altId, from, to)
         remote = math.max(0, allN - localN),
         near = nearN,
     }
-    return crafts, cost, stock, last
+    return crafts, stock, last
 end
 
 -- Excluded recipes are left out of the plan of their profession.

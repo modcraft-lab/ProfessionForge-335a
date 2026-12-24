@@ -1,12 +1,13 @@
 local _, PF = ...
-local Recipes, Guides, Forecast, Choice = PF.Engine.Recipes, PF.Engine.Guides, PF.Engine.Forecast, PF.Engine.Choice
+local Recipes, Guides, Forecast = PF.Engine.Recipes, PF.Engine.Guides, PF.Engine.Forecast
+local Choice, Alternatives = PF.Engine.Choice, PF.Engine.Alternatives
 PF.Engine.Levelling = {}
 local Levelling = PF.Engine.Levelling
 
 local RANK_SIZE = 75            -- each rank of a profession raises the maximum skill by this much
 local MARKET_PASSES = 2         -- a route, and the route that knows what the first one uses
-local GUIDE_PASSES = 3          -- one more, because a smaller batch also needs fewer units of the batch before it
-local BATCH_RESERVE = 1.5       -- the guides craft up to half more intermediates than the average use, for bad luck
+local CHANGED_PASSES = 3        -- a guide with excluded or replaced recipes: a smaller batch also shrinks the batch before it
+local BATCH_RESERVE = 1.5       -- a batch cut below the count of the guide still covers bad luck
 
 function Levelling.GuideUrl(line, locale) return Guides.Url(line, locale) end
 
@@ -66,19 +67,20 @@ end
 -- Everything about a plan that stays the same from pass to pass.
 local function prepare(line, from, to, how)
     local ctx = {
-        line = line, from = from, to = to, how = how, candidates = {}, byId = {}, tools = {}, serves = {},
-        usable = {}, -- [skill] = candidates without a cooldown that can give a point there
+        line = line, from = from, to = to, how = how, candidates = {}, byId = {}, tools = {}, serves = {}, intact = {},
+        usable = {}, -- [skill] = candidates that can give a point there, without a cooldown and easy to learn
         ranks = Levelling.Ranks(line), bonus = Levelling.Bonus(how.cap),
         wowhead = how.mode == "wowhead" or (how.mode == "fish" and line == 185),
     }
     ctx.guide = ctx.wowhead and Guides.Has(line, how.mode)
     for _, id in ipairs(Recipes.List(line)) do
         local price, at, special, travel
-        if not how.excluded[id] then price, at, special, travel = how.Learn(id) end
+        local way
+        if not how.excluded[id] then price, at, special, travel, way = how.Learn(id) end
         if price then
             local yellow, _, grey = Recipes.Thresholds(id)
             local c = {
-                id = id, price = price, at = at, special = special, cd = Recipes.Cooldown(id),
+                id = id, price = price, at = at, special = special, way = way, cd = Recipes.Cooldown(id),
                 travel = (travel or 0) + (Forecast.IsRemote(id) and Choice.FOCUS_PENALTY or 0),
                 yellow = yellow + ctx.bonus, grey = grey + ctx.bonus,
                 product = Forecast.Product(id), made = Forecast.Made(id), reagents = {}, tools = (Recipes.Tools(id)),
@@ -91,7 +93,8 @@ local function prepare(line, from, to, how)
     ctx.book = Forecast.Book(ctx.candidates, how, Choice.MAKE_EFFORT)
     for skill = from, to - 1 do ctx.usable[skill] = {} end
     for _, c in ipairs(ctx.candidates) do
-        for skill = math.max(from, c.at), c.cd and 0 or math.min(to, c.grey) - 1 do table.insert(ctx.usable[skill], c) end
+        local hard = c.way and c.way ~= "owned" -- a quest, a drop or missing reputation: only where the guide says so
+        for skill = math.max(from, c.at), (c.cd or hard) and 0 or math.min(to, c.grey) - 1 do table.insert(ctx.usable[skill], c) end
     end
 
     -- Items that one recipe makes and another one uses: only these can be carried along the route.
@@ -154,9 +157,9 @@ end
 -- Adds a step to the plan. Its price of learning is settled by Forecast, which also knows the crafted reagents.
 local function addStep(r, c, step)
     step.recipe, step.fee, step.feeSpecial = c.id, c.price or 0, c.special
-    step.cost, step.others = 0, step.others or {}
+    step.cost, step.others, step.way = 0, {}, not r.learned[c.id] and c.way or nil
     if not r.learned[c.id] then r.virtual = r.virtual + (c.travel or 0) + (c.special and Choice.SPECIAL_PENALTY or 0) end
-    r.learned[c.id] = true
+    r.learned[c.id], r.followed = true, c.id
     table.insert(r.plan, step)
     return step
 end
@@ -203,13 +206,30 @@ local function expectedCrafts(c, from, to)
     return sum
 end
 
--- Crafts of a "save for later" batch. The guide's count holds while its consumers are ahead. When the player starts
--- later, excludes or replaces a consumer, the batch shrinks to what the route still uses, but not below what the skill
--- itself needs here. Units already at hand are not crafted again.
+-- True while the player follows every step of the guide that uses an item, also through other intermediates.
+local function isWanted(ctx, item)
+    if ctx.intact[item] == nil then
+        local intact = not (ctx.how.chosen and next(ctx.how.chosen))
+        ctx.intact[item] = intact
+        for id in pairs(Guides.Named(ctx.line)) do
+            for reagent in Recipes.Reagents(id) do
+                if reagent == item then
+                    local product = Forecast.Product(id)
+                    intact = intact and ctx.byId[id] ~= nil and (not product or isWanted(ctx, product))
+                end
+            end
+        end
+        ctx.intact[item] = intact
+    end
+    return ctx.intact[item]
+end
+
+-- Crafts of a "save for later" batch: the count of the guide. When the player excludes or replaces a consumer, the batch
+-- shrinks to what the route still uses, but not below what the skill itself needs here. Units at hand are not crafted again.
 local function batchSize(ctx, r, c, count, upper)
     if not c.product then return count end
     local units = count * c.made
-    if r.demand then
+    if r.demand and not isWanted(ctx, c.product) then
         local use = r.demand.After(c.product, r.skill - 1) * BATCH_RESERVE
         units = math.min(units, math.max(use, expectedCrafts(c, r.skill, math.min(upper, ctx.to)) * c.made))
     end
@@ -221,7 +241,7 @@ end
 local function followBatch(ctx, r)
     local index, id, count, upper
     local resumed = r.pending
-    if resumed then index, id, count = resumed.index, resumed.id, resumed.left
+    if resumed then index, id, count, upper = resumed.index, resumed.id, resumed.left, resumed.upper
     else index, id, count, upper = Guides.BatchAt(ctx.line, r.skill, r.done, r.haveTool, toolCatOfItem, ctx.how.mode) end
     if not index then return false end
     local c = ctx.byId[id]
@@ -234,11 +254,18 @@ local function followBatch(ctx, r)
     else
         r.batches = true
         local reached, used, left = Guides.SimulateBatch(c.yellow, c.grey, r.skill, count, math.min(r.cap, ctx.to))
-        addStep(r, c, { from = r.skill, to = reached, crafts = used })
+        -- The next step of the guide starts where the guide says; its count is meant to be enough, give or take a point.
+        reached = math.min(reached, math.max(upper, r.skill))
+        r.done[index] = true
+        if left == 0 and reached == upper - 1 and reached > r.skill and upper <= math.min(r.cap, ctx.to) then
+            local _, _, _, sameUpper = Guides.BatchAt(ctx.line, reached, r.done, r.haveTool, toolCatOfItem, ctx.how.mode)
+            if sameUpper ~= upper then reached = upper end
+        end
+        addStep(r, c, { from = r.skill, to = reached, crafts = used, batch = true })
         craft(ctx, r, id, c.reagents, used)
         r.step, r.skill = nil, reached
         local split = left > 0 and reached == r.cap and r.cap < ctx.to and ctx.ranks[r.rank + 1]
-        r.pending = split and { index = index, id = id, left = left } or nil
+        r.pending = split and { index = index, id = id, left = left, upper = upper } or nil
         r.done[index] = not split or nil
     end
     return true
@@ -264,9 +291,13 @@ local function followPoint(ctx, r, pinnedId)
         return
     end
     if isNamed and wantedTool then
-        if makeTools(ctx, r, { wantedTool }) then r.skill = r.skill + 1 end
-        r.step = nil
-        return
+        local advanced = makeTools(ctx, r, { wantedTool })
+        if advanced then r.skill = r.skill + 1 end
+        -- The tool may open later than the recipe that leads to it: then the recipe itself goes on.
+        if advanced or r.haveTool[wantedTool] then
+            r.step = nil
+            return
+        end
     end
     if equip(ctx, r, c) then
         r.skill = r.skill + 1
@@ -274,28 +305,23 @@ local function followPoint(ctx, r, pinnedId)
     end
     step = r.step
     if not (step and step.recipe == c.id and step.pinned == pinned) then
-        local others = r.detailed and Choice.Alternatives(ctx, r, c, guide)
-        step = addStep(r, c, { from = r.skill, crafts = 0, others = others, pinned = pinned })
-        r.step = step
-    elseif guide then
-        local listed = {}
-        for _, id in ipairs(step.others) do listed[id] = true end
-        for _, alt in ipairs(Choice.GuideCooldowns(ctx, r, guide)) do
-            if alt.id ~= c.id and not listed[alt.id] then step.others[math.min(#step.others + 1, 7)] = alt.id end
+        step = addStep(r, c, { from = r.skill, crafts = 0, pinned = pinned, _guide = guide and guide.set })
+        if guide and not isNamed and not pinned and not guide.pool then
+            for id, order in pairs(guide.set) do if order == 1 then step.instead = id end end
         end
+        r.step = step
     end
     step.to, step.crafts = r.skill + 1, step.crafts + 1 / c.chance
     craft(ctx, r, c.id, c.reagents, 1 / c.chance)
     r.skill = r.skill + 1
 end
 
--- One pass from the first to the last skill. demand is what the previous pass used later on. Only a detailed route
--- lists the alternatives of its steps, which is slow and does not change the choice.
-local function route(ctx, demand, detailed)
+-- One pass from the first to the last skill. demand is what the previous pass used later on.
+local function route(ctx, demand)
     local how = ctx.how
     local r = {
         plan = {}, learned = {}, carry = {}, stock = {}, haveTool = {}, done = {}, virtual = 0,
-        skill = ctx.from, demand = demand, detailed = detailed, rank = math.floor((how.cap - ctx.bonus) / RANK_SIZE),
+        skill = ctx.from, demand = demand, rank = math.floor((how.cap - ctx.bonus) / RANK_SIZE),
     }
     r.cap = r.rank * RANK_SIZE + ctx.bonus
     for cat in pairs(how.HasTool and PF.Data.tools or {}) do r.haveTool[cat] = how.HasTool(cat) or nil end
@@ -322,9 +348,10 @@ end
 function Levelling.Plan(line, from, to, how)
     local ctx = prepare(line, from, to, how)
     local best, bestWorth, demand
-    local passes = ctx.wowhead and GUIDE_PASSES or MARKET_PASSES
+    local changed = next(how.excluded) or how.chosen and next(how.chosen)
+    local passes = ctx.wowhead and changed and CHANGED_PASSES or MARKET_PASSES
     for pass = 1, passes do
-        local r = route(ctx, demand, pass == passes)
+        local r = route(ctx, demand)
         local events, crafts, extra, unsure = ctx.book.Settle(r.plan, demand)
         local worth = Levelling.Total(r.plan) + r.virtual
             + Choice.EFFORT * crafts + Choice.MAKE_EFFORT * extra + Choice.GUESS_PENALTY * unsure
@@ -332,12 +359,9 @@ function Levelling.Plan(line, from, to, how)
         if ctx.wowhead and not r.batches or next(events) == nil then break end
         demand = Forecast.Demand(events)
     end
-    if not best.detailed then
-        best = route(ctx, best.demand, true)
-        ctx.book.Settle(best.plan, best.demand)
-    end
     Levelling.AssignStages(best.plan)
-    return best.plan
+    Alternatives.Fill(ctx, best.plan)
+    return best.plan, ctx
 end
 
 function Levelling.Total(plan)

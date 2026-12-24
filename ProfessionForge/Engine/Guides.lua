@@ -3,11 +3,16 @@ local Recipes = PF.Engine.Recipes
 PF.Engine.Guides = {}
 local Guides = PF.Engine.Guides
 
--- Verified WotLK 1-450 levelling progressions: { upperSkill, spellID_or_group[, batchCrafts][, pool = true] }.
--- The first recipe of a group is the one the guide names, the others are alternatives to it. pool = true marks a group
--- of equals ("any uncommon gem", "any glyph of this skill"), where the market and the player's stock decide.
--- Optional 3rd field marks fixed-count "Save for later" intermediate batches whose output fuels later steps.
--- Pure factual IDs, skill bounds and craft counts only (no copied guide text).
+-- The steps of the Wowhead WotLK 1-450 guides, exactly as the pages name them: { upperSkill, recipe[, crafts] }.
+-- crafts marks a "save for later" batch with the count of the guide.
+-- A list with pool = true is a choice the guide leaves to the player ("X or Y", "any uncommon gem"): the market and the
+-- player's stock decide. "glyphs" and "major_glyphs" are any glyphs that are still yellow; gems = every cut of these raw gems.
+-- A list without pool goes in order: the next recipe counts only for a character who can never learn the one before it.
+-- Facts only: IDs, skill bounds and craft counts.
+local OUTLAND_GEMS = { 23077, 21929, 23112, 23079, 23117, 23107 }
+local NORTHREND_GEMS = { 36917, 36929, 36920, 36932, 36923, 36926 }
+local GLYPH = 16 -- item class
+
 local GUIDES = {
     [171] = {
         slug = "alchemy",
@@ -15,33 +20,33 @@ local GUIDES = {
             { 60, 2330, 59 },
             { 110, 2337 },
             { 140, 3447 },
-            { 155, { 3173, 7845 } },
+            { 155, 3173 },
             { 185, 7181 },
             { 205, 11449 },
             { 215, 11450 },
             { 230, 11457 },
             { 231, 11459 },
-            { 250, { 11460, 15833 } },
-            { 265, { 11467, 11461, 11465 } },
+            { 250, 11460 },
+            { 265, 11467 },
             { 285, 17553 },
-            { 300, { 17556, 17555 } },
-            { 310, { 33732, 33738, 33740 } },
-            { 325, { 28545, 28544, 33733 } },
-            { 335, { 45061, 33741 } },
-            { 340, { 28551, 39638 } },
+            { 300, 17556 },
+            { 310, 33732 },
+            { 325, 28545 },
+            { 335, 45061 },
+            { 340, 28551 },
             { 350, 28555 },
             { 360, 53838 },
-            { 365, { 53839, 53841 } },
+            { 365, 53839 },
             { 375, 53842 },
-            { 380, { 53812, 53899, 62409 } },
+            { 380, 53812 },
             { 385, 53900 },
-            { 395, { 54218, 53847, 62213 } },
-            { 405, { 53840, 60367 } },
+            { 395, 54218 },
+            { 405, 53840 },
             { 415, 53905 },
-            { 425, { 53837, 53905, 53836 } },
-            { 430, { 60350, 57427 } },
-            { 435, { 57427, 57425 } },
-            { 450, { 53903, 53901, 53902, 54213 }, pool = true },
+            { 425, 53837 },
+            { 430, 60350 },
+            { 435, 57427 },
+            { 450, { 53903, 53901, 53902 }, pool = true },
         },
     },
     [164] = {
@@ -54,7 +59,7 @@ local GUIDES = {
             { 100, 2666 },
             { 105, 7818 },
             { 110, 2666 },
-            { 125, { 2668, 2670 } },
+            { 125, 2668 },
             { 140, 3337, 35 },
             { 150, 2672 },
             { 155, 14379 },
@@ -64,33 +69,33 @@ local GUIDES = {
             { 210, 9920, 30 },
             { 225, 9928 },
             { 235, 9935 },
-            { 250, { 9961, 9964 } },
-            { 260, { 16641, 16640 } },
+            { 250, { 9961, 9964 }, pool = true },
+            { 260, 16641 },
             { 270, 16643 },
             { 275, 16644 },
-            { 290, { 16649, 16644, 16652 } },
-            { 300, { 16652, 16653 } },
-            { 305, { 34607, 29654 } },
-            { 316, { 29547, 29545 } },
+            { 290, 16649 },
+            { 300, 16652 },
+            { 305, 34607 },
+            { 316, 29547 },
             { 321, 29552 },
             { 325, 29548 },
             { 335, 32284 },
-            { 340, { 29556, 29550 } },
+            { 340, 29556 },
             { 350, 29728 },
-            { 360, { 52569, 52568 } },
-            { 370, { 54550, 52572 } },
-            { 375, { 55835, 52567 } },
-            { 380, { 55835, 54917, 52570 } },
+            { 360, 52569 },
+            { 370, 54550 },
+            { 375, 55835 },
+            { 380, 55835 }, -- the page links a wrong spell here, with the reagents of Cobalt Gauntlets
             { 385, 54918 },
-            { 390, { 54941, 55202 } },
+            { 390, 54941 },
             { 395, 55204 },
             { 400, 59436 },
-            { 405, { 54949, 59438, 54552 } },
+            { 405, 54949 },
             { 416, 55206 },
             { 425, 55656 },
             { 430, 55839 },
-            { 440, { 59406, 55308, 55307 } },
-            { 450, { 55303, 55311, 55302, 55304, 55310, 55312 } },
+            { 440, 59406 },
+            { 450, 55303 },
         },
     },
     [333] = {
@@ -100,39 +105,39 @@ local GUIDES = {
             { 90, 7418 },
             { 100, 7457 },
             { 101, 7795 },
-            { 110, { 14807, 7771, 7779 } },
+            { 110, 14807 },
             { 135, 13419 },
-            { 155, { 13501, 7863, 13485 } },
+            { 155, 13501 },
             { 156, 13628 },
             { 185, 13536 },
             { 200, 13661 },
             { 201, 13702 },
-            { 220, { 13661, 13663, 13659 } },
+            { 220, 13661 },
             { 225, 13746 },
-            { 230, { 13815, 13794, 13822 } },
-            { 235, { 13836, 13887 } },
+            { 230, 13815 },
+            { 235, 13836 },
             { 250, 13858 },
             { 265, 25127 },
             { 290, 20017 },
-            { 299, { 20028, 20016 } },
+            { 299, 20028 },
             { 300, 20051 },
             { 301, 32664 },
-            { 310, { 34002, 33991 } },
-            { 316, { 27899, 33993, 34001 } },
-            { 330, { 33996, 27961, 33990 } },
+            { 310, 34002 },
+            { 316, 27899 },
+            { 330, 33996 },
             { 335, 34009 },
             { 340, 44383 },
             { 350, 28019 },
             { 351, 32665 },
-            { 360, { 60609, 27958 } },
-            { 375, { 60616, 44592 } },
+            { 360, 60609 },
+            { 375, 60616 },
             { 376, 32667 },
-            { 380, { 60616, 44592 } },
-            { 385, { 44555, 44623, 60606 } },
+            { 380, 60616 },
+            { 385, 44555 },
             { 395, 60623 },
-            { 410, { 44500, 44492, 44513 } },
-            { 415, { 44484, 44584, 47766 } },
-            { 420, { 44508, 44488, 44529 } },
+            { 410, 44500 },
+            { 415, 44484 },
+            { 420, 44508 },
             { 425, 44489 },
             { 426, 60619 },
             { 430, 44489 },
@@ -146,7 +151,7 @@ local GUIDES = {
         steps = {
             { 30, 3918, 60 },
             { 50, 3922, 30 },
-            { 75, 7430 },
+            { 51, 7430 },
             { 75, 3923 },
             { 90, 3929, 60 },
             { 100, 3931 },
@@ -157,7 +162,7 @@ local GUIDES = {
             { 150, 3942, 15 },
             { 160, 3953, 15 },
             { 175, 3955 },
-            { 195, 12590 },
+            { 176, 12590 },
             { 195, 12585, 60 },
             { 200, 12589 },
             { 215, 12591, 20 },
@@ -180,89 +185,59 @@ local GUIDES = {
             { 405, 61471 },
             { 410, 56468 },
             { 415, 67326 },
-            { 425, { 56477, 56476 } },
-            { 430, { 56514, 61483, 56465 } },
-            { 435, { 56467, 56466 } },
-            { 450, { 56462, 56478 } },
+            { 425, 56477 },
+            { 430, { 56514, 61483 } }, -- the first one is for Goblin Engineers
+            { 435, 56467 },
+            { 450, 56462 },
         },
     },
     [773] = {
         slug = "inscription",
         steps = {
             { 18, 52738, 17 },
-            { 35, { 45382, 48114, 48116 }, pool = true },
+            { 35, 45382 },
             { 53, 52843, 22 },
             { 75, 52739 },
             { 80, 53462, 20 },
-            { 90, { 56976, 56955, 57004 }, pool = true },
-            { 100, { 56978, 56961, 57009 }, pool = true },
+            { 100, "glyphs", pool = true },
             { 105, 57704, 40 },
-            { 110, { 57029, 57120, 57184 }, pool = true },
-            { 115, { 57163, 57238, 57265 }, pool = true },
-            { 120, { 56971, 56945, 56997 }, pool = true },
-            { 125, { 57030, 57121, 57186 }, pool = true },
+            { 125, "glyphs", pool = true },
             { 130, 57706, 10 },
-            { 135, { 56951, 56973, 57005 }, pool = true },
-            { 140, { 57188, 57031, 57123 }, pool = true },
-            { 145, { 57167, 57245, 57269 }, pool = true },
+            { 145, "glyphs", pool = true },
             { 150, 59480 },
             { 155, 57707, 47 },
-            { 160, { 56974, 57032 }, pool = true },
-            { 165, { 57197, 57125 }, pool = true },
-            { 170, { 57271, 57249 }, pool = true },
-            { 175, { 56953, 57161 }, pool = true },
-            { 180, { 56981, 56994 }, pool = true },
-            { 185, { 57020, 57200 }, pool = true },
-            { 190, { 57129, 57241 }, pool = true },
-            { 200, { 57165, 57277 }, pool = true },
+            { 200, "glyphs", pool = true },
             { 205, 57709, 55 },
-            { 210, { 56982, 57023 }, pool = true },
-            { 215, { 57201, 57131 }, pool = true },
-            { 220, { 57270, 57242 }, pool = true },
-            { 225, { 56959, 57151 }, pool = true },
-            { 230, { 56979, 57001 }, pool = true },
-            { 235, { 57024, 57183 }, pool = true },
-            { 240, { 57132, 57244 }, pool = true },
-            { 245, { 57154, 57274 }, pool = true },
+            { 245, "glyphs", pool = true },
             { 250, 59488 },
             { 255, 57711, 35 },
-            { 260, { 50608, 64259, 64260, 64262 } },
-            { 265, { 56957, 57002 }, pool = true },
-            { 270, { 57025, 57210 }, pool = true },
-            { 275, { 57185, 57216 }, pool = true },
+            { 260, 50608 },
+            { 275, "glyphs", pool = true },
             { 290, 57712 },
             { 305, 57713, 45 },
-            { 310, { 57122, 57226 }, pool = true },
-            { 315, { 56952, 59338 }, pool = true },
-            { 320, { 56991, 57008, 57187 }, pool = true },
-            { 325, { 57168, 59339 }, pool = true },
-            { 330, { 57275, 56984 }, pool = true },
-            { 335, { 57224, 57252 }, pool = true },
-            { 340, { 56972, 57033 }, pool = true },
-            { 345, { 57113, 59340 }, pool = true },
-            { 350, { 57172, 57227 }, pool = true },
+            { 350, "glyphs", pool = true },
             { 355, 57715, 90 },
             { 360, 50610 },
             { 365, 50603 },
             { 370, 58490 },
             { 375, 58482 },
             { 380, 57716, 50 },
-            { 386, { 56980, 57006, 57036, 57198, 57225, 57248, 62162 }, pool = true },
-            { 400, "northrend_glyphs", pool = true },
+            { 385, "glyphs", pool = true },
+            { 386, 61177 },
+            { 400, "major_glyphs", pool = true },
             { 405, 50620 },
             { 410, 50611 },
             { 415, 50604 },
             { 420, 58491 },
             { 430, 58483 },
-            { 440, { 59497, 59498, 61177 } },
-            { 450, { 69385, 59504, 61177 } },
+            { 450, 61177 },
         },
     },
     [755] = {
         slug = "jewelcrafting",
         steps = {
             { 35, 25255, 55 },
-            { 50, { 32179, 32178 } },
+            { 50, 32179 },
             { 80, 25278, 50 },
             { 100, 25287 },
             { 110, 25318 },
@@ -276,17 +251,17 @@ local GUIDES = {
             { 250, 26880, 56 },
             { 260, 26883 },
             { 281, 26902 },
-            { 295, { 36526, 26907 } },
-            { 300, { 34961, 34960, 26908 } },
-            { 325, { 28903, 28910, 28916, 28925, 28938, 28950 }, pool = true },
+            { 295, 36526 },
+            { 300, 34961 },
+            { 325, { 28903, 28910, 28916, 28925, 28938, 28950 }, pool = true, gems = OUTLAND_GEMS },
             { 335, 38068, 12 },
-            { 340, { 28905, 28914, 28917, 28936, 28948, 28953 }, pool = true },
-            { 350, { 31052, 31051 } },
-            { 395, { 53831, 53872, 53852, 53894, 53934, 53859 }, pool = true },
-            { 400, { 56193, 56194, 58141, 58142 } },
-            { 420, { 58145, 58146, 53947, 53953, 53956, 53969, 53989, 54007 } },
-            { 440, { 55402, 55399, 55394, 55386, 56197, 64725, 64726, 64727, 64728 }, pool = true },
-            { 450, { 55402, 55399, 55394, 55386, 64726, 56197, 64725, 64727, 64728, 62242 }, pool = true },
+            { 340, { 28905, 28914, 28917, 28936, 28948, 28953 }, pool = true, gems = OUTLAND_GEMS },
+            { 350, 31052 },
+            { 395, { 53831, 53872, 53852, 53894, 53934, 53859 }, pool = true, gems = NORTHREND_GEMS },
+            { 400, 56193 },
+            { 420, 58145 },
+            { 440, { 55402, 55399, 55394, 55386 }, pool = true },
+            { 450, 62242 },
         },
     },
     [165] = {
@@ -294,7 +269,7 @@ local GUIDES = {
         steps = {
             { 20, 2881 },
             { 45, 2152 },
-            { 55, { 9058, 2149 } },
+            { 55, 9058 },
             { 100, 3756 },
             { 120, 3763 },
             { 135, 2167 },
@@ -302,23 +277,23 @@ local GUIDES = {
             { 155, 20649 },
             { 165, 3818, 20 },
             { 180, 3780 },
-            { 190, { 7151, 3776, 9198 } },
-            { 200, { 7156, 9201 } },
+            { 190, 7151 },
+            { 200, 7156 },
             { 205, 10487 },
             { 235, 10507 },
             { 250, 10548 },
             { 265, 19058 },
             { 290, 19052 },
-            { 300, { 19071, 19072 } },
+            { 300, 19071 },
             { 325, 32456 },
             { 335, 32455, 66 },
-            { 350, { 32473, 32465, 32469 } },
+            { 350, 32473 },
             { 380, 50962 },
-            { 386, { 50948, 50940 } },
-            { 390, { 50947, 50940 } },
-            { 405, 50936, 320 },
-            { 410, { 51571, 60607 } },
-            { 420, { 60601, 60611, 51568 }, pool = true },
+            { 386, 50948 },
+            { 390, 50947 },
+            { 405, 50936, 300 },
+            { 410, 51571 },
+            { 420, { 60601, 60611 }, pool = true },
             { 425, 60720 },
             { 435, 60721 },
             { 440, { 50965, 50967 }, pool = true },
@@ -336,28 +311,28 @@ local GUIDES = {
             { 125, 3848 },
             { 145, 3839, 201 },
             { 160, 8760 },
-            { 170, { 8762, 8483 } },
+            { 170, 8762 },
             { 175, 3871 },
             { 185, 3865, 94 },
             { 205, 8791 },
             { 215, 8799 },
-            { 220, { 12061, 12049 } },
+            { 220, 12061 },
             { 230, 12053 },
             { 250, 12072 },
             { 260, 18401, 200 },
             { 280, 18402 },
-            { 300, { 18417, 18444 } },
+            { 300, 18417 },
             { 325, 26745, 140 },
             { 331, 26747 },
             { 336, 26771 },
             { 346, 26772 },
-            { 350, { 26774, 26773 } },
-            { 375, 55899, 670 },
-            { 380, { 55908, 55904 } },
+            { 350, 26774 },
+            { 375, 55899, 595 },
+            { 380, 55908 },
             { 385, 55906 },
             { 395, 55907 },
             { 400, 55914 },
-            { 405, 55900, 170 },
+            { 405, 55900, 230 },
             { 410, 55920 },
             { 415, 55922 },
             { 425, 55924 },
@@ -366,8 +341,10 @@ local GUIDES = {
             { 450, { 56026, 56024, 56028 }, pool = true },
         },
     },
+    -- Wowhead levels Mining by gathering and gives no order of smelting: this one belongs to the addon.
     [186] = {
         path = "mining/overview-leveling-routes",
+        own = true,
         steps = {
             { 65, 2657 },
             { 70, 3304 },
@@ -387,23 +364,20 @@ local GUIDES = {
     [185] = {
         slug = "cooking",
         steps = {
-            { 35, 37836 },
-            { 40, { 6414, 2539, 2538, 2540 }, pool = true },
-            { 75, { 8607, 6414 }, pool = true },
-            { 110, { 6499, 2541, 2542, 6415, 6416, 7753, 7754, 7827 }, pool = true },
-            { 130, { 2544, 2546, 3370, 25704, 2545 }, pool = true },
-            { 175, { 3376, 3398, 6500, 3373 }, pool = true },
-            { 225, { 15855, 4094, 7213, 15856, 15861, 15863, 20916, 25954 }, pool = true },
-            { 250, { 15933, 15915, 18238, 18239, 18241, 22480 }, pool = true },
-            { 275, { 18244, 18243, 46684, 46688, 18240, 18242 }, pool = true },
-            { 300, { 18247, 18246, 18245 }, pool = true },
-            { 325, { 33284, 33290, 33291 }, pool = true },
-            { 350, { 33288, 33287, 33289, 33295, 33293, 33294, 33286, 42296 }, pool = true },
-            { 365, { 57421, 45549, 45550, 45551, 45552, 45553, 45563, 45564, 45565, 45566, 45569, 58065 } },
-            { 375, { 45553, 45549, 45550, 45551, 45552, 45563, 45564, 45565, 45566, 45569, 58065 }, pool = true },
-            { 400, { 53056, 45553, 45549, 45550, 45551, 45552, 45563, 45564, 45565, 45566, 45569, 58065 } },
+            -- 1-350: the Classic and Burning Crusade guides that the WotLK page sends the reader to.
+            { 50, 7751 },
+            { 100, 7753 },
+            { 175, 7755 },
+            { 225, 20916 },
+            { 275, 18238 },
+            { 300, 18246 },
+            { 325, { 33290, 33291 }, pool = true },
+            { 350, 33295 },
+            { 365, 57421 },
+            { 375, 45553 },
+            { 400, 53056 },
             { 425, { 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57434, 57435, 57436, 57437, 57438, 57439, 57440, 57441, 57442, 57443 }, pool = true },
-            { 450, { 58528, 58527, 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57435, 57436, 57438, 57439, 57440, 57441, 57442, 57443 } },
+            { 450, { 58528, 58527, 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57435, 57436, 57438, 57439, 57440, 57441, 57442, 57443 }, pool = true },
         },
     },
     [129] = {
@@ -449,19 +423,55 @@ local function stepsOf(line, mode)
     return g and g.steps
 end
 
-local guideRecipeSet, northrendGlyphSet = {}, nil
-local function northrendGlyphs()
-    if not northrendGlyphSet then
-        northrendGlyphSet = {}
-        local n = 0
+-- Glyphs of the Inscription list: { recipe, yellow, green, major }.
+local GLYPH_AHEAD = 25 -- a glyph turns yellow at most this many points after it can be learned
+local glyphs
+local function glyphList()
+    if not glyphs then
+        glyphs = {}
         for _, id in ipairs(Recipes.List(773)) do
-            local y, _, gr = Recipes.Thresholds(id)
-            if y == 390 and gr == 405 then n = n + 1; northrendGlyphSet[id] = n end
+            local info = PF.Data.items[Recipes.Product(id)]
+            if info and info[3] == GLYPH then
+                local yellow, green = Recipes.Thresholds(id)
+                table.insert(glyphs, { id, yellow, green, info[1]:find("Major") ~= nil })
+            end
         end
-        northrendGlyphSet[64053] = n + 1
-        northrendGlyphSet[61177] = n + 2
     end
-    return northrendGlyphSet
+    return glyphs
+end
+
+-- { [recipe] = its place in the step } for one step of a guide. Only glyph steps depend on the skill.
+local sets = {}
+local function setOf(entry, skill)
+    local spec = entry[2]
+    local isGlyphs = type(spec) == "string"
+    local key = isGlyphs and skill or 0
+    sets[entry] = sets[entry] or {}
+    if sets[entry][key] then return sets[entry][key] end
+    local set, n = {}, 0
+    local function add(id)
+        if set[id] then return end
+        n = n + 1
+        set[id] = n
+    end
+    if isGlyphs then
+        for _, glyph in ipairs(glyphList()) do
+            local fits = skill < glyph[3] and glyph[2] <= skill + GLYPH_AHEAD
+            if fits and (spec == "glyphs" or glyph[4]) then add(glyph[1]) end
+        end
+    else
+        for _, id in ipairs(type(spec) == "table" and spec or { spec }) do add(id) end
+    end
+    if entry.gems then
+        local raw = {}
+        for _, item in ipairs(entry.gems) do raw[item] = true end
+        for _, id in ipairs(Recipes.List(755)) do
+            local reagents = Recipes.Reagents(id)
+            if raw[reagents()] and not reagents() then add(id) end
+        end
+    end
+    sets[entry][key] = set
+    return set
 end
 
 function Guides.Has(line, mode)
@@ -469,22 +479,27 @@ function Guides.Has(line, mode)
     return GUIDES[line] ~= nil
 end
 
--- True when `id` is explicitly referenced in the Wowhead guide for `line` (allows limited-stock vendor recipes in guide mode).
-function Guides.AllowsLimited(line, id)
-    local set = guideRecipeSet[line]
-    if not set then
-        set = {}
-        local g = GUIDES[line]
-        for _, entry in ipairs(g and g.steps or {}) do
+-- True when the route of this line really comes from a Wowhead guide.
+function Guides.IsWowhead(line) return GUIDES[line] ~= nil and not GUIDES[line].own end
+
+-- Recipes a guide names, as a set, without glyphs and gem cuts of a pool. The plan shows them even when they come from
+-- a quest, a drop, a limited stock or a reputation vendor.
+local named = {}
+function Guides.Named(line)
+    if not named[line] then
+        named[line] = {}
+        for _, entry in ipairs(GUIDES[line] and GUIDES[line].steps or {}) do
             local spec = entry[2]
-            if type(spec) == "number" and spec > 0 then set[spec] = true
-            elseif type(spec) == "table" then
-                for _, rid in ipairs(spec) do set[rid] = true end
+            for _, id in ipairs(type(spec) == "table" and spec or { spec }) do
+                if PF.Data.recipes[id] then named[line][id] = true end
+            end
+            -- Northrend major glyphs come from research and books, and the guide levels with whichever the player found.
+            if spec == "major_glyphs" then
+                for id in pairs(setOf(entry, entry[1] - 10)) do named[line][id] = true end
             end
         end
-        guideRecipeSet[line] = set
     end
-    return set[id] == true
+    return named[line]
 end
 
 -- Direct Wowhead WotLK 1-450 guide URL for a profession in the active language ("ruRU" or "enUS").
@@ -568,12 +583,7 @@ function Guides.StepAt(line, skill, haveTool, toolCatOfItem, mode, doneBatch)
         if skill < entry[1] and not (doneBatch and doneBatch[i]) then
             local spec = entry[2]
             if spec == 0 then return nil, nil end
-            if spec == "northrend_glyphs" then return northrendGlyphs(), nil, true end
-            if type(spec) == "table" then
-                local set = {}
-                for k, id in ipairs(spec) do set[id] = k end
-                return set, nil, entry.pool == true
-            end
+            if type(spec) ~= "number" then return setOf(entry, skill), nil, entry.pool == true end
             local tCat = toolCatOfItem and toolCatOfItem(not Recipes.IsEnchant(spec) and Recipes.Product(spec) or nil)
             if not (tCat and haveTool and haveTool[tCat]) then
                 return { [spec] = 1 }, tCat

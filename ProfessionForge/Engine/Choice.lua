@@ -16,7 +16,6 @@ local GUIDE_SWITCH = 35000      -- stronger hysteresis (3.5g) when bridging an e
 local GUESS_PENALTY = 100000    -- virtual 10g penalty per craft when auction data exists but a reagent is absent from AH
 local SPECIAL_PENALTY = 5000000 -- virtual copper penalty (500g) so gold recipes beat token/award ones whenever available
 local FOCUS_PENALTY = 5000000   -- virtual 500g penalty on remote crafting stations (Moonwell, Black Anvil, etc.)
-local CHEAPER = 2               -- places among the alternatives of a guide step kept for recipes that cost less
 
 Choice.EFFORT, Choice.MAKE_EFFORT, Choice.GUESS_PENALTY = EFFORT, MAKE_EFFORT, GUESS_PENALTY
 Choice.SPECIAL_PENALTY, Choice.FOCUS_PENALTY = SPECIAL_PENALTY, FOCUS_PENALTY
@@ -55,6 +54,13 @@ end
 function Choice.Chance(c, skill)
     if skill < c.yellow then return 1 end
     return skill >= c.grey and 0 or (c.grey - skill) / (c.grey - c.yellow)
+end
+
+-- The weight of money in a comparison. Profit counts for one craft per point, so that a plan never farms a green recipe,
+-- and only with auction prices: a rough estimate is not a reason to expect profit.
+function Choice.Weigh(ctx, net, crafts, points)
+    if net >= 0 then return net end
+    return ctx.how.auction and net * points / crafts or 0
 end
 
 -- Price of learning a candidate with the virtual price of the trip; 0 once the route has learned it.
@@ -192,7 +198,8 @@ local function better(a, b)
     return a.id < b.id
 end
 
--- The order among the recipes a guide names.
+-- The order among the recipes a guide names: its own order, or for a pool own reagents first, then the
+-- market, and last what no trainer or merchant teaches.
 local function betterNamed(a, b)
     if a.tier ~= b.tier then return a.tier < b.tier end
     if a.market ~= b.market then return a.market < b.market end
@@ -216,7 +223,7 @@ function Choice.Rate(ctx, r, c, guide)
     local learn = (Choice.LearnCost(r, c) + setup + c.learnMakers) / (c.grey - skill)
     local owned = c.own > 0 and c.bought == 0
     local ownBonus = owned and -30000 or (c.own > 0 and -10000 or 0)
-    local net = math.max(c.net, 0)
+    local net = Choice.Weigh(ctx, c.net, crafts, 1)
     c.market = net + learn + (switch and SWITCH_EFFORT or 0)
         + c.spare * ((c.guessed and GUESS_PENALTY * crafts or 0) + EFFORT * crafts
             + (crafts > 4 and GREEN_GUARD * (crafts - 4) * (crafts - 4) or 0))
@@ -226,8 +233,7 @@ function Choice.Rate(ctx, r, c, guide)
     else
         c.score = c.market + ownBonus + ((not ctx.how.auction or c.guessed) and c.scarce * 15000 or 0)
     end
-    -- Own reagents first, then the recipe the guide names, then the market; a pool has no named recipe.
-    c.tier = (owned and 0 or 2) + (guide and (guide.pool or c.order == 1) and 0 or 1)
+    if guide then c.tier = guide.pool and (owned and 0 or 1) + (c.way and c.way ~= "owned" and 2 or 0) or c.order end
     return true
 end
 
@@ -238,7 +244,6 @@ local function canBeat(ctx, r, c, limit)
     local skill = r.skill
     local crafts, spare = 1 / Choice.Chance(c, skill), 1
     local least = Choice.LearnCost(r, c) / (c.grey - skill)
-    if not c.reused and least + (ctx.wowhead and GUIDE_CRAFT or EFFORT) * crafts > limit then return false end
     local plain = plainCost(ctx, c, skill)
     local net = plain.net * crafts
     for _, reagent in ipairs(c.links) do
@@ -251,18 +256,23 @@ local function canBeat(ctx, r, c, limit)
         local saved = math.min(units, later)
         net, spare = net - saved * ctx.book.Unit(c.product, skill), 1 - saved / units
     end
-    net = math.max(0, net)
+    net = Choice.Weigh(ctx, net, crafts, 1)
     return least + (ctx.wowhead and GUIDE_CRAFT * crafts + net * 0.5 or EFFORT * crafts * spare + net) <= limit
 end
 
--- The best recipe for the next point among those the guide names, or among all when none of them can be used.
+-- The best recipe for the next point among those the guide names. Until the next step of the guide opens, the recipe
+-- before it goes on; when neither can be used, the best one among all.
 function Choice.Pick(ctx, r, guide)
     local best
+    local opensLater = false
     for id in pairs(guide and guide.set or {}) do
         local c = ctx.byId[id]
-        if c and not c.cd and Choice.Rate(ctx, r, c, guide) and (not best or betterNamed(c, best)) then best = c end
+        opensLater = opensLater or c and c.at > r.skill
+        if c and Choice.Rate(ctx, r, c, guide) and (not best or betterNamed(c, best)) then best = c end
     end
     if best then return best, true end
+    local previous = opensLater and ctx.byId[r.followed]
+    if previous and Choice.Rate(ctx, r, previous) and previous.chance >= 0.25 then return previous, true end
     local current = r.step and ctx.byId[r.step.recipe]
     if current and not current.cd and Choice.Rate(ctx, r, current) then best = current end
     for _, c in ipairs(ctx.usable[r.skill]) do
@@ -270,57 +280,4 @@ function Choice.Pick(ctx, r, guide)
             and Choice.Rate(ctx, r, c) and (not best or better(c, best)) then best = c end
     end
     return best, false
-end
-
--- Recipes with a cooldown that the guide names: shown as alternatives, never chosen by the plan itself.
-function Choice.GuideCooldowns(ctx, r, guide)
-    local out = {}
-    for id in pairs(guide and guide.set or {}) do
-        local c = ctx.byId[id]
-        if c and c.cd and Choice.Rate(ctx, r, c, guide) then table.insert(out, c) end
-    end
-    table.sort(out, function(a, b) return a.id < b.id end)
-    return out
-end
-
--- Alternatives shown on a step, first those with different main reagents: the other recipes the guide names here and
--- recipes that cost less at the market, or, without a guide, those not much dearer than the chosen one.
-function Choice.Alternatives(ctx, r, c, guide)
-    local all, named, cooldowns = {}, {}, Choice.GuideCooldowns(ctx, r, guide)
-    for _, alt in ipairs(ctx.usable[r.skill]) do
-        if Choice.Rate(ctx, r, alt, guide) then
-            if alt.order then table.insert(named, alt) end
-            if alt.chance >= 0.25 and alt.travel < FOCUS_PENALTY and alt.scarce == 0 and (not alt.special or r.learned[alt.id]) then
-                table.insert(all, alt)
-            end
-        end
-    end
-    local others, seen, seenReagent = {}, { [c.id] = true }, {}
-    local function add(alt, limit, distinct)
-        local reagent = Choice.PrimaryReagent(alt.id) or 0
-        if seen[alt.id] or #others >= limit or distinct and seenReagent[reagent] then return end
-        seen[alt.id], seenReagent[reagent] = true, true
-        table.insert(others, alt.id)
-    end
-    seenReagent[Choice.PrimaryReagent(c.id) or 0] = true
-    if #named > 0 then
-        table.sort(named, betterNamed)
-        table.sort(all, function(a, b) return a.market < b.market or a.market == b.market and a.id < b.id end)
-        for _, alt in ipairs(named) do add(alt, 6 - CHEAPER, true) end
-        for _, distinct in ipairs({ true, false }) do
-            for _, alt in ipairs(all) do
-                if alt.market < c.market then add(alt, 6, distinct) end
-            end
-        end
-        for _, alt in ipairs(cooldowns) do add(alt, 7) end
-        for _, alt in ipairs(named) do add(alt, 6) end
-    else
-        table.sort(all, better)
-        local bestScore = all[1] and all[1].score or 0
-        local maxScore = math.max(bestScore * 3, bestScore + 500000)
-        for _, alt in ipairs(all) do
-            if alt.own > 0 or alt.score <= maxScore then add(alt, 5, true) end
-        end
-    end
-    return others
 end

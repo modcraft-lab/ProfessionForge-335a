@@ -133,9 +133,17 @@ function UI.BuildPlanStepDetails(line, step)
     local parts = {}
     if step.learn then table.insert(parts, UI.Paint(L["Learn first: %s"]:format(money(step.learn)), C.vendor)) end
     if step.special then table.insert(parts, UI.Paint(L["Learn first, for a special currency"], C.vendor)) end
-    table.insert(parts, L["Reagent cost for step: %s"]:format(UI.CompactMoney(step.cost or 0)))
+    table.insert(parts, L["Reagent cost for step: %s"]:format(UI.NetMoney(step.cost or 0)))
+    local worth = step.worth and step.worth[step.recipe]
+    if worth and worth.own > 0 then
+        table.insert(parts, L["with your reagents: %s"]:format(UI.NetMoney(worth.net - worth.learn)))
+    end
     if step.save and step.save > 0 then table.insert(parts, L["Keep %d for later steps"]:format(step.save)) end
     local rows = { { detail = step, text = table.concat(parts, "   ") } }
+    if step.instead then
+        table.insert(rows, { detail = step, text = UI.Paint(L["The guide names %s: it is excluded or not available to you"]:format((Locales.Name("recipes", step.instead))), C.vendor) })
+    end
+    if step.way then table.insert(rows, { detail = step, text = UI.Paint(UI.RecipeWay(step.way), step.way == "owned" and C.enough or C.vendor) }) end
     local fishHint = Gather.RecipeFishHint(step.recipe, PF.Game.Character.Side())
     if fishHint and #fishHint.zones > 0 then
         local zn = {}
@@ -148,11 +156,11 @@ function UI.BuildPlanStepDetails(line, step)
     if step.from and step.to and ((step.others and #step.others > 0) or step.pinned) then
         table.insert(rows, { detail = step, altHeader = true, pinned = step.pinned })
         local function addAltRow(altId, isPinned)
-            local crafts, estCost, stockN, coversTo = Plan.AltSummary(line, altId, step.from, step.to)
+            local crafts, stockN, coversTo = Plan.AltSummary(line, altId, step.from, step.to)
             table.insert(rows, {
                 detail = step, altRecipe = altId, altPinned = isPinned,
                 altFrom = step.from, altTo = step.to, altCoversTo = coversTo,
-                altCrafts = crafts, altCost = estCost, altStock = stockN,
+                altCrafts = crafts, altWorth = step.worth and step.worth[altId], altStock = stockN,
                 altReagent = Levelling.PrimaryReagent(altId), altCd = Recipes.Cooldown(altId),
             })
         end
@@ -193,8 +201,9 @@ function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
         local rName = Locales.Name("recipes", step.altRecipe)
         local cdTag = step.altCd and step.altCd > 0 and UI.Paint(" (" .. L["CD %dh"]:format(math.floor(step.altCd / 3600 + 0.5)) .. ")", C.vendor) or ""
         local pinTag = step.altPinned and (" (" .. L["chosen"] .. ")") or ""
-        local c = step.altCost or 0
-        row.count:SetText(c >= 0 and UI.CompactMoney(c) or UI.Paint("-" .. UI.CompactMoney(-c), C.enough))
+        local worth = step.altWorth
+        if not step.altPinned then row.gauge:Set(worth and worth.level) end
+        row.count:SetText(worth and UI.NetMoney(worth.net) or "")
         row.count:SetTextColor(unpack(step.altPinned and C.enough or C.text))
         local used = row.altCells and row.altCells:Set(step.altStock, step.altCrafts) or 74
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
@@ -264,6 +273,7 @@ function UI.PaintPlanRouteRow(row, step, opts)
     row.range:SetText("")
     row.altTag:SetText("")
     row.altCells:Hide()
+    row.gauge:Hide()
     setStepBadge(row)
     if step.detail then
         UI.PaintPlanDetailRow(row, step, covered, ahead)
@@ -349,7 +359,7 @@ function UI.PaintPlanRouteRow(row, step, opts)
         local altN = step.others and #step.others or 0
         if altN > 0 or step.pinned then
             row.altTag:SetText(altN > 0 and (step.pinned and ("* " .. L["+%d alt."]:format(altN)) or L["+%d alt."]:format(altN)) or L["chosen"])
-            row.altTag:SetTextColor(unpack(step.pinned and C.enough or C.title))
+            row.altTag:SetTextColor(unpack((step.pinned or step.better) and C.enough or C.title))
         end
         local rightEdge = BADGE_RIGHT - 2
         if step.tool then

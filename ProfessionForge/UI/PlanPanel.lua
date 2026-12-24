@@ -1,7 +1,7 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local Recipes, Levelling, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Gather
+local Recipes, Levelling, Guides, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Guides, PF.Engine.Gather
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
 
@@ -9,6 +9,7 @@ local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 584, 490, 440 -- Levelling split inside 11
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
 local MEDIA = "Interface\\AddOns\\ProfessionForge\\Media\\"
 local TOP_H, RULER_Y, CARDS_Y = 104, -34, -52
+local GAUGE_X = 29 -- the profit gauge of an alternative stands between the route line and the icon
 local AHEAD = { 0.29, 0.235, 0.13 }
 
 local money = UI.Money
@@ -19,7 +20,7 @@ local function kindOf(step)
     if step.tool then return "tool" end
     local profit, guessed = Prices.Profit(step.recipe)
     if profit and profit > 0 and not guessed then return "profit" end
-    if (step.learn or step.special) and not TradeSkill.Knows(step.recipe) then return "learn" end
+    if (step.learn or step.special or step.way) and not TradeSkill.Knows(step.recipe) then return "learn" end
     return "plain"
 end
 
@@ -144,6 +145,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         row.badge:SetHeight(14)
         row.badgeText = UI.Text(row, nil, C.muted, "RIGHT")
         row.altCells = UI.AltStockCells(row)
+        row.gauge = UI.ProfitGauge(row, GAUGE_X)
         row.name = UI.Text(row)
         row.name:SetHeight(14)
         row:SetScript("OnEnter", UI.ShowPlanStepTooltip)
@@ -390,7 +392,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             summary:SetText(L["Skill %d to 450"]:format(from))
             local priceTag = isFish and "" or (auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
                 or UI.Paint(L[", rough prices"], C.muted))
-            local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[", Wowhead guide"], C.title) or ""
+            local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[Guides.IsWowhead(line) and ", Wowhead guide" or ", own route (no Wowhead guide)"], C.title) or ""
             local shownTotal = math.abs(total) >= 10000 and UI.CompactMoney(math.abs(total)) or money(math.abs(total))
             cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(shownTotal) .. modeTag .. priceTag)
             empty:SetText("")

@@ -28,7 +28,7 @@ local SKILL_SPELLS = {
 local own          -- record of this character in Core.account.characters
 local localCache   -- [item] = amount on same-account alts + own mail; nil: count again
 local remoteCache  -- [item] = amount on synced other-account characters + their mail; nil: count again
-local reagentSet, skillByName
+local trackedItems, trackedSet, skillByName
 local dirty, dirtyFull = false, false
 
 -- Case folding for matching syncPeers keys without depending on Locales/.
@@ -62,12 +62,21 @@ local function skillMap()
     return skillByName
 end
 
-local function reagents()
-    if not reagentSet then
-        reagentSet = {}
-        for _, id in ipairs(Recipes.ReagentItems()) do reagentSet[id] = true end
+-- Every reagent and every item that teaches a recipe, as a list and as a set.
+local function tracked()
+    if not trackedItems then
+        trackedItems, trackedSet = {}, {}
+        for _, id in ipairs(Recipes.ReagentItems()) do trackedSet[id] = true end
+        for id in pairs(PF.Data.patterns) do trackedSet[id] = true end
+        for id in pairs(trackedSet) do table.insert(trackedItems, id) end
     end
-    return reagentSet
+    return trackedItems, trackedSet
+end
+
+-- Soulbound things stay with their character.
+local function isBound(item)
+    local info, pattern = PF.Data.items[item], PF.Data.patterns[item]
+    return info and info[BOUND] or pattern and pattern.bound
 end
 
 -- Characters that can send their items here: same realm, same faction.
@@ -82,9 +91,8 @@ end
 
 -- Calls add(name, record, amount, isMail, remote) for every place outside the own bags and bank.
 local function eachPlace(item, add)
-    local info = PF.Data.items[item]
     for name, record in pairs(reachable()) do
-        local allowed = record == own or Core.Option("altsCount") and not (info and info[BOUND])
+        local allowed = record == own or Core.Option("altsCount") and not isBound(item)
         if allowed then
             local remote = isRemote(name, record)
             if record ~= own and record.items and record.items[item] then add(name, record, record.items[item], false, remote) end
@@ -96,7 +104,7 @@ end
 local function buildCaches()
     if localCache and remoteCache then return end
     localCache, remoteCache = {}, {}
-    for _, id in ipairs(Recipes.ReagentItems()) do
+    for _, id in ipairs((tracked())) do
         eachPlace(id, function(_, _, amount, _, remote)
             local bucket = remote and remoteCache or localCache
             bucket[id] = (bucket[id] or 0) + amount
@@ -303,13 +311,13 @@ local function rememberProfessions()
     end
 end
 
--- Full scan checks all ~1,200 reagents (used once at login/bank or when bag slots are unavailable).
+-- Full scan checks all reagents and recipe items (used once at login/bank or when bag slots are unavailable).
 -- Incremental scan only checks reagents currently in bags plus previously recorded items (~50-100 items, ~15x faster).
 local function rememberItems(full)
     if not own then return end
     local bagSlots = GetContainerNumSlots(0) or 0
     if not full and bagSlots > 0 and own.seen then
-        local set, check = reagents(), {}
+        local check, _, set = {}, tracked()
         for item in pairs(own.items) do check[item] = true end
         for bag = 0, NUM_BAG_SLOTS do
             for slot = 1, GetContainerNumSlots(bag) do
@@ -323,7 +331,7 @@ local function rememberItems(full)
         end
     else
         local fresh, count = {}, 0
-        for _, item in ipairs(Recipes.ReagentItems()) do
+        for _, item in ipairs((tracked())) do
             local amount = GetItemCount(item, true)
             if amount > 0 then
                 fresh[item] = amount
@@ -360,7 +368,7 @@ local function rememberMail()
         for i = 1, payment == 0 and ATTACHMENTS_MAX_RECEIVE or 0 do
             local link = GetInboxItemLink(letter, i)
             local item = link and tonumber(link:match("item:(%d+)"))
-            if item and PF.Data.items[item] then
+            if item and (PF.Data.items[item] or PF.Data.patterns[item]) then
                 local _, _, amount = GetInboxItem(letter, i)
                 own.mail[item] = (own.mail[item] or 0) + amount
             end

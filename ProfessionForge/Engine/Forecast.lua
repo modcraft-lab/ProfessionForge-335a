@@ -187,6 +187,8 @@ function Forecast.Book(candidates, how, effort)
             local best, chosen
             local price, guessed = book.Buy(item)
             best = price * amount
+            -- A rough estimate is no reason to buy what the player can already craft.
+            local isRough = not how.auction
             for _, c in ipairs(makers[item] or {}) do
                 if c.at <= skill and equipped(c.id) then
                     local runs = math.ceil(amount / Forecast.Made(c.id) - 0.001)
@@ -204,7 +206,9 @@ function Forecast.Book(candidates, how, effort)
                         local later = demand and demand.After(item, skill) or 0
                         cost = cost + (c.price + c.travel) * amount / math.max(amount, later)
                     end
-                    if better(cost, g, best, guessed) then best, guessed, chosen = cost, g, c end
+                    if isRough and learned[c.id] and not chosen or better(cost, g, best, guessed) then
+                        best, guessed, chosen = cost, g, c
+                    end
                 end
             end
             return chosen
