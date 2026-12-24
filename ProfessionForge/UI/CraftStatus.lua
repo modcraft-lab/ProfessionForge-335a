@@ -12,7 +12,8 @@ local BATCH_H = 4
 
 -- Words for PF.Game.Queue.Reason(); an error of the game comes with its own text.
 local function reasonText(reason)
-    if type(reason) == "table" then return reason.text end
+    if type(reason) == "table" then return reason.text or L["The series was ended by: %s. Press again to go on."]:format(reason.spell) end
+    if reason == "broken" then return L["The game ended the series. Press again to go on."] end
     if reason == "target" then return L["Choose an item to enchant"] end
     if reason == "silent" then return L["The game did not answer. Try again."] end
     if reason == "absent" then return L["The game does not list this recipe. Open the profession again."] end

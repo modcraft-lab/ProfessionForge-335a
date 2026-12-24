@@ -3742,9 +3742,9 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
 
     -- 1. Crafting A by hand: its progress takes the place of the slider, for A only.
     Queue.CraftByHand(BRONZE, 5)
-    cast("START", BRONZE, 900)
     Client.repeats = 5
-    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    Client.Fire("UPDATE_TRADESKILL_RECAST") -- the game sends it before the cast
+    cast("START", BRONZE, 900)
     assert(progress():IsShown() and not bar:IsShown(), "A: the progress")
     equal(amount:GetText(), "5", "A: the amount counts the crafts left")
 
@@ -3792,8 +3792,6 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     -- 4. Back on A: the counter works again, but not over a number being typed.
     PF.UI.OpenProfession(SMELTING, BRONZE)
     assert(progress():IsShown() and not bar:IsShown(), "A: the progress again")
-    Client.Fire("UPDATE_TRADESKILL_RECAST")
-    equal(amount:GetText(), "4")
     amount:SetFocus()
     amount:SetText("33")
     cast("SUCCEEDED", BRONZE, 901)
@@ -3801,8 +3799,11 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     Client.Fire("UPDATE_TRADESKILL_RECAST")
     equal(amount:GetText(), "33", "typing on A is not disturbed")
     amount:ClearFocus()
+    cast("START", BRONZE, 902)
+    cast("SUCCEEDED", BRONZE, 902)
+    Client.repeats = 2
     Client.Fire("UPDATE_TRADESKILL_RECAST")
-    equal(amount:GetText(), "3", "without the cursor in the field it counts again")
+    equal(amount:GetText(), "2", "without the cursor in the field it counts again")
     Queue.Stop()
     assert(bar:IsShown() and not progress():IsShown(), "nothing is crafted: the slider")
 
@@ -3929,6 +3930,65 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     equal(#Queue.Entries(), 0)
     Client.repeats = nil
     PF.Core.SetOption("shopAtMerchant", true)
+    calls()
+end)
+
+test("a series broken by another spell of the player ends at once, says why and goes on with one click", function()
+    startQueue({ [COPPER_BAR] = 60, [TIN_BAR] = 60 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local smelted = { [COPPER_BAR] = 1, [TIN_BAR] = 1 }
+    local function recast(left)
+        Client.repeats = left
+        Client.Fire("UPDATE_TRADESKILL_RECAST")
+    end
+    local entry = Queue.Add(BRONZE, 40)
+    press("Craft next")
+    recast(40) -- the game's own order: the count, then the cast
+    craftOne(BRONZE, 950, smelted, { [BRONZE_BAR] = 2 })
+    recast(39)
+    equal(Queue.Batch().left, 39, "between two casts the count only goes down")
+    cast("START", BRONZE, 951)
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Raise Dead", "", 0)
+    equal(Queue.Batch().left, 39, "another spell alone breaks nothing")
+    recast(0)
+    equal(Queue.Batch().left, 1, "the game forgot the repeats: this craft is the last one")
+    assert(Queue.IsCrafting(), "and it is still being cast")
+    calls()
+    cast("SUCCEEDED", BRONZE, 951)
+    assert(not Queue.IsCrafting(), "no waiting for a craft that will not come")
+    equal(entry.left, 38, "the rest stays in the queue")
+    assert(Client.Visible(PF.L["The series was ended by: %s. Press again to go on."]:format("Raise Dead")), "names the spell")
+    press("Craft next")
+    equal(calls(), "craft 3 38", "one click goes on")
+
+    -- Nothing tells the reason: the next craft just does not come.
+    cast("START", BRONZE, 952)
+    cast("SUCCEEDED", BRONZE, 952)
+    Client.Wait(4)
+    assert(Client.Visible(PF.L["The game ended the series. Press again to go on."]), "not the same as pressing Stop")
+
+    -- Stop is not a broken series, also when the game answers it with the same event.
+    press("Craft next")
+    cast("START", BRONZE, 953)
+    local stopRepeat = StopTradeSkillRepeat
+    StopTradeSkillRepeat = function() recast(0) end
+    Queue.Stop()
+    StopTradeSkillRepeat = stopRepeat
+    cast("INTERRUPTED", BRONZE, 953)
+    assert(Client.Visible(PF.L["Stopped"]))
+
+    -- By hand: the amount keeps what is left, so the same button goes on.
+    Queue.Clear()
+    Queue.CraftByHand(BRONZE, 10)
+    cast("START", BRONZE, 954)
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Raise Dead", "", 0)
+    recast(0)
+    cast("SUCCEEDED", BRONZE, 954)
+    calls()
+    press("Create")
+    equal(calls(), "craft 3 9", "the other nine")
+    Queue.Stop()
+    Client.repeats = nil
     calls()
 end)
 

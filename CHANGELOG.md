@@ -13,6 +13,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Fixed
 
+- **A series that the game breaks off is explained** (`Game/Queue.lua`, `UI/CraftStatus.lua`, `UI/RecipeDetails.lua`): the client forgets the remaining repeats when another spell of the player goes off, even a passive one. The queue now ends the batch right after the current craft, names that spell instead of saying "Stopped", keeps the rest and goes on with one click. The amount for crafting by hand also keeps what is left.
 - **Choosing an amount while crafting by hand** (`UI/RecipeDetails.lua`, `UI/CraftStatus.lua`): another recipe keeps its slider and amount while the first one is crafted, and the repeat counter no longer overwrites a number being typed.
 
 ---
