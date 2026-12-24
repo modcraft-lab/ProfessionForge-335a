@@ -6,6 +6,15 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **Amount field in the queue** (`UI/QueuePanel.lua`, `Game/Queue.lua`): the amount of the selected entry can be typed (1 to 999). Enter or leaving the field applies it, Escape cancels. An amount below what is left of the running batch stops the batch.
+- **Faster amount steps** (`UI/RecipeDetails.lua`, `UI/QueuePanel.lua`): `-`, `+` and the mouse wheel over an amount field change it by 1, with Shift by 5, with Ctrl by 10.
+
+### Fixed
+
+- **Choosing an amount while crafting by hand** (`UI/RecipeDetails.lua`, `UI/CraftStatus.lua`): another recipe keeps its slider and amount while the first one is crafted, and the repeat counter no longer overwrites a number being typed.
+
 ---
 
 ## [1.0.0] - 2026-12-23
