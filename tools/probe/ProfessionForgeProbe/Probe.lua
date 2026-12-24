@@ -289,7 +289,8 @@ local SUSPECTS = { "StopTradeSkillRepeat", "CloseTradeSkill", "SelectTradeSkill"
     "SetTradeSkillSubClassFilter", "SetTradeSkillItemNameFilter", "SetTradeSkillItemLevelFilter", "TradeSkillOnlyShowMakeable",
     "TradeSkillOnlyShowSkillUps", "ExpandTradeSkillSubClass", "CollapseTradeSkillSubClass", "CastSpell", "CastSpellByName",
     "UseAction", "UseInventoryItem", "UseContainerItem", "PickupContainerItem", "EquipItemByName", "SpellStopCasting",
-    "SpellStopTargeting", "CancelUnitBuff", "CastShapeshiftForm", "RunMacro", "RunMacroText" }
+    "SpellStopTargeting", "CancelUnitBuff", "CastShapeshiftForm", "RunMacro", "RunMacroText",
+    "UseItemByName", "ExpandSkillHeader", "CollapseSkillHeader" }
 local NOISE = { COMBAT_LOG_EVENT = true, CURSOR_UPDATE = true, WORLD_MAP_UPDATE = true, UPDATE_MOUSEOVER_UNIT = true,
     MODIFIER_STATE_CHANGED = true, UPDATE_WORLD_STATES = true, FRIENDLIST_UPDATE = true, GUILD_ROSTER_UPDATE = true }
 
@@ -333,6 +334,8 @@ recorder:SetScript("OnEvent", function(_, event, ...)
     if event:find("^UNIT_") and unit ~= "player" then return end
     if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED" then lastSign = GetTime() end
     Note(event, ...)
+    -- An event fired from inside a function call keeps the caller in the stack, also a caller missing in SUSPECTS.
+    if event == "UPDATE_TRADESKILL_RECAST" then Note("BY", (debugstack(2, 8, 0):gsub("\n", " < "))) end
 end)
 
 hooksecurefunc("DoTradeSkill", function(index, count)
