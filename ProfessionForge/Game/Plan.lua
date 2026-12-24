@@ -1,5 +1,6 @@
 local _, PF = ...
 local Core, Recipes, Levelling, Sources, Guides = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources, PF.Engine.Guides
+local Forecast = PF.Engine.Forecast
 local TradeSkill, Character, Prices, Bags = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags
 PF.Game.Plan = {}
 local Plan = PF.Game.Plan
@@ -16,22 +17,39 @@ local CAPITALS = {
     [1657] = true, [3487] = true, [3557] = true, [3703] = true, [4395] = true,
 }
 
--- A recipe the plan may use: known, or taught by a trainer or a permanent non-holiday merchant without reputation,
--- specialization mismatch, class lock or hostile NPC faction. Returns price, required skill, special-currency flag
+-- What the character has for good; skill and level grow while levelling, so they do not close a source.
+local WHO = { rank = math.huge, level = math.huge, Standing = Character.Standing, Knows = Character.Knows }
+
+-- Trainers and merchants of a recipe, without holiday ones; trainers that differ only by place count as one.
+local teachers = {}
+local function teachersOf(id, side)
+    local bySide = teachers[side] or {}
+    teachers[side] = bySide
+    if not bySide[id] then
+        local list, seen = {}, {}
+        for _, source in ipairs((Sources.Of(id, side))) do
+            local key = source.kind == "trainer" and table.concat({ source.price or 0, source.skill or 0, source.spell or 0, source.npcFaction or 0 }, ":")
+            if (key and not seen[key] or source.kind == "vendor" or source.kind == "auto") and not source.event then
+                if key then seen[key] = true end
+                table.insert(list, source)
+            end
+        end
+        bySide[id] = list
+    end
+    return bySide[id]
+end
+
+-- A recipe the plan may use: known, or taught by a trainer or a permanent non-holiday merchant that the character can
+-- use now (reputation, specialization, class and NPC faction). Returns price, required skill, special-currency flag
 -- and virtual travel convenience cost (used only for scoring, never added to displayed gold).
 local function learn(id, allowLimited)
     if TradeSkill.Knows(id) then return 0, 0, false, 0 end
     local playerClass = select(2, UnitClass("player"))
     local price, at, special, travel
-    for _, source in ipairs((Sources.Of(id, Character.Side()))) do
+    for _, source in ipairs(teachersOf(id, Character.Side())) do
         local kind = source.kind
         local classOk = source.item ~= THISTLE_TEA_RECIPE or playerClass == "ROGUE"
-        local allowed = classOk and not source.event
-            and (not source.spell or Character.Knows(source.spell))
-            and (not source.npcFaction or Character.Standing(source.npcFaction) >= 3)
-        local sure = allowed and (kind == "auto" or kind == "trainer"
-            or kind == "vendor" and (allowLimited or not source.limited) and not source.faction)
-        if sure then
+        if (allowLimited or not source.limited) and classOk and not Sources.Missing(source, WHO) then
             local currency = source.cost ~= nil
             local trip = kind == "vendor" and (CAPITALS[source.place] and CITY_VENDOR_TRIP or REMOTE_VENDOR_TRIP) or 0
             local costScore = (source.price or 0) + trip
@@ -146,26 +164,9 @@ function Plan.For(line)
                 return learn(id, mode == "wowhead" and Guides.AllowsLimited(line, id))
             end,
             LearnTool = learnTool,
-            Cost = function(id)
-                if isFishMode then
-                    local total, guessed = 0, false
-                    for item, count in Recipes.Reagents(id) do
-                        if not isCaughtFish(item) then
-                            local price, kind = Prices.Item(item, 0, nil, line)
-                            total = total + price * count
-                            if kind == "guess" and auction then guessed = true end
-                        end
-                    end
-                    local prod = not Recipes.IsEnchant(id) and Recipes.Product(id)
-                    local back = prod and Prices.MerchantPays(prod) or 0
-                    return total - back, guessed
-                end
-                local cost, guessed = Prices.Craft(id)
-                return cost, guessed and auction
-            end,
             ItemPrice = function(item)
                 if isCaughtFish(item) then return 0, false end
-                local price, kind = Prices.Item(item, 0, nil, line)
+                local price, kind = Prices.Item(item, 0, nil, line, true)
                 return price, kind == "guess" and auction
             end,
             Sell = isFishMode and function() return 0 end or Prices.MerchantPays,
@@ -221,6 +222,38 @@ function Plan.Coverage(plan)
             end
         end
     end
+    local function canMake(id)
+        if not TradeSkill.Knows(id) then return false end
+        local cats, toolItems = Recipes.Tools(id)
+        for _, cat in ipairs(cats) do if not ownedTools[cat] then return false end end
+        for _, item in ipairs(toolItems) do if avail(item) < 1 then return false end end
+        return true
+    end
+    -- Does a step with what is at hand, together with its missing intermediates when `making`. All or nothing.
+    local function run(step, making)
+        local ok, before, made = true, {}, {}
+        local function change(item, amount)
+            if before[item] == nil then before[item] = avail(item) end
+            pool[item] = avail(item) + amount
+            ok = ok and pool[item] >= 0
+        end
+        Forecast.EachCraft(making and step or { recipe = step.recipe, crafts = step.crafts }, function(id, crafts)
+            ok = ok and canMake(id)
+            if not ok then return end
+            for item, count in Recipes.Reagents(id) do change(item, -count * crafts) end
+            local product = ok and Forecast.Product(id)
+            if product then
+                change(product, math.floor(Forecast.Made(id) * crafts))
+                table.insert(made, product)
+            end
+        end)
+        if ok then
+            for _, item in ipairs(made) do markCraftedTool(item) end
+        else
+            for item, amount in pairs(before) do pool[item] = amount end
+        end
+        return ok
+    end
 
     local covered = 0
     for i, step in ipairs(plan) do
@@ -233,37 +266,7 @@ function Plan.Coverage(plan)
             st.steps = st.steps + 1
         elseif step.recipe then
             st.steps = st.steps + 1
-            local ok = TradeSkill.Knows(step.recipe)
-            if ok then
-                local cats, toolItems = Recipes.Tools(step.recipe)
-                for _, cat in ipairs(cats) do
-                    if not ownedTools[cat] then ok = false; break end
-                end
-                if ok then
-                    for _, item in ipairs(toolItems) do
-                        if avail(item) < 1 then ok = false; break end
-                    end
-                end
-            end
-            local crafts = step.crafts or 1
-            if ok then
-                for item, count in Recipes.Reagents(step.recipe) do
-                    if avail(item) < count * crafts then ok = false; break end
-                end
-            end
-            if ok then
-                for item, count in Recipes.Reagents(step.recipe) do
-                    pool[item] = avail(item) - count * crafts
-                end
-                local prod = not Recipes.IsEnchant(step.recipe) and Recipes.Product(step.recipe)
-                if prod then
-                    local minMade, maxMade = Recipes.Made(step.recipe)
-                    local made = math.floor(((minMade + maxMade) / 2) * crafts)
-                    if made > 0 then
-                        pool[prod] = avail(prod) + made
-                        markCraftedTool(prod)
-                    end
-                end
+            if run(step, false) or run(step, true) then
                 st.readySteps = st.readySteps + 1
                 if covered == i - 1 then covered = i end
             end
@@ -457,9 +460,11 @@ end
 
 -- Estimates crafts, gold cost and per-place owned crafts ({ bags, bank, others, near }) for skill range [from, to).
 function Plan.AltSummary(line, altId, from, to)
+    local state = TradeSkill.State(line)
+    local bonus = Levelling.Bonus(state and state.max)
     local crafts, last = 0, from
     for s = from, to - 1 do
-        local ch = Levelling.Chance(altId, s)
+        local ch = Levelling.Chance(altId, s, bonus)
         if ch > 0 then
             crafts = crafts + 1 / ch
             last = s + 1

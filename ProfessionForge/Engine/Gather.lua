@@ -51,6 +51,28 @@ function Gather.PrimarySkill(item)
     return nil, nil
 end
 
+-- Small units that anyone can join into a bigger one by using them: { small item, how many }. Verified in Spell.dbc.
+local JOINED = {
+    [22451] = { 22572, 10 }, [22452] = { 22573, 10 }, [21884] = { 22574, 10 }, [21886] = { 22575, 10 }, -- Primals
+    [22457] = { 22576, 10 }, [22456] = { 22577, 10 }, [21885] = { 22578, 10 },
+    [35623] = { 37700, 10 }, [35624] = { 37701, 10 }, [36860] = { 37702, 10 }, [35627] = { 37703, 10 }, -- Eternals
+    [35625] = { 37704, 10 }, [35622] = { 37705, 10 },
+    [10939] = { 10938, 3 }, [11082] = { 10998, 3 }, [11135] = { 11134, 3 }, [11175] = { 11174, 3 }, -- greater essences
+    [16203] = { 16202, 3 }, [22446] = { 22447, 3 }, [34055] = { 34056, 3 },
+    [34052] = { 34053, 3 }, -- Dream Shard
+}
+
+function Gather.JoinedFrom(item)
+    local joined = JOINED[item]
+    if joined then return joined[1], joined[2] end
+end
+
+-- Raw goods that a profession breaks down into this item: { [profession] = { { source, average yield of 5 }, ... } }.
+function Gather.Sources(item)
+    local g = Gather.Info(item)
+    return { [773] = g and g.mill, [755] = g and g.prosp }
+end
+
 -- Picks the best raw herb (Milling) or ore (Prospecting) source for `list = { { srcItem, avgYieldPer5 }, ... }`.
 -- When `priceFn` returns positive auction prices, chooses the lowest effective cost per resulting pigment/gem.
 function Gather.BestProcess(list, priceFn)

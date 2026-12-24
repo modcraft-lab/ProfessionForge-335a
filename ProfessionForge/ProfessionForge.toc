@@ -26,6 +26,8 @@ Engine\Craftable.lua
 Engine\Queue.lua
 Engine\Sources.lua
 Engine\Guides.lua
+Engine\Forecast.lua
+Engine\Choice.lua
 Engine\Levelling.lua
 Engine\Gather.lua
 Engine\Specs.lua

@@ -1,9 +1,10 @@
 local _, PF = ...
-local Recipes = PF.Engine.Recipes
+local Recipes, Gather = PF.Engine.Recipes, PF.Engine.Gather
 PF.Game.Prices = {}
 local Prices = PF.Game.Prices
 
 local GUESS = 4      -- without auction data an item with a SellPrice costs this many times what a merchant pays
+local SMELT_LEAD = 25 -- a smelting recipe is learned about this many points before it turns yellow
 local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
 local MAX_FUTURE = 600 -- reject synced scanTime more than 10 min in the future (broken peer clock)
 local EXPORT_SLICE = 300 -- items per frame slice when exporting local auction prices for Sync
@@ -307,20 +308,67 @@ local function canCraft(id)
     return PF.Game.TradeSkill.Knows(id) and not Recipes.Cooldown(id)
 end
 
+-- What an item costs without any work on it.
+local function rawPrice(item)
+    local goods = PF.Game.Bags.Sold(item)
+    local price, auction = goods and goods[1] / goods[2], Prices.Auction(item)
+    return price and auction and math.min(price, auction) or price or auction
+end
+
+local function smelts(id)
+    return Gather.Prof(Recipes.Profession(id)) ~= nil and not Recipes.Cooldown(id)
+end
+
+-- The cheapest way to get an item out of raw goods with a known price: joining smaller units, milling herbs,
+-- prospecting ore or smelting. The second return is true when the character, an alt or the planned profession can do it.
+local function processed(item, line)
+    local best, bestSure
+    local function offer(cost, sure)
+        if not cost or cost <= 0 or bestSure and not sure then return end
+        if not best or sure and not bestSure or cost < best then best, bestSure = cost, sure end
+    end
+    local function can(prof, skill)
+        return prof == line or #PF.Game.Storage.WhoHasProfession(prof, skill) > 0
+    end
+    local small, count = Gather.JoinedFrom(item)
+    if small then
+        local price = rawPrice(small)
+        offer(price and price * count, true)
+    end
+    for prof, list in pairs(Gather.Sources(item)) do
+        local source = Gather.BestProcess(list, rawPrice)
+        if source and source.unitCost then offer(source.unitCost, can(prof, 1)) end
+    end
+    local smelt = Recipes.Maker(item, smelts, true)
+    if smelt and Recipes.Profession(smelt) ~= line then
+        local cost = 0
+        for ore, need in Recipes.Reagents(smelt) do
+            local price = rawPrice(ore)
+            cost = cost and price and cost + price * need
+        end
+        offer(cost and cost / made(smelt), can(Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD))
+    end
+    return best, bestSure
+end
+
 -- What an item costs and how that is known: "merchant", "auction", "craft" (cheaper to make from known recipes,
--- or from a non-cooldown recipe of the same profession when neither merchants nor the auction house price it) or "guess".
+-- or from raw goods, or from a non-cooldown recipe of the same profession when nothing else prices it) or "guess".
 -- seen and depth stop cycles across crafted reagents.
-function Prices.Item(item, depth, seen, line)
+-- outside = true leaves out the recipes of the planned profession: the plan itself decides when to use those.
+function Prices.Item(item, depth, seen, line, outside)
     local goods = PF.Game.Bags.Sold(item)
     local price, kind = goods and goods[1] / goods[2], "merchant"
     local auction = Prices.Auction(item)
     if auction and (not price or auction < price) then price, kind = auction, "auction" end
+    local raw, sure = processed(item, line)
+    if raw and sure and (not price or raw < price) then price, kind = raw, "craft" end
     seen = seen or {}
     if not seen[item] and (depth or 0) < 2 then
-        local maker = Recipes.Maker(item, canCraft, true)
-            or (not price and line and Recipes.Maker(item, function(id)
-                return Recipes.Profession(id) == line and not Recipes.Cooldown(id)
-            end, true))
+        local maker = Recipes.Maker(item, function(id)
+            return canCraft(id) and not (outside and Recipes.Profession(id) == line)
+        end, true) or (not price and line and not outside and Recipes.Maker(item, function(id)
+            return Recipes.Profession(id) == line and not Recipes.Cooldown(id)
+        end, true))
         if maker then
             seen[item] = true
             local craft, craftGuessed = Prices.Reagents(maker, (depth or 0) + 1, seen, line)
@@ -330,7 +378,7 @@ function Prices.Item(item, depth, seen, line)
         end
     end
     if price then return price, kind end
-    return estimate(item), "guess"
+    return raw or estimate(item), "guess"
 end
 
 -- Money for the reagents of one craft, and whether any price is a guess.

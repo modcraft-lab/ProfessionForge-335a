@@ -6,6 +6,26 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **Make-or-buy forecast for levelling plans** (`Engine/Forecast.lua`, `Engine/Choice.lua`, `Engine/Levelling.lua`): the plan is built in passes. The first finds which intermediates (cloth bolts, inks, grinding stones, engineering parts) the route uses; the next one values a craft by what it saves later. Each missing intermediate is bought or crafted right before its step, whichever costs less, and the material list shows the raw goods.
+- **Prices through raw goods** (`Game/Prices.lua`, `Engine/Gather.lua`): pigments, prospected gems, bars, Primals, Eternals, greater essences and Dream Shards without an auction price are valued by herbs, ore or their smaller parts. It counts as a known price only when this character, an alt or the planned profession can do the work.
+
+### Changed
+
+- **Wowhead mode:** a step takes the recipe the guide names, unless own reagents of another one are at hand and stock counts, or the recipe is excluded. Groups of equal recipes (gem cuts, glyphs, flasks, Dalaran cooking) take the cheapest. Cheaper recipes are listed among the alternatives.
+- "Save for later" batches follow the crafts that use them: they shrink when the player starts later or excludes a consumer, and never below what the skill itself needs.
+- Vendor recipes that need reputation are planned once the character has the standing.
+
+### Fixed
+
+- Market mode ordered most ready-made intermediates from the auction house even when crafting them cost less.
+- Plans started in the middle of a rank bracket no longer rely on intermediates from steps that were never done.
+- Recipe colours of characters with a racial skill bonus (+5, +10, +15) change that many points later.
+- Stock coverage of a step counts the intermediates that have to be crafted first.
+
+**Two new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
+
 ---
 
 ## [1.0.0] - 2026-12-23

@@ -3705,5 +3705,326 @@ test("craftable breakdown: Bank + Vendor + From raw + Acc. clarity", function()
     Client.Wait(0.2)
 end)
 
+-- Levelling engine: a plan as a ledger. Every craft of the steps and of their missing intermediates is played in order.
+local CRAFTING_LINES = { 171, 164, 333, 202, 773, 755, 165, 197, 186, 185, 129 }
+local NO_RECIPE = { [186] = { { 340, 350 }, { 375, 450 } }, [129] = { { 410, 450 } } } -- skills that nothing trains
+local function planAt(line, from, setup)
+    local Core, Plan = PF.Core, PF.Game.Plan
+    local bonus = setup.bonus or 0
+    ProfessionForgeCharDB.trades = {
+        [line] = { rank = from, max = math.min(450, math.max(75, (math.floor((from - bonus) / 75) + 1) * 75)) + bonus, known = {} },
+    }
+    ProfessionForgeCharDB.excluded, ProfessionForgeCharDB.chosen = { [line] = setup.excluded }, { [line] = setup.chosen }
+    Client.side, Client.bags, Client.bank = setup.side or "Alliance", setup.bags or {}, {}
+    Core.SetOption("planMode", setup.mode or "cheap")
+    Core.SetOption("planUseStock", setup.bags ~= nil)
+    _G.TSMAPI = setup.price and { GetItemValue = function(_, link, source)
+        return source == "DBMarket" and setup.price(tonumber(link:match("%d+"))) or nil
+    end } or nil
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(0.2)
+    Plan.Forget()
+    return Plan.For(line)
+end
+local function restoreAfter(run)
+    local Core = PF.Core
+    local trades, excluded, chosen = ProfessionForgeCharDB.trades, ProfessionForgeCharDB.excluded, ProfessionForgeCharDB.chosen
+    local side, bags, bank, tsm = Client.side, Client.bags, Client.bank, _G.TSMAPI
+    local mode, stock = Core.Option("planMode"), Core.Option("planUseStock")
+    run()
+    ProfessionForgeCharDB.trades, ProfessionForgeCharDB.excluded, ProfessionForgeCharDB.chosen = trades, excluded, chosen
+    Client.side, Client.bags, Client.bank, _G.TSMAPI, Client.standings = side, bags, bank, tsm, {}
+    Core.SetOption("planMode", mode)
+    Core.SetOption("planUseStock", stock)
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(0.2)
+    PF.Game.Plan.Forget()
+end
+-- Intermediates that the plan makes, uses, orders from outside and has left; also checks that the steps join up.
+local function ledger(line, from, plan, what, anyGap)
+    local Forecast = PF.Engine.Forecast
+    local isMade, book = {}, { made = {}, used = {}, bought = {}, left = {} }
+    for _, id in ipairs(Recipes.List(line)) do
+        local product = Forecast.Product(id)
+        if product and not Recipes.Cooldown(id) then isMade[product] = true end
+    end
+    local function count(kind, item, amount) book[kind][item] = (book[kind][item] or 0) + amount end
+    local at = from
+    for _, step in ipairs(plan) do
+        if step.from then
+            equal(step.from, at, what .. ": the next step starts where the last one ended")
+            at = step.to
+        end
+        if step.gap then
+            local expected = anyGap
+            for _, hole in ipairs(NO_RECIPE[line] or {}) do expected = expected or step.from >= hole[1] and step.to <= hole[2] end
+            assert(expected, ("%s: no recipe for %d-%d"):format(what, step.from, step.to))
+        elseif step.recipe then
+            Forecast.EachCraft(step, function(id, crafts)
+                assert(crafts >= 1 and crafts == math.floor(crafts), what .. ": whole crafts of " .. id)
+                for item, per in Recipes.Reagents(id) do
+                    if isMade[item] then
+                        local have = book.left[item] or 0
+                        local reused = math.min(have, per * crafts)
+                        count("used", item, per * crafts)
+                        count("bought", item, per * crafts - reused)
+                        book.left[item] = have - reused
+                    end
+                end
+                local product = Forecast.Product(id)
+                if product then
+                    count("made", product, math.floor(Forecast.Made(id) * crafts))
+                    count("left", product, math.floor(Forecast.Made(id) * crafts))
+                end
+            end)
+        end
+    end
+    equal(at, 450, what .. ": reaches 450")
+    return book
+end
+local function stepOf(plan, skill)
+    for _, step in ipairs(plan) do if step.from and step.from <= skill and skill < step.to then return step end end
+end
+local function has(list, id)
+    for _, value in ipairs(list or {}) do if value == id then return true end end
+    return false
+end
+
+test("levelling engine: the Wowhead mode has no new gaps for both factions, from any skill, without a consumer and with a racial bonus", function()
+    restoreAfter(function()
+        for i, line in ipairs(CRAFTING_LINES) do
+            for _, side in ipairs({ "Alliance", "Horde" }) do
+                ledger(line, 1, planAt(line, 1, { mode = "wowhead", side = side }), line .. " " .. side)
+            end
+            for j, from in ipairs({ 40, 148, 225, 308, 374, 402, 420 }) do
+                local side = (i + j) % 2 == 0 and "Alliance" or "Horde"
+                ledger(line, from, planAt(line, from, { mode = "wowhead", side = side }), line .. " from " .. from)
+            end
+        end
+        ledger(202, 1, planAt(202, 1, { mode = "wowhead", bonus = 15 }), "Gnome Engineering")
+        ledger(333, 1, planAt(333, 1, { mode = "cheap", bonus = 10, side = "Horde" }), "Blood Elf Enchanting")
+    end)
+end)
+
+test("levelling engine: batches follow their consumers, and leaving any batch out keeps the plan whole", function()
+    restoreAfter(function()
+        local Forecast = PF.Engine.Forecast
+        for _, line in ipairs({ 202, 164, 197, 773 }) do
+            local plan = planAt(line, 1, { mode = "wowhead" })
+            local before = ledger(line, 1, plan, line .. " whole")
+            local shorter, checked = 0, 0
+            for _, step in ipairs(plan) do
+                if (step.save or 0) >= 10 and step.from and step.from >= 75 and checked < 4 then
+                    checked = checked + 1
+                    local item, consumers = Forecast.Product(step.recipe), {}
+                    ledger(line, 1, planAt(line, 1, { mode = "wowhead", excluded = { [step.recipe] = true } }), line .. " without " .. step.recipe)
+                    for _, id in ipairs(Recipes.List(line)) do
+                        for reagent in Recipes.Reagents(id) do if reagent == item then consumers[id] = true end end
+                    end
+                    local after = ledger(line, 1, planAt(line, 1, { mode = "wowhead", excluded = consumers }), line .. " without consumers of " .. item, true)
+                    equal(after.used[item] or 0, 0, line .. ": nothing uses the intermediate")
+                    local made = after.made[item] or 0
+                    assert(made <= before.made[item], ("%d: %d of an unused intermediate, more than %d"):format(line, made, before.made[item]))
+                    if made < before.made[item] then shorter = shorter + 1 end
+                end
+            end
+            assert(shorter > 0, line .. ": a batch without consumers gets shorter")
+        end
+    end)
+end)
+
+test("levelling engine: a guide step takes the recipe Wowhead names, a pool takes the cheapest", function()
+    restoreAfter(function()
+        local BAND, RUBY_BAND = 58145, 56193 -- Stoneguard Band 400-420 and Bloodstone Band 395-400
+        local dear = {}
+        for item in Recipes.Reagents(BAND) do dear[item] = true end
+        local function price(item) return dear[item] and 900000 or 20000 end
+        local step = stepOf(planAt(JEWELCRAFTING, 400, { mode = "wowhead", price = price }), 402)
+        equal(step.recipe, BAND, "the guide recipe stays although others cost less")
+        assert(#step.others > 0, "with cheaper recipes shown next to it")
+        local others = step.others
+        local cheaper = 0
+        for _, id in ipairs(others) do
+            local cost = 0
+            for item, count in Recipes.Reagents(id) do cost = cost + price(item) * count end
+            local own = 0
+            for item, count in Recipes.Reagents(BAND) do own = own + price(item) * count end
+            if cost < own then cheaper = cheaper + 1 end
+        end
+        assert(cheaper > 0, "at least one alternative costs less")
+        step = stepOf(planAt(JEWELCRAFTING, 400, { mode = "wowhead", price = price, excluded = { [BAND] = true } }), 402)
+        assert(step.recipe ~= BAND and not step.gap, "without it the plan takes another recipe")
+        equal(stepOf(planAt(JEWELCRAFTING, 395, { mode = "wowhead", price = price }), 396).recipe, RUBY_BAND, "395-400 as in the guide")
+
+        -- Own reagents of an alternative win over the guide while stock counts.
+        local alternative
+        for _, id in ipairs(others) do
+            local at = Recipes.Thresholds(id)
+            if not alternative and not Recipes.Cooldown(id) and at >= 400 then alternative = id end
+        end
+        local bags = {}
+        for item, count in Recipes.Reagents(alternative) do bags[item] = count * 100 end
+        step = stepOf(planAt(JEWELCRAFTING, 400, { mode = "wowhead", price = price, bags = bags }), 402)
+        assert(step.recipe ~= BAND, "own reagents are used first")
+
+        -- A pool of equal cuts: whichever gem is cheap at the auction is the one to cut.
+        for _, gem in ipairs({ 36917, 36929, 36920, 36932, 36923 }) do
+            local cut = stepOf(planAt(JEWELCRAFTING, 352, { mode = "wowhead", price = function(item) return item == gem and 1000 or 200000 end }), 355)
+            local uses = false
+            for item in Recipes.Reagents(cut.recipe) do uses = uses or item == gem end
+            assert(uses, "the cheap gem " .. gem .. " is cut, not " .. cut.recipe)
+        end
+    end)
+end)
+
+test("levelling engine: the market mode crafts an intermediate when raw goods are cheaper and buys it when it is cheaper ready", function()
+    restoreAfter(function()
+        local Forecast, Levelling = PF.Engine.Forecast, PF.Engine.Levelling
+        local function crafted(plan)
+            local n = 0
+            for _, step in ipairs(plan) do for _, sub in ipairs(step.make or {}) do n = n + sub.crafts end end
+            return n
+        end
+        for _, line in ipairs({ 197, 773, 202, 164, 755 }) do
+            -- The auction sells every intermediate for a multiple of what its raw goods cost.
+            local makers = {}
+            for _, id in ipairs(Recipes.List(line)) do
+                local product = Forecast.Product(id)
+                if product and not Recipes.Cooldown(id) and not makers[product] then makers[product] = id end
+            end
+            local function raw(item, seen)
+                local maker = makers[item]
+                if not maker or seen[item] then return math.max(400, (PF.Data.items[item][8] or 0) * 2) end
+                seen[item] = true
+                local cost = 0
+                for reagent, count in Recipes.Reagents(maker) do cost = cost + raw(reagent, seen) * count end
+                seen[item] = nil
+                return cost / Forecast.Made(maker)
+            end
+            local function market(times)
+                return function(item)
+                    if not PF.Data.items[item] then return end
+                    return math.max(1, math.floor(raw(item, {}) * (makers[item] and times or 1)))
+                end
+            end
+            local dear = planAt(line, 1, { price = market(8) })
+            local cheap = planAt(line, 1, { price = market(0.2) })
+            local dearBook, cheapBook = ledger(line, 1, dear, line .. " dear"), ledger(line, 1, cheap, line .. " cheap")
+            assert(crafted(dear) > 0, line .. ": makes intermediates when they are dear")
+            local bought = 0
+            for item, count in pairs(dearBook.bought) do
+                local at = Recipes.Thresholds(makers[item] or 0 ~= 0 and makers[item] or 2963)
+                if count > 0 and at < 400 then bought = bought + count end
+            end
+            local used = 0
+            for _, count in pairs(dearBook.used) do used = used + count end
+            assert(bought <= used * 0.05, ("%d: buys %d of %d dear intermediates"):format(line, bought, used))
+            equal(crafted(cheap), 0, line .. ": makes nothing extra when ready ones cost less")
+            local ready = 0
+            for _, count in pairs(cheapBook.bought) do ready = ready + count end
+            assert(ready > 0, line .. ": buys ready intermediates")
+            assert(Levelling.Total(cheap) <= Levelling.Total(dear), line .. ": cheaper goods never make the plan dearer")
+        end
+    end)
+end)
+
+test("levelling engine: the plan saves for later exactly what later steps use, and is the same every time", function()
+    restoreAfter(function()
+        local Levelling = PF.Engine.Levelling
+        local function price(item) return PF.Data.items[item] and (item * 7919 % 9000) + 500 end
+        for _, line in ipairs({ 197, 202 }) do
+            local text = {}
+            for try = 1, 2 do
+                local plan, parts, book, taken = planAt(line, 1, { price = price }), {}, nil, 0
+                book = ledger(line, 1, plan, line .. " ledger")
+                for _, step in ipairs(plan) do
+                    table.insert(parts, table.concat({ step.recipe or "-", step.from or "-", step.to or "-", step.crafts or 0, step.save or 0, #(step.make or {}) }, ":"))
+                    local made = step.recipe and PF.Engine.Forecast.Made(step.recipe) * step.crafts or 0
+                    assert((step.save or 0) <= made, "no step saves more than it makes")
+                    taken = taken + (step.save or 0)
+                end
+                local reused = 0
+                for item, used in pairs(book.used) do reused = reused + used - (book.bought[item] or 0) end
+                assert(taken <= reused, line .. ": what is saved is used")
+                local need = Levelling.Materials(plan)
+                for item, count in pairs(book.bought) do if count > 0 then equal(need[item], count, line .. ": to buy " .. item) end end
+                text[try] = table.concat(parts, " ")
+            end
+            equal(text[1], text[2], line .. ": the same plan twice")
+        end
+    end)
+end)
+
+test("levelling engine: pigments, gems, Primals and Eternals without an auction price are worth their raw goods", function()
+    restoreAfter(function()
+        local Prices, Gather = PF.Game.Prices, PF.Engine.Gather
+        local PRIMAL, MOTE, ETERNAL, CRYSTALLIZED = 22452, 22573, 35622, 37705
+        local pigment, gem
+        for item, info in pairs(PF.Data.gather) do
+            if info.mill and (not pigment or item < pigment) then pigment = item end
+            if info.prosp and (not gem or item < gem) then gem = item end
+        end
+        -- Nobody on the realm has a profession yet.
+        local records, saved = ProfessionForgeDB.characters.Realm, {}
+        for name, record in pairs(records) do saved[name], record.professions = record.professions or {}, {} end
+        for _, case in ipairs({ { pigment, 773, "mill" }, { gem, JEWELCRAFTING, "prosp" } }) do
+            local item, line, how = unpack(case)
+            local source = PF.Data.gather[item][how][1]
+            local function price(id) return id == source[1] and 3000 or nil end
+            planAt(line, 1, { price = price })
+            local cost, kind = Prices.Item(item, 0, nil, line)
+            equal(cost, Gather.BestProcess({ source }, price).unitCost, item .. " costs its share of five " .. source[1])
+            equal(kind, "craft", item .. " is not a guess for the profession that makes it")
+            equal(select(2, Prices.Item(item, 0, nil, 164)), "guess", item .. " still is one for a character who cannot")
+            local name, record = next(records)
+            record.professions = { [line] = { 75, 75 } }
+            equal(select(2, Prices.Item(item, 0, nil, 164)), "craft", item .. " is made by " .. name)
+            record.professions = {}
+            planAt(line, 1, { price = function(id) return id == source[1] and 3000 or id == item and 7 or nil end })
+            equal(Prices.Item(item, 0, nil, line), 7, item .. " is bought when the auction is cheaper")
+        end
+        for name, professions in pairs(saved) do records[name].professions = professions end
+        planAt(164, 1, { price = function(id) return (id == MOTE or id == CRYSTALLIZED) and 1000 or nil end })
+        equal(Prices.Item(PRIMAL), 10000, "ten Motes make a Primal")
+        equal(Prices.Item(ETERNAL), 10000, "ten Crystallized make an Eternal")
+    end)
+end)
+
+test("levelling engine: racial bonuses move the colours, reputation opens its merchants, missing intermediates count as covered", function()
+    restoreAfter(function()
+        local Levelling, Plan = PF.Engine.Levelling, PF.Game.Plan
+        local yellow, _, grey = Recipes.Thresholds(BRONZE)
+        equal(Levelling.Chance(BRONZE, yellow + 14, 15), 1, "still orange with a bonus of 15")
+        equal(Levelling.Chance(BRONZE, grey + 14, 15) > 0, true, "and not yet grey")
+        equal(Levelling.Chance(BRONZE, grey), 0, "grey without the bonus")
+
+        local CUT, SHATAR = 32870, 935 -- Insightful Earthstorm Diamond, sold at Friendly
+        local cheap = {}
+        for item in Recipes.Reagents(CUT) do cheap[item] = true end
+        local function price(item) return cheap[item] and 1 or 5000000 end
+        local function used(plan) for _, step in ipairs(plan) do if step.recipe == CUT then return true end end return false end
+        local at = Recipes.Thresholds(CUT)
+        Client.standings = { [SHATAR] = 4 }
+        equal(used(planAt(JEWELCRAFTING, at, { price = price })), false, "a Neutral character cannot buy the design")
+        Client.standings = { [SHATAR] = 5 }
+        equal(used(planAt(JEWELCRAFTING, at, { price = price })), true, "a Friendly one can")
+        Client.standings = {}
+
+        -- Two crafts of cloth first, then the step itself: raw cloth in the bags is enough for Coverage.
+        local BOLT_RECIPE, BAG_RECIPE = 26745, 26746
+        local plan = { { recipe = BAG_RECIPE, crafts = 1, from = 340, to = 341, others = {}, make = { { recipe = BOLT_RECIPE, crafts = 4 } } } }
+        local bags = {}
+        for item, count in pairs(Levelling.Materials(plan)) do bags[item] = count end
+        planAt(197, 340, { bags = bags })
+        equal(Plan.Coverage(plan), 0, "not before the recipes are known")
+        ProfessionForgeCharDB.trades[197].known = { [BOLT_RECIPE] = true, [BAG_RECIPE] = true }
+        equal(Plan.Coverage(plan), 1, "raw cloth covers the bag")
+        bags[next(bags)] = 0
+        Client.Fire("BAG_UPDATE", 0)
+        Client.Wait(0.2)
+        equal(Plan.Coverage(plan), 0, "and does not when some of it is missing")
+    end)
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

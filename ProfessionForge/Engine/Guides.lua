@@ -3,7 +3,9 @@ local Recipes = PF.Engine.Recipes
 PF.Engine.Guides = {}
 local Guides = PF.Engine.Guides
 
--- Verified WotLK 1-450 levelling progressions: { upperSkill, spellID_or_group[, batchCrafts] }.
+-- Verified WotLK 1-450 levelling progressions: { upperSkill, spellID_or_group[, batchCrafts][, pool = true] }.
+-- The first recipe of a group is the one the guide names, the others are alternatives to it. pool = true marks a group
+-- of equals ("any uncommon gem", "any glyph of this skill"), where the market and the player's stock decide.
 -- Optional 3rd field marks fixed-count "Save for later" intermediate batches whose output fuels later steps.
 -- Pure factual IDs, skill bounds and craft counts only (no copied guide text).
 local GUIDES = {
@@ -39,7 +41,7 @@ local GUIDES = {
             { 425, { 53837, 53905, 53836 } },
             { 430, { 60350, 57427 } },
             { 435, { 57427, 57425 } },
-            { 450, { 53903, 53901, 53902, 54213 } },
+            { 450, { 53903, 53901, 53902, 54213 }, pool = true },
         },
     },
     [164] = {
@@ -188,65 +190,65 @@ local GUIDES = {
         slug = "inscription",
         steps = {
             { 18, 52738, 17 },
-            { 35, { 45382, 48114, 48116 } },
+            { 35, { 45382, 48114, 48116 }, pool = true },
             { 53, 52843, 22 },
             { 75, 52739 },
             { 80, 53462, 20 },
-            { 90, { 56976, 56955, 57004 } },
-            { 100, { 56978, 56961, 57009 } },
+            { 90, { 56976, 56955, 57004 }, pool = true },
+            { 100, { 56978, 56961, 57009 }, pool = true },
             { 105, 57704, 40 },
-            { 110, { 57029, 57120, 57184 } },
-            { 115, { 57163, 57238, 57265 } },
-            { 120, { 56971, 56945, 56997 } },
-            { 125, { 57030, 57121, 57186 } },
+            { 110, { 57029, 57120, 57184 }, pool = true },
+            { 115, { 57163, 57238, 57265 }, pool = true },
+            { 120, { 56971, 56945, 56997 }, pool = true },
+            { 125, { 57030, 57121, 57186 }, pool = true },
             { 130, 57706, 10 },
-            { 135, { 56951, 56973, 57005 } },
-            { 140, { 57188, 57031, 57123 } },
-            { 145, { 57167, 57245, 57269 } },
+            { 135, { 56951, 56973, 57005 }, pool = true },
+            { 140, { 57188, 57031, 57123 }, pool = true },
+            { 145, { 57167, 57245, 57269 }, pool = true },
             { 150, 59480 },
             { 155, 57707, 47 },
-            { 160, { 56974, 57032 } },
-            { 165, { 57197, 57125 } },
-            { 170, { 57271, 57249 } },
-            { 175, { 56953, 57161 } },
-            { 180, { 56981, 56994 } },
-            { 185, { 57020, 57200 } },
-            { 190, { 57129, 57241 } },
-            { 200, { 57165, 57277 } },
+            { 160, { 56974, 57032 }, pool = true },
+            { 165, { 57197, 57125 }, pool = true },
+            { 170, { 57271, 57249 }, pool = true },
+            { 175, { 56953, 57161 }, pool = true },
+            { 180, { 56981, 56994 }, pool = true },
+            { 185, { 57020, 57200 }, pool = true },
+            { 190, { 57129, 57241 }, pool = true },
+            { 200, { 57165, 57277 }, pool = true },
             { 205, 57709, 55 },
-            { 210, { 56982, 57023 } },
-            { 215, { 57201, 57131 } },
-            { 220, { 57270, 57242 } },
-            { 225, { 56959, 57151 } },
-            { 230, { 56979, 57001 } },
-            { 235, { 57024, 57183 } },
-            { 240, { 57132, 57244 } },
-            { 245, { 57154, 57274 } },
+            { 210, { 56982, 57023 }, pool = true },
+            { 215, { 57201, 57131 }, pool = true },
+            { 220, { 57270, 57242 }, pool = true },
+            { 225, { 56959, 57151 }, pool = true },
+            { 230, { 56979, 57001 }, pool = true },
+            { 235, { 57024, 57183 }, pool = true },
+            { 240, { 57132, 57244 }, pool = true },
+            { 245, { 57154, 57274 }, pool = true },
             { 250, 59488 },
             { 255, 57711, 35 },
             { 260, { 50608, 64259, 64260, 64262 } },
-            { 265, { 56957, 57002 } },
-            { 270, { 57025, 57210 } },
-            { 275, { 57185, 57216 } },
+            { 265, { 56957, 57002 }, pool = true },
+            { 270, { 57025, 57210 }, pool = true },
+            { 275, { 57185, 57216 }, pool = true },
             { 290, 57712 },
             { 305, 57713, 45 },
-            { 310, { 57122, 57226 } },
-            { 315, { 56952, 59338 } },
-            { 320, { 56991, 57008, 57187 } },
-            { 325, { 57168, 59339 } },
-            { 330, { 57275, 56984 } },
-            { 335, { 57224, 57252 } },
-            { 340, { 56972, 57033 } },
-            { 345, { 57113, 59340 } },
-            { 350, { 57172, 57227 } },
+            { 310, { 57122, 57226 }, pool = true },
+            { 315, { 56952, 59338 }, pool = true },
+            { 320, { 56991, 57008, 57187 }, pool = true },
+            { 325, { 57168, 59339 }, pool = true },
+            { 330, { 57275, 56984 }, pool = true },
+            { 335, { 57224, 57252 }, pool = true },
+            { 340, { 56972, 57033 }, pool = true },
+            { 345, { 57113, 59340 }, pool = true },
+            { 350, { 57172, 57227 }, pool = true },
             { 355, 57715, 90 },
             { 360, 50610 },
             { 365, 50603 },
             { 370, 58490 },
             { 375, 58482 },
             { 380, 57716, 50 },
-            { 386, { 56980, 57006, 57036, 57198, 57225, 57248, 62162 } },
-            { 400, "northrend_glyphs" },
+            { 386, { 56980, 57006, 57036, 57198, 57225, 57248, 62162 }, pool = true },
+            { 400, "northrend_glyphs", pool = true },
             { 405, 50620 },
             { 410, 50611 },
             { 415, 50604 },
@@ -276,15 +278,15 @@ local GUIDES = {
             { 281, 26902 },
             { 295, { 36526, 26907 } },
             { 300, { 34961, 34960, 26908 } },
-            { 325, { 28903, 28910, 28916, 28925, 28938, 28950 } },
+            { 325, { 28903, 28910, 28916, 28925, 28938, 28950 }, pool = true },
             { 335, 38068, 12 },
-            { 340, { 28905, 28914, 28917, 28936, 28948, 28953 } },
+            { 340, { 28905, 28914, 28917, 28936, 28948, 28953 }, pool = true },
             { 350, { 31052, 31051 } },
-            { 395, { 53831, 53872, 53852, 53894, 53934, 53859 } },
+            { 395, { 53831, 53872, 53852, 53894, 53934, 53859 }, pool = true },
             { 400, { 56193, 56194, 58141, 58142 } },
             { 420, { 58145, 58146, 53947, 53953, 53956, 53969, 53989, 54007 } },
-            { 440, { 55402, 55399, 55394, 55386, 56197, 64725, 64726, 64727, 64728 } },
-            { 450, { 55402, 55399, 55394, 55386, 64726, 56197, 64725, 64727, 64728, 62242 } },
+            { 440, { 55402, 55399, 55394, 55386, 56197, 64725, 64726, 64727, 64728 }, pool = true },
+            { 450, { 55402, 55399, 55394, 55386, 64726, 56197, 64725, 64727, 64728, 62242 }, pool = true },
         },
     },
     [165] = {
@@ -316,10 +318,10 @@ local GUIDES = {
             { 390, { 50947, 50940 } },
             { 405, 50936, 320 },
             { 410, { 51571, 60607 } },
-            { 420, { 60601, 60611, 51568 } },
+            { 420, { 60601, 60611, 51568 }, pool = true },
             { 425, 60720 },
             { 435, 60721 },
-            { 440, { 50965, 50967 } },
+            { 440, { 50965, 50967 }, pool = true },
             { 450, 60759 },
         },
     },
@@ -360,8 +362,8 @@ local GUIDES = {
             { 415, 55922 },
             { 425, 55924 },
             { 440, 56007 },
-            { 446, { 56027, 56025, 56029 } },
-            { 450, { 56026, 56024, 56028 } },
+            { 446, { 56027, 56025, 56029 }, pool = true },
+            { 450, { 56026, 56024, 56028 }, pool = true },
         },
     },
     [186] = {
@@ -386,21 +388,21 @@ local GUIDES = {
         slug = "cooking",
         steps = {
             { 35, 37836 },
-            { 40, { 6414, 2539, 2538, 2540 } },
-            { 75, { 8607, 6414 } },
-            { 110, { 6499, 2541, 2542, 6415, 6416, 7753, 7754, 7827 } },
-            { 130, { 2544, 2546, 3370, 25704, 2545 } },
-            { 175, { 3376, 3398, 6500, 3373 } },
-            { 225, { 15855, 4094, 7213, 15856, 15861, 15863, 20916, 25954 } },
-            { 250, { 15933, 15915, 18238, 18239, 18241, 22480 } },
-            { 275, { 18244, 18243, 46684, 46688, 18240, 18242 } },
-            { 300, { 18247, 18246, 18245 } },
-            { 325, { 33284, 33290, 33291 } },
-            { 350, { 33288, 33287, 33289, 33295, 33293, 33294, 33286, 42296 } },
+            { 40, { 6414, 2539, 2538, 2540 }, pool = true },
+            { 75, { 8607, 6414 }, pool = true },
+            { 110, { 6499, 2541, 2542, 6415, 6416, 7753, 7754, 7827 }, pool = true },
+            { 130, { 2544, 2546, 3370, 25704, 2545 }, pool = true },
+            { 175, { 3376, 3398, 6500, 3373 }, pool = true },
+            { 225, { 15855, 4094, 7213, 15856, 15861, 15863, 20916, 25954 }, pool = true },
+            { 250, { 15933, 15915, 18238, 18239, 18241, 22480 }, pool = true },
+            { 275, { 18244, 18243, 46684, 46688, 18240, 18242 }, pool = true },
+            { 300, { 18247, 18246, 18245 }, pool = true },
+            { 325, { 33284, 33290, 33291 }, pool = true },
+            { 350, { 33288, 33287, 33289, 33295, 33293, 33294, 33286, 42296 }, pool = true },
             { 365, { 57421, 45549, 45550, 45551, 45552, 45553, 45563, 45564, 45565, 45566, 45569, 58065 } },
-            { 375, { 45553, 45549, 45550, 45551, 45552, 45563, 45564, 45565, 45566, 45569, 58065 } },
+            { 375, { 45553, 45549, 45550, 45551, 45552, 45563, 45564, 45565, 45566, 45569, 58065 }, pool = true },
             { 400, { 53056, 45553, 45549, 45550, 45551, 45552, 45563, 45564, 45565, 45566, 45569, 58065 } },
-            { 425, { 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57434, 57435, 57436, 57437, 57438, 57439, 57440, 57441, 57442, 57443 } },
+            { 425, { 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57434, 57435, 57436, 57437, 57438, 57439, 57440, 57441, 57442, 57443 }, pool = true },
             { 450, { 58528, 58527, 45555, 45556, 45557, 45558, 45559, 45567, 45568, 45570, 45571, 57433, 57435, 57436, 57438, 57439, 57440, 57441, 57442, 57443 } },
         },
     },
@@ -427,18 +429,18 @@ local GUIDES = {
 
 -- Pure fish-based Cooking 1-450 progression (Cooking + Fishing synergy: 0g raw fish caught while levelling Fishing).
 local FISH_COOKING = {
-    { 50, { 7751, 7752 } },
-    { 100, { 7753, 7754, 7827 } },
-    { 175, { 7755, 25704 } },
-    { 225, { 20916, 25954, 7828 } },
-    { 250, { 18238, 18239, 18241 } },
-    { 275, { 18244, 18243, 18240, 18242 } },
-    { 300, { 18247, 18246, 18245 } },
-    { 325, { 33290, 33291 } },
-    { 350, { 33293, 33294, 33295, 42296 } },
-    { 400, { 45563, 45564, 45565, 45566, 45569 } },
-    { 425, { 45567, 45568, 45570, 45571, 57433, 57437, 57439, 57441, 57442 } },
-    { 450, { 45567, 45568, 45570, 45571, 57433, 57437, 57439, 57441, 57442 } },
+    { 50, { 7751, 7752 }, pool = true },
+    { 100, { 7753, 7754, 7827 }, pool = true },
+    { 175, { 7755, 25704 }, pool = true },
+    { 225, { 20916, 25954, 7828 }, pool = true },
+    { 250, { 18238, 18239, 18241 }, pool = true },
+    { 275, { 18244, 18243, 18240, 18242 }, pool = true },
+    { 300, { 18247, 18246, 18245 }, pool = true },
+    { 325, { 33290, 33291 }, pool = true },
+    { 350, { 33293, 33294, 33295, 42296 }, pool = true },
+    { 400, { 45563, 45564, 45565, 45566, 45569 }, pool = true },
+    { 425, { 45567, 45568, 45570, 45571, 57433, 57437, 57439, 57441, 57442 }, pool = true },
+    { 450, { 45567, 45568, 45570, 45571, 57433, 57437, 57439, 57441, 57442 }, pool = true },
 }
 
 local function stepsOf(line, mode)
@@ -513,10 +515,9 @@ function Guides.BatchAt(line, skill, doneBatch, haveTool, toolCatOfItem, mode)
     return nil
 end
 
--- Exact Markov-chain simulation of `crafts` crafts of `id` starting at `startSkill`, bounded by rank `cap` and `grey`.
+-- Exact Markov-chain simulation of `crafts` crafts starting at `startSkill`, bounded by rank `cap` and `grey`.
 -- Returns endSkill, usedCrafts, remCrafts (non-zero remCrafts splits the batch cleanly at a rank trainer boundary).
-function Guides.SimulateBatch(id, startSkill, crafts, cap)
-    local yellow, _, grey = Recipes.Thresholds(id)
+function Guides.SimulateBatch(yellow, grey, startSkill, crafts, cap)
     local maxSkill = math.min(grey, cap)
     if startSkill >= maxSkill or crafts <= 0 then return startSkill, crafts, 0 end
     local orangeCrafts = math.min(crafts, math.max(0, math.min(yellow, maxSkill) - startSkill))
@@ -557,8 +558,9 @@ function Guides.SimulateBatch(id, startSkill, crafts, cap)
     return math.min(maxSkill, math.floor(mean + 0.5)), crafts, 0
 end
 
--- Returns { [spellID] = priorityOrder } for the guide step active at `skill` (and a tool category when the step is
--- a single craftable profession tool that has not yet been satisfied), or nil on a gap/unknown line.
+-- Returns { [spellID] = priorityOrder } for the guide step active at `skill`, a tool category when the step is
+-- a single craftable profession tool that has not yet been satisfied, and whether the recipes are a pool of equals.
+-- nil on a gap/unknown line.
 function Guides.StepAt(line, skill, haveTool, toolCatOfItem, mode, doneBatch)
     local steps = stepsOf(line, mode)
     if not steps then return nil, nil end
@@ -566,11 +568,11 @@ function Guides.StepAt(line, skill, haveTool, toolCatOfItem, mode, doneBatch)
         if skill < entry[1] and not (doneBatch and doneBatch[i]) then
             local spec = entry[2]
             if spec == 0 then return nil, nil end
-            if spec == "northrend_glyphs" then return northrendGlyphs(), nil end
+            if spec == "northrend_glyphs" then return northrendGlyphs(), nil, true end
             if type(spec) == "table" then
                 local set = {}
                 for k, id in ipairs(spec) do set[id] = k end
-                return set, nil
+                return set, nil, entry.pool == true
             end
             local tCat = toolCatOfItem and toolCatOfItem(not Recipes.IsEnchant(spec) and Recipes.Product(spec) or nil)
             if not (tCat and haveTool and haveTool[tCat]) then
