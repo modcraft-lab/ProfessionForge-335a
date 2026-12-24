@@ -1,5 +1,5 @@
--- Temporary test addon for stage M0 (docs/ROADMAP.md). It answers five questions about the 3.3.5a client
--- and writes everything to ProfessionForgeProbeDB. Crafts only the two recipes chosen in its window, one piece each.
+-- Temporary test addon for stage M0 (docs/ROADMAP.md). It answers six questions about the 3.3.5a client
+-- and writes everything to ProfessionForgeProbeDB. By itself it crafts only the two recipes chosen in its window, one piece each.
 
 local ADDON = ...
 local MAX_LOG = 3000
@@ -266,6 +266,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         for _, e in ipairs(EVENTS) do frame:RegisterEvent(e) end
         return
     end
+    if event:find("^UNIT_") and ... ~= "player" then return end
     Log(event, ...)
     if event == "TRADE_SKILL_SHOW" then
         Survey("opened")
@@ -279,6 +280,82 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
     if window and window:IsShown() and (event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE") then RefreshCraftable() end
 end)
+
+-- Question 6: what makes the client forget a series after a few crafts. From DoTradeSkill until the crafting ends it
+-- records every event of the player with the number of repeats left, the player's own lines of the combat log (it also
+-- shows triggered spells that have no cast event) and who calls the functions that could cancel the series.
+local MAX_SERIES, MAX_LINES, QUIET = 12, 1500, 6
+local SUSPECTS = { "StopTradeSkillRepeat", "CloseTradeSkill", "SelectTradeSkill", "SetTradeSkillInvSlotFilter",
+    "SetTradeSkillSubClassFilter", "SetTradeSkillItemNameFilter", "SetTradeSkillItemLevelFilter", "TradeSkillOnlyShowMakeable",
+    "TradeSkillOnlyShowSkillUps", "ExpandTradeSkillSubClass", "CollapseTradeSkillSubClass", "CastSpell", "CastSpellByName",
+    "UseAction", "UseInventoryItem", "UseContainerItem", "PickupContainerItem", "EquipItemByName", "SpellStopCasting",
+    "SpellStopTargeting", "CancelUnitBuff", "CastShapeshiftForm", "RunMacro", "RunMacroText" }
+local NOISE = { COMBAT_LOG_EVENT = true, CURSOR_UPDATE = true, WORLD_MAP_UPDATE = true, UPDATE_MOUSEOVER_UNIT = true,
+    MODIFIER_STATE_CHANGED = true, UPDATE_WORLD_STATES = true, FRIENDLIST_UPDATE = true, GUILD_ROSTER_UPDATE = true }
+
+local series, startedAt, lastSign
+local recorder = CreateFrame("Frame")
+recorder:Hide()
+
+local function Note(what, ...)
+    if not series or #series.lines >= MAX_LINES then return end
+    local parts = {}
+    for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
+    series.lines[#series.lines + 1] = string.format("%.3f [%s] %s %s", GetTime() - startedAt,
+        tostring(GetTradeskillRepeatCount()), what, table.concat(parts, " | "))
+end
+
+local function StopRecording()
+    recorder:UnregisterAllEvents()
+    recorder:Hide()
+    series = nil
+end
+
+recorder:SetScript("OnUpdate", function()
+    if GetTime() - lastSign > QUIET then
+        Note("END")
+        StopRecording()
+    end
+end)
+
+recorder:SetScript("OnEvent", function(_, event, ...)
+    if NOISE[event] then return end
+    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        local _, kind, source, _, _, dest, _, _, id, name = ...
+        local me = UnitGUID("player")
+        if source == me or dest == me then
+            Note("LOG", kind, source == me and "from me" or "from other", dest == me and "to me" or "to other", id, name)
+        end
+        return
+    end
+    if event:find("^CHAT_") and event ~= "CHAT_MSG_SKILL" then return end -- other people's words are not our business
+    local unit = ...
+    if event:find("^UNIT_") and unit ~= "player" then return end
+    if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED" then lastSign = GetTime() end
+    Note(event, ...)
+end)
+
+hooksecurefunc("DoTradeSkill", function(index, count)
+    if not db then return end
+    db.series = db.series or {}
+    while #db.series >= MAX_SERIES do table.remove(db.series, 1) end
+    startedAt, lastSign = GetTime(), GetTime()
+    series = { when = date("%Y-%m-%d %H:%M:%S"), recipe = GetTradeSkillInfo(index), index = index, count = count or 1,
+        class = select(2, UnitClass("player")), level = UnitLevel("player"), skill = select(2, GetTradeSkillLine()),
+        available = select(3, GetTradeSkillInfo(index)), standard = TradeSkillFrame and TradeSkillFrame:IsVisible() and true or false,
+        by = debugstack(2, 8, 0), lines = {} }
+    db.series[#db.series + 1] = series
+    recorder:RegisterAllEvents()
+    recorder:Show()
+end)
+
+for _, name in ipairs(SUSPECTS) do
+    if type(_G[name]) == "function" then
+        hooksecurefunc(name, function(...)
+            if series then Note("CALL " .. name, ...); Note("BY", (debugstack(2, 8, 0):gsub("\n", " < "))) end
+        end)
+    end
+end
 
 SLASH_PFPROBE1 = "/pfprobe"
 SlashCmdList["PFPROBE"] = function(command)
