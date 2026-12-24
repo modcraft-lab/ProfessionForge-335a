@@ -64,11 +64,12 @@ function Queue.Move(entry, step)
     reason = nil
     changed()
 end
-function Queue.Change(entry, by)
-    entry.left = math.max(1, entry.left + by)
+function Queue.SetCount(entry, count)
+    entry.left = math.max(1, math.min(999, math.floor(count)))
     if batch and batch.wanted and batch.entry == entry and batch.left > entry.left then Queue.Stop() end
     changed()
 end
+function Queue.Change(entry, by) Queue.SetCount(entry, entry.left + by) end
 function Queue.Clear()
     wipe(Core.char.queue)
     if batch and not batch.byHand then Queue.Stop() end

@@ -4,6 +4,8 @@ local C, G = UI.colors, UI.grid
 local Recipes, Queue, TradeSkill, Bags, Storage = PF.Engine.Recipes, PF.Game.Queue, PF.Game.TradeSkill, PF.Game.Bags, PF.Game.Storage
 
 local MISSING_ROWS = 3
+local TOOLS = 206          -- height of the row that changes the selected entry
+local SIDE, QTY = 30, 48   -- widths of the - and + buttons and of the amount between them
 
 _G.BINDING_HEADER_PROFESSIONFORGE = "ProfessionForge"
 
@@ -26,7 +28,7 @@ function UI.QueuePanel(parent, onOpen)
     local panel = UI.Panel(parent)
     local selected -- entry that the buttons under the list change
     local nextRow
-    local refresh
+    local refresh, qty
 
     -- Clean header: title on the left, Clear button on the right (no duplicate "Queue" tab!).
     local title = UI.Text(panel, "GameFontNormal", C.title)
@@ -58,6 +60,7 @@ function UI.QueuePanel(parent, onOpen)
         end
     end, function(value)
         if UI.LinkRecipe(value.recipe) then return end
+        qty:ClearFocus() -- a number typed so far belongs to the entry selected before
         selected = value.entry
         onOpen(value.recipe)
         refresh()
@@ -67,14 +70,54 @@ function UI.QueuePanel(parent, onOpen)
     local empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
 
-    -- Changes of the selected entry.
-    local tools = UI.ButtonRow(panel, 206, {
-        { "Up", function() Queue.Move(selected, -1) end },
-        { "Down", function() Queue.Move(selected, 1) end },
-        { "-", function() Queue.Change(selected, -1) end },
-        { "+", function() Queue.Change(selected, 1) end },
-        { "Remove", function() Queue.Remove(selected) end },
-    })
+    -- Changes of the selected entry: Up, Down, -, the amount, +, Remove.
+    local tools, x = {}, G.margin
+    local function place(part, width)
+        part:SetPoint("BOTTOMLEFT", x, TOOLS)
+        x = x + width + G.space
+    end
+    local function tool(key, width, onClick)
+        tools[key] = UI.Button(panel, width, onClick)
+        place(tools[key], width)
+    end
+    local function step(by)
+        qty:ClearFocus() -- counts from the number typed so far
+        if selected then Queue.Change(selected, by) end
+    end
+    local wide = (G.inner - 2 * SIDE - QTY - 5 * G.space) / 3
+    tool("Up", wide, function() Queue.Move(selected, -1) end)
+    tool("Down", wide, function() Queue.Move(selected, 1) end)
+    tool("-", SIDE, function() step(UI.Step(-1)) end)
+    qty = UI.EditBox(panel, QTY, function() end)
+    place(qty.panel, QTY)
+    tool("+", SIDE, function() step(UI.Step(1)) end)
+    tool("Remove", wide, function() Queue.Remove(selected) end)
+    qty:SetNumeric(true)
+    qty:SetJustifyH("CENTER")
+    UI.StepByWheel(qty, step)
+
+    -- The entry a number is being typed for, and what the field said at the start. Without a change nothing is
+    -- applied: the queue may have crafted some meanwhile, and the old number would bring them back.
+    local edited, before
+    local function showCount() qty:SetText(selected and tostring(selected.left) or "") end
+    local function apply(always)
+        local entry, text = edited, qty:GetText()
+        edited = nil
+        if entry and (always or text ~= before) then Queue.SetCount(entry, tonumber(text) or entry.left) end
+    end
+    qty:SetScript("OnEditFocusGained", function() edited, before = selected, qty:GetText() end)
+    qty:SetScript("OnEditFocusLost", function()
+        apply(false)
+        showCount()
+    end)
+    qty:SetScript("OnEnterPressed", function()
+        apply(true)
+        qty:ClearFocus()
+    end)
+    qty:SetScript("OnEscapePressed", function()
+        edited = nil
+        qty:ClearFocus()
+    end)
 
     -- Compact missing-materials preview using the SAME unified icon cells (zero prose!).
     local missingTitle = UI.Text(panel, "GameFontNormalSmall", C.title)
@@ -107,7 +150,9 @@ function UI.QueuePanel(parent, onOpen)
     })
     -- Named, so a key can press it, see Bindings.xml.
     local go = UI.Button(panel, G.inner, function()
-        if Queue.IsCrafting() then Queue.Stop() else Queue.Next() end
+        local crafting = Queue.IsCrafting()
+        qty:ClearFocus() -- a number typed so far counts; a smaller one may already stop the batch
+        if crafting then Queue.Stop() else Queue.Next() end
     end, "ProfessionForgeNext")
     go:SetPoint("BOTTOMLEFT", G.margin, G.lower)
     local stopOverlay = UI.StopOverlay(go, Queue.Stop)
@@ -134,6 +179,15 @@ function UI.QueuePanel(parent, onOpen)
             button.label:SetText(key:match("%a") and L[key] or key)
             button:SetUsable(#entries > 0)
         end
+        tools["-"].hint = L["Shift: ±5, Ctrl: ±10"]
+        tools["+"].hint = tools["-"].hint
+        if edited and edited ~= selected then -- its entry is finished or removed
+            edited = nil
+            qty:ClearFocus()
+        end
+        if not qty:HasFocus() then showCount() end
+        qty:EnableMouse(#entries > 0)
+        qty.panel:SetAlpha(#entries > 0 and 1 or 0.4)
 
         local items = UI.ShoppingItems(missing, take)
         missingTitle:SetText(#items > 0 and L["Missing in the bags:"] or "")

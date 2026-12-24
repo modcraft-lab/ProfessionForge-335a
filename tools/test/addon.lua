@@ -3705,5 +3705,232 @@ test("craftable breakdown: Bank + Vendor + From raw + Acc. clarity", function()
     Client.Wait(0.2)
 end)
 
+test("amounts: another recipe while crafting by hand, and typing a number in the queue", function()
+    PF.Core.SetOption("shopAtMerchant", false)
+    startQueue({ [COPPER_BAR] = 60, [TIN_BAR] = 60, [COPPER_ORE] = 40, [TIN_ORE] = 40 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local window = ProfessionForgeWindow
+    local function inside(w, root)
+        while w and w ~= root do w = w.parent end
+        return w == root
+    end
+    local function field(root)
+        for _, f in ipairs(Client.frames) do
+            if f.kind == "EditBox" and f.justify == "CENTER" and inside(f, root) then return f end
+        end
+    end
+    local function button(root, text)
+        for _, f in ipairs(Client.frames) do
+            local b = f.kind == "FontString" and f.text == text and f.parent
+            -- Group headers of the list also carry a "-", but not as the label of a button.
+            if b and rawget(b, "label") == f and inside(b, root) and b:IsVisible() then return b end
+        end
+        error("no button " .. text)
+    end
+    local function with(key, action)
+        Client[key] = true
+        action()
+        Client[key] = nil
+    end
+    local function wheel(part, delta) part.scripts.OnMouseWheel(part, delta) end
+    local bar, amount = slider(), field(window.recipes)
+    local function plus() click(button(window.recipes, "+")) end
+    local function minus() click(button(window.recipes, "-")) end
+    local function progress()
+        for _, f in ipairs(Client.frames) do if rawget(f, "spark") and f.byHand then return f end end
+    end
+
+    -- 1. Crafting A by hand: its progress takes the place of the slider, for A only.
+    Queue.CraftByHand(BRONZE, 5)
+    cast("START", BRONZE, 900)
+    Client.repeats = 5
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    assert(progress():IsShown() and not bar:IsShown(), "A: the progress")
+    equal(amount:GetText(), "5", "A: the amount counts the crafts left")
+
+    PF.UI.OpenProfession(SMELTING, SMELT_COPPER)
+    assert(bar:IsVisible() and bar.usable and not progress():IsShown(), "B: the slider is back")
+    assert(Client.Visible(PF.L["Crafting: %s"]:format(Locales.Name("recipes", BRONZE))), "B: the status names A")
+    assert(button(window.recipes, PF.L["Stop"]), "B: the craft of A can be stopped")
+    equal(amount:GetText(), "1", "B starts from one")
+    equal(select(2, bar:GetMinMaxValues()), 40, "B: its own range")
+    bar:SetValue(12)
+    equal(amount:GetText(), "12", "the slider works for B")
+
+    -- 2. Shift is five, Ctrl is ten, for the buttons and for the wheel.
+    plus()
+    equal(amount:GetText(), "13")
+    with("shift", plus)
+    equal(amount:GetText(), "18", "Shift +")
+    with("ctrl", plus)
+    equal(amount:GetText(), "28", "Ctrl +")
+    with("shift", minus)
+    equal(amount:GetText(), "23", "Shift -")
+    with("ctrl", minus)
+    equal(amount:GetText(), "13", "Ctrl -")
+    wheel(amount, 1)
+    with("shift", function() wheel(amount.panel, 1) end)
+    with("ctrl", function() wheel(amount, -1) end)
+    equal(amount:GetText(), "9", "the wheel: +1 +5 -10")
+    with("ctrl", minus)
+    equal(amount:GetText(), "1", "not below one")
+    equal(button(window.recipes, "+").hint, PF.L["Shift: ±5, Ctrl: ±10"], "the hint")
+
+    -- 3. The craft of A does not touch the number chosen for B.
+    amount:SetFocus()
+    amount:SetText("17")
+    amount:ClearFocus()
+    cast("SUCCEEDED", BRONZE, 900)
+    Client.repeats = 4
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    cast("START", BRONZE, 901)
+    equal(amount:GetText(), "17", "A goes on, B keeps its amount")
+    press("To queue")
+    equal(Queue.Entries()[1].recipe .. "x" .. Queue.Entries()[1].left, SMELT_COPPER .. "x17", "B is queued")
+    assert(Queue.IsCrafting() and Queue.Batch().recipe == BRONZE, "A is still being crafted")
+
+    -- 4. Back on A: the counter works again, but not over a number being typed.
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    assert(progress():IsShown() and not bar:IsShown(), "A: the progress again")
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    equal(amount:GetText(), "4")
+    amount:SetFocus()
+    amount:SetText("33")
+    cast("SUCCEEDED", BRONZE, 901)
+    Client.repeats = 3
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    equal(amount:GetText(), "33", "typing on A is not disturbed")
+    amount:ClearFocus()
+    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    equal(amount:GetText(), "3", "without the cursor in the field it counts again")
+    Queue.Stop()
+    assert(bar:IsShown() and not progress():IsShown(), "nothing is crafted: the slider")
+
+    -- 5. The queue: a number for the selected entry.
+    Queue.Clear()
+    local copper, tin = Queue.Add(SMELT_COPPER, 1), Queue.Add(SMELT_TIN, 20)
+    if not window.queue:IsVisible() then press("Queue: %d", 2) end
+    local qty = field(window.queue)
+    local function enter(text)
+        qty:SetFocus()
+        qty:SetText(text)
+        qty.scripts.OnEnterPressed(qty)
+    end
+    local function qplus() click(button(window.queue, "+")) end
+    local function qminus() click(button(window.queue, "-")) end
+    local function row(entry)
+        for _, f in ipairs(Client.frames) do
+            if rawget(f, "values") and inside(f, window.queue) then
+                for i, value in ipairs(f.values) do if value.entry == entry and value.wanted then return f.rows[i] end end
+            end
+        end
+    end
+    equal(qty:GetText(), "1", "the first entry is selected")
+    enter("40")
+    equal(copper.left, 40, "Enter applies the number")
+    assert(not qty:HasFocus(), "and leaves the field")
+    qplus()
+    with("shift", qplus)
+    with("ctrl", qplus)
+    equal(copper.left, 56, "+1 +5 +10")
+    with("shift", qminus)
+    with("ctrl", qminus)
+    qminus()
+    equal(copper.left, 40, "-5 -10 -1")
+    wheel(qty, 1)
+    with("shift", function() wheel(qty.panel, -1) end)
+    with("ctrl", function() wheel(qty, 1) end)
+    equal(copper.left, 46, "the wheel: +1 -5 +10")
+    equal(qty:GetText(), "46")
+    equal(button(window.queue, "-").hint, PF.L["Shift: ±5, Ctrl: ±10"], "the hint")
+
+    qty:SetFocus()
+    qty:SetText("7")
+    qty.scripts.OnEscapePressed(qty)
+    equal(copper.left, 46, "Escape changes nothing")
+    equal(qty:GetText(), "46", "and shows the old number")
+    assert(not qty:HasFocus())
+    enter("")
+    equal(copper.left, 46, "an empty field changes nothing")
+    enter("0")
+    equal(copper.left, 1, "at least one")
+    enter("5000")
+    equal(copper.left, 999, "at most 999")
+    with("ctrl", qplus)
+    equal(copper.left, 999, "also with the button")
+    Queue.SetCount(copper, 12.7)
+    equal(copper.left, 12, "whole numbers")
+    qty:SetFocus()
+    qty:SetText("30")
+    qplus()
+    equal(copper.left, 31, "+ counts from the number just typed")
+
+    -- A number typed belongs to the entry it was typed for, also when another one is clicked next.
+    qty:SetFocus()
+    qty:SetText("25")
+    click(row(tin))
+    equal(copper.left .. " " .. tin.left, "25 20", "the entry selected before gets it")
+    equal(qty:GetText(), "20", "the field shows the entry selected now")
+
+    -- 6. Another entry is crafted: neither its casts nor the refreshes touch the typing.
+    press("Craft next")
+    equal(Queue.Batch().entry, copper, "copper is crafted, tin is selected")
+    qty:SetFocus()
+    qty:SetText("15")
+    craftOne(SMELT_COPPER, 910, { [COPPER_ORE] = 1 }, { [COPPER_BAR] = 1 })
+    equal(qty:GetText(), "15", "the typing stays")
+    assert(qty:HasFocus())
+    equal(copper.left, 24)
+    qty.scripts.OnEnterPressed(qty)
+    equal(tin.left, 15)
+    assert(Queue.IsCrafting(), "a change of another entry does not stop the batch")
+
+    -- The entry being crafted: leaving the field without a change does not bring crafted ones back.
+    click(row(copper))
+    equal(qty:GetText(), "24")
+    qty:SetFocus()
+    craftOne(SMELT_COPPER, 911, { [COPPER_ORE] = 1 }, { [COPPER_BAR] = 1 })
+    equal(qty:GetText(), "24", "the field waits while it has the cursor")
+    qty:ClearFocus()
+    equal(copper.left, 23, "nothing typed, nothing changed")
+    equal(qty:GetText(), "23")
+    calls()
+    enter("30")
+    assert(Queue.IsCrafting(), "more than the batch: it goes on")
+    equal(calls(), "")
+    cast("START", SMELT_COPPER, 912)
+    enter("5")
+    equal(calls(), "stop", "less than the batch: it stops")
+    equal(Queue.Batch().left, 1, "after the current craft")
+    cast("SUCCEEDED", SMELT_COPPER, 912)
+    assert(not Queue.IsCrafting())
+    equal(copper.left, 4)
+
+    -- The entry goes away while its number is typed: the number is not given to the next one.
+    qty:SetFocus()
+    qty:SetText("77")
+    Queue.Remove(copper)
+    assert(not qty:HasFocus())
+    equal(tin.left, 15)
+    equal(qty:GetText(), "15")
+
+    -- The row fits the column and every label fits its button.
+    local right = 0
+    for _, key in ipairs({ "Up", "Down", "Remove" }) do
+        local b = button(window.queue, PF.L[key])
+        assert(b.width >= b.label:GetStringWidth() + 8, "the label fits: " .. key)
+        right = math.max(right, b:GetLeft() + b.width - window.queue:GetLeft())
+    end
+    assert(math.abs(right - PF.UI.grid.margin - PF.UI.grid.inner) < 0.01, "the row ends with the column: " .. right)
+    press("Clear")
+    press("Queue") -- the panel closed with the last entry
+    equal(qty:GetText(), "", "no entry, no number")
+    wheel(qty, 1)
+    equal(#Queue.Entries(), 0)
+    Client.repeats = nil
+    PF.Core.SetOption("shopAtMerchant", true)
+    calls()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end
