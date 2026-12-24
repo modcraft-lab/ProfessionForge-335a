@@ -1400,9 +1400,9 @@ test("the levelling plan reaches 450 in every profession", function()
     end
 
     -- Every profession from the start: steps follow each other without a hole, each recipe still gives skill
-    -- where it is used, a trainer comes at every rank. Recipes cannot help only where the game has none to learn:
-    -- First Aid after 410 needs a book from a drop; Mining 340-350 (only BWL Elementium) and 375-450 grow by gathering.
-    local holes = { [129] = "410-450", [SMELTING] = "340-350 375-450" }
+    -- where it is used, a trainer comes at every rank. Recipes cannot help only in Mining: 340-350 (only BWL Elementium)
+    -- and 375-450 grow by gathering. First Aid after 410 takes the book that only drops, and says so.
+    local holes = { [SMELTING] = "340-350 375-450" }
     wipe(ProfessionForgeCharDB.trades)
     for line in pairs(PF.Data.professions) do
         Plan.Forget()
@@ -3746,9 +3746,9 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
 
     -- 1. Crafting A by hand: its progress takes the place of the slider, for A only.
     Queue.CraftByHand(BRONZE, 5)
-    cast("START", BRONZE, 900)
     Client.repeats = 5
-    Client.Fire("UPDATE_TRADESKILL_RECAST")
+    Client.Fire("UPDATE_TRADESKILL_RECAST") -- the game sends it before the cast
+    cast("START", BRONZE, 900)
     assert(progress():IsShown() and not bar:IsShown(), "A: the progress")
     equal(amount:GetText(), "5", "A: the amount counts the crafts left")
 
@@ -3796,8 +3796,6 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     -- 4. Back on A: the counter works again, but not over a number being typed.
     PF.UI.OpenProfession(SMELTING, BRONZE)
     assert(progress():IsShown() and not bar:IsShown(), "A: the progress again")
-    Client.Fire("UPDATE_TRADESKILL_RECAST")
-    equal(amount:GetText(), "4")
     amount:SetFocus()
     amount:SetText("33")
     cast("SUCCEEDED", BRONZE, 901)
@@ -3805,8 +3803,11 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     Client.Fire("UPDATE_TRADESKILL_RECAST")
     equal(amount:GetText(), "33", "typing on A is not disturbed")
     amount:ClearFocus()
+    cast("START", BRONZE, 902)
+    cast("SUCCEEDED", BRONZE, 902)
+    Client.repeats = 2
     Client.Fire("UPDATE_TRADESKILL_RECAST")
-    equal(amount:GetText(), "3", "without the cursor in the field it counts again")
+    equal(amount:GetText(), "2", "without the cursor in the field it counts again")
     Queue.Stop()
     assert(bar:IsShown() and not progress():IsShown(), "nothing is crafted: the slider")
 
@@ -3933,6 +3934,65 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
     equal(#Queue.Entries(), 0)
     Client.repeats = nil
     PF.Core.SetOption("shopAtMerchant", true)
+    calls()
+end)
+
+test("a series broken by another spell of the player ends at once, says why and goes on with one click", function()
+    startQueue({ [COPPER_BAR] = 60, [TIN_BAR] = 60 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local smelted = { [COPPER_BAR] = 1, [TIN_BAR] = 1 }
+    local function recast(left)
+        Client.repeats = left
+        Client.Fire("UPDATE_TRADESKILL_RECAST")
+    end
+    local entry = Queue.Add(BRONZE, 40)
+    press("Craft next")
+    recast(40) -- the game's own order: the count, then the cast
+    craftOne(BRONZE, 950, smelted, { [BRONZE_BAR] = 2 })
+    recast(39)
+    equal(Queue.Batch().left, 39, "between two casts the count only goes down")
+    cast("START", BRONZE, 951)
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Raise Dead", "", 0)
+    equal(Queue.Batch().left, 39, "another spell alone breaks nothing")
+    recast(0)
+    equal(Queue.Batch().left, 1, "the game forgot the repeats: this craft is the last one")
+    assert(Queue.IsCrafting(), "and it is still being cast")
+    calls()
+    cast("SUCCEEDED", BRONZE, 951)
+    assert(not Queue.IsCrafting(), "no waiting for a craft that will not come")
+    equal(entry.left, 38, "the rest stays in the queue")
+    assert(Client.Visible(PF.L["The series was ended by: %s. Press again to go on."]:format("Raise Dead")), "names the spell")
+    press("Craft next")
+    equal(calls(), "craft 3 38", "one click goes on")
+
+    -- Nothing tells the reason: the next craft just does not come.
+    cast("START", BRONZE, 952)
+    cast("SUCCEEDED", BRONZE, 952)
+    Client.Wait(4)
+    assert(Client.Visible(PF.L["The game ended the series. Press again to go on."]), "not the same as pressing Stop")
+
+    -- Stop is not a broken series, also when the game answers it with the same event.
+    press("Craft next")
+    cast("START", BRONZE, 953)
+    local stopRepeat = StopTradeSkillRepeat
+    StopTradeSkillRepeat = function() recast(0) end
+    Queue.Stop()
+    StopTradeSkillRepeat = stopRepeat
+    cast("INTERRUPTED", BRONZE, 953)
+    assert(Client.Visible(PF.L["Stopped"]))
+
+    -- By hand: the amount keeps what is left, so the same button goes on.
+    Queue.Clear()
+    Queue.CraftByHand(BRONZE, 10)
+    cast("START", BRONZE, 954)
+    Client.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Raise Dead", "", 0)
+    recast(0)
+    cast("SUCCEEDED", BRONZE, 954)
+    calls()
+    press("Create")
+    equal(calls(), "craft 3 9", "the other nine")
+    Queue.Stop()
+    Client.repeats = nil
     calls()
 end)
 
@@ -4367,7 +4427,7 @@ test("levelling engine: alternatives are ranked by what is left to pay, with rea
                 local function worthOfCut()
                     Core.Emit("OPTION_CHANGED")
                     local plan = planAt(JEWELCRAFTING, math.max(350, (Recipes.Thresholds(cut)) - 5), { mode = mode, side = "Horde",
-                        price = function(item) return cheap[item] and 1 or 5000000 end })
+                        price = function(item) return not PF.Data.patterns[item] and (cheap[item] and 1 or 5000000) or nil end })
                     for _, s in ipairs(plan) do if s.worth and s.worth[cut] then return s.worth[cut] end end
                 end
                 wipe(items)
@@ -4448,6 +4508,174 @@ test("levelling engine: an alternative shows its gauge, what is left to pay and 
         equal(seen, #step.others, "every alternative has a row")
         ProfessionForgeCharDB.tab = tab
         click(ProfessionForgeWindow.modes.craft)
+    end)
+end)
+
+-- Market prices that differ from seed to seed, never below what a merchant pays.
+local function marketOf(seed, over)
+    return function(item)
+        if over and over[item] then return over[item] end
+        local info = PF.Data.items[item]
+        if not info then return end
+        local swing = (item * 7919 + seed * 104729) % 1000 / 1000
+        return math.max(math.floor(math.max(100, (info[6] or 1) ^ 2 * 2) * math.exp((swing - 0.5) * 4)) + 1, math.floor((info[8] or 0) * 1.1))
+    end
+end
+
+test("market mode: no profession is told to craft what cannot be learned yet, and the plan is rarely dearer than an alternative", function()
+    restoreAfter(function()
+        local rows, beaten = 0, {}
+        for _, line in ipairs(CRAFTING_LINES) do
+            for seed, from in ipairs({ 1, 260 }) do
+                local plan = planAt(line, from, { price = marketOf(seed), side = seed == 1 and "Horde" or "Alliance" })
+                for _, step in ipairs(plan) do
+                    if step.recipe and step.from then
+                        local _, at = PF.Game.Learning.Way(step.recipe)
+                        assert(at <= step.from, line .. ": " .. step.recipe .. " at " .. step.from .. " opens at " .. at)
+                    end
+                    for _, id in ipairs(step.worth and step.others or {}) do
+                        local worth = step.worth[id]
+                        rows = rows + 1
+                        local isOffer = worth.way == "auction" or worth.way == "limited"
+                        if worth.level == 5 and not worth.later and not isOffer and worth.last >= step.to then table.insert(beaten, line .. ":" .. id) end
+                    end
+                end
+            end
+        end
+        assert(#beaten <= rows * 0.01, #beaten .. " of " .. rows .. " alternatives are much cheaper than the plan: " .. table.concat(beaten, " "))
+    end)
+end)
+
+test("market mode: in every profession own reagents count the same in the bags, the bank, the mail, on an alt and on another account", function()
+    restoreAfter(function()
+        local Core = PF.Core
+        local characters = ProfessionForgeDB.characters.Realm
+        local friend = characters.Friend
+        local places = {
+            bags = function(items) Client.bags = items end,
+            bank = function(items) Client.bank = items end,
+            alt = function(items) characters.Friend.items = items end,
+            mail = function(items) characters.Friend.mail = items end,
+            account = function(items) characters.Friend.items, characters.Friend.remote = items, true end,
+        }
+        for _, line in ipairs(CRAFTING_LINES) do
+            local function rank(place, items, from)
+                characters.Friend = { faction = "Horde", items = {}, mail = {}, seen = time() }
+                local plan = planAt(line, line == 186 and 1 or 260, { price = marketOf(1), side = "Horde" }) -- Mining has a choice only early
+                if place then
+                    places[place](items)
+                    Core.Emit("OPTION_CHANGED")
+                    Client.Fire("BAG_UPDATE", 0)
+                    Client.Wait(0.2)
+                    PF.Game.Plan.Forget()
+                    plan = PF.Game.Plan.For(line)
+                end
+                for _, step in ipairs(plan) do if step.worth and step.others[1] and (not from or step.from == from) then return step end end
+            end
+            local plain = rank()
+            assert(plain, line .. " has a step with alternatives")
+            local id = plain.others[#plain.others]
+            local items, first = {}, nil
+            for item, count in Recipes.Reagents(id) do items[item] = count * 1000 end
+            for place in pairs(places) do
+                local step = rank(place, items, plain.from)
+                equal(step.recipe, plain.recipe, line .. " " .. place .. ": the market plan itself does not change")
+                assert(step.worth[step.others[1]].key < plain.worth[id].key, line .. " " .. place .. ": something got cheaper")
+                if step.worth[id] then equal(step.worth[id].buy, 0, line .. " " .. place .. ": nothing to buy for " .. id) end
+                local list = table.concat(step.others, ",")
+                first = first or list
+                equal(list, first, line .. " " .. place .. ": the same order as in any other place")
+            end
+        end
+        characters.Friend = friend
+        Core.Emit("OPTION_CHANGED")
+    end)
+end)
+
+test("market mode: own herbs, ore and crystals count as the ink, gems, bars and Eternals they become, when somebody can do the work", function()
+    restoreAfter(function()
+        local Core, Prices = PF.Core, PF.Game.Prices
+        local characters = ProfessionForgeDB.characters.Realm
+        local saved = {}
+        for name, record in pairs(characters) do saved[name], record.professions = record.professions or {}, {} end
+        local friend = characters.Friend
+        local function toBuy(line, id, items, professions)
+            characters.Friend = { faction = "Horde", items = items, mail = {}, seen = time(), professions = professions or {} }
+            Core.Emit("OPTION_CHANGED")
+            local from = (Recipes.Thresholds(id))
+            local over = {}
+            for reagent in Recipes.Reagents(id) do over[reagent] = 100000 end
+            for _, step in ipairs(planAt(line, from, { price = marketOf(1, over), side = "Horde", chosen = { { from = from, to = from + 5, recipe = id } } })) do
+                if step.recipe == id and step.worth then return step.worth[id].buy end
+            end
+        end
+        -- The first recipe of a profession that needs an item for which pick(item) names a raw good.
+        local function recipeWith(line, pick)
+            for _, id in ipairs(Recipes.List(line)) do
+                local _, at = PF.Game.Learning.Way(id)
+                if at and not Recipes.Cooldown(id) and (Recipes.Thresholds(id)) >= at and (Recipes.Thresholds(id)) < 440 then
+                    for item in Recipes.Reagents(id) do
+                        local raw = pick(item)
+                        if raw then return id, raw end
+                    end
+                end
+            end
+        end
+        local function gathered(how) return function(item)
+            local info = PF.Data.gather[item]
+            return info and info[how] and info[how][1][1]
+        end end
+        local function smelted(item)
+            local raw = not PF.Engine.Gather.JoinedFrom(item) and Prices.RawFor(item, 164)[1]
+            return raw and raw[1]
+        end
+        for _, case in ipairs({
+            { 773, gathered("mill") }, { JEWELCRAFTING, gathered("prosp") }, { 164, function(item) return PF.Engine.Gather.JoinedFrom(item) end },
+            { 164, smelted, { [186] = { 450, 450 } } }, { 202, smelted, { [186] = { 450, 450 } } },
+        }) do
+            local line, pick, professions = unpack(case)
+            characters.Friend = { faction = "Horde", items = {}, mail = {}, seen = time(), professions = professions or {} }
+            Core.Emit("OPTION_CHANGED")
+            planAt(line, 1, { price = marketOf(1), side = "Horde" })
+            local id, raw = recipeWith(line, pick)
+            assert(id, line .. " has a recipe made of raw goods")
+            local nothing, own = toBuy(line, id, {}, professions), toBuy(line, id, { [raw] = 100000 }, professions)
+            assert(own < nothing, line .. ": " .. raw .. " spares the purchase for " .. id .. ": " .. own .. " / " .. nothing)
+            if professions then equal(toBuy(line, id, { [raw] = 100000 }), toBuy(line, id, {}), line .. ": ore is no bar without a miner") end
+        end
+        characters.Friend = friend
+        for name, professions in pairs(saved) do characters[name].professions = professions end
+        Core.Emit("OPTION_CHANGED")
+    end)
+end)
+
+test("market mode: a recipe from the auction house or a merchant with a few of them is an alternative with its price, and a step only instead of a gap", function()
+    restoreAfter(function()
+        local Learning = PF.Game.Learning
+        local seen = { auction = 0, limited = 0 }
+        for _, line in ipairs(CRAFTING_LINES) do
+            for _, step in ipairs(planAt(line, 200, { price = marketOf(2), side = "Horde" })) do
+                if step.recipe and not step.tool then
+                    local way = select(5, Learning.Way(step.recipe))
+                    for _, id in ipairs((way == "auction" or way == "limited") and step.others or {}) do
+                        local other = select(5, Learning.Way(id))
+                        assert(other == "auction" or other == "limited", line .. ": the plan counts on " .. step.recipe .. " but could use " .. id)
+                    end
+                end
+                for _, id in ipairs(step.worth and step.others or {}) do
+                    local worth = step.worth[id]
+                    if seen[worth.way] then
+                        seen[worth.way] = seen[worth.way] + 1
+                        assert(worth.learn >= (Learning.Way(id)), line .. ": the price of recipe " .. id .. " is counted")
+                    end
+                end
+            end
+        end
+        local HEAVY_FROSTWEAVE = 45546 -- its manual only drops
+        local last = stepOf(planAt(129, 400, { price = marketOf(2) }), 445)
+        equal(last.recipe, HEAVY_FROSTWEAVE, "a rare recipe closes what would be a gap")
+        assert(last.way, "and the step says how to get it")
+        assert(seen.auction > 0 and seen.limited > 0, "both kinds are offered: " .. seen.auction .. ", " .. seen.limited)
     end)
 end)
 

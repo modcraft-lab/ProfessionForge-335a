@@ -64,8 +64,9 @@ function Choice.Weigh(ctx, net, crafts, points)
 end
 
 -- Price of learning a candidate with the virtual price of the trip; 0 once the route has learned it.
+-- r.coins = true leaves the virtual part out.
 function Choice.LearnCost(r, c)
-    if r.learned[c.id] then return 0 end
+    if r.learned[c.id] then return 0 elseif r.coins then return c.price end
     return c.price + c.travel + (c.special and SPECIAL_PENALTY or 0)
 end
 
@@ -276,8 +277,16 @@ function Choice.Pick(ctx, r, guide)
     local current = r.step and ctx.byId[r.step.recipe]
     if current and not current.cd and Choice.Rate(ctx, r, current) then best = current end
     for _, c in ipairs(ctx.usable[r.skill]) do
-        if c ~= current and (not best or canBeat(ctx, r, c, best.score))
+        if c ~= current and not r.banned[c.id] and (not best or canBeat(ctx, r, c, best.score))
             and Choice.Rate(ctx, r, c) and (not best or better(c, best)) then best = c end
+    end
+    -- Nothing dependable gives this point: then a recipe that is for sale right now, or a rare one, is better than a gap.
+    -- Mining keeps its gaps: veins give the points there.
+    local isGathered = PF.Data.gatherProfs and PF.Data.gatherProfs[ctx.line]
+    for _, list in ipairs((best or isGathered) and {} or { ctx.offers, ctx.rare }) do
+        for _, c in ipairs(best and {} or list) do
+            if not c.cd and Choice.Rate(ctx, r, c) and (not best or better(c, best)) then best = c end
+        end
     end
     return best, false
 end

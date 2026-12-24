@@ -8,10 +8,12 @@ local Queue = PF.Game.Queue
 --   { recipe, name, left, at = time of the last sign of life, byHand,
 --     entry = entry of the queue, wanted = it is the entry itself and not a reagent for it,
 --     started = the client accepted it, cast = number of the current cast, finish = expected end,
---     total = crafts of the whole batch, from and to = start and end of the current cast in GetTime() }
+--     total = crafts of the whole batch, from and to = start and end of the current cast in GetTime(),
+--     other and otherAt = the last other spell of the player, broken and rest = see REPEAT_CHANGED below }
 -- nil while nothing runs. Other casts of the player, also by other addons, do not match it and change nothing.
 local batch
--- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent" or { text = the game's own error }.
+-- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent", "broken", { spell = what broke the series }
+-- or { text = the game's own error }.
 local reason, reasonByHand, reasonRecipe
 local lastError, lastErrorAt = nil, 0
 
@@ -83,7 +85,7 @@ local function watch()
     Core.After(ANSWER, function()
         if batch ~= mine or batch.cast or batch.at ~= at then return end
         if batch.started then
-            stop(gameError() or "stopped")
+            stop(gameError() or "broken")
         elseif not reason then
             explain("silent") -- a late start still counts
             changed()
@@ -124,18 +126,17 @@ end
 
 -- Cancels remaining repeats and flags the batch as stopping; clicking Stop also triggers secure /stopcasting.
 -- If no cast is currently active (gap between repeats), ends the batch immediately instead of waiting for timeout.
-function Queue.Stop()
-    if not batch then return end
-    StopTradeSkillRepeat()
-    if not batch.cast then
-        stop("stopped")
-        return
-    end
-    batch.stopping = true
+local function endAfterThisCraft()
     batch.total = batch.total - batch.left + 1
     batch.left = 1
     if batch.to then batch.finish = batch.to end
     changed()
+end
+function Queue.Stop()
+    if not batch then return end
+    batch.stopping = true -- before the call: it may answer with UPDATE_TRADESKILL_RECAST at once
+    StopTradeSkillRepeat()
+    if batch.cast then endAfterThisCraft() else stop("stopped") end
 end
 
 local function matches(unit, name, cast)
@@ -154,6 +155,7 @@ Core.OnEvent("UNIT_SPELLCAST_START", function(unit, name, _, cast)
 end)
 
 Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
+    if batch and unit == "player" and name ~= batch.name then batch.other, batch.otherAt = name, GetTime() end
     if not matches(unit, name, cast) then return end
     batch.started, batch.cast, batch.at, batch.left = true, nil, GetTime(), batch.left - 1
     batch.from, batch.to = nil, nil
@@ -165,8 +167,19 @@ Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
         watch()
         changed()
     else
-        stop()
+        stop(batch.broken)
     end
+end)
+
+-- The client forgets the repeats when another spell of the player goes off, also a passive one such as the ghoul check
+-- of a death knight: the craft being cast is finished and no other follows, without any error. It tells so only by
+-- UPDATE_TRADESKILL_RECAST in the middle of a cast; for the next craft of a series that event comes between two casts.
+-- The next craft needs a click, so the batch ends with this one and rest keeps how many were still to come.
+Core.On("REPEAT_CHANGED", function()
+    if not batch or not batch.cast or batch.stopping or batch.left <= 1 then return end
+    batch.broken = batch.otherAt == GetTime() and { spell = batch.other } or "broken"
+    batch.rest = batch.left - 1
+    endAfterThisCraft()
 end)
 
 local function failed(unit, name, _, cast)

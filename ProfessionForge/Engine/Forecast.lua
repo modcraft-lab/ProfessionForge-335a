@@ -73,6 +73,11 @@ function Forecast.Book(candidates, how, effort)
         return band
     end
 
+    -- Any recipe that supplies an item at this skill, also when buying the item is cheaper.
+    function book.Maker(item, skill)
+        for _, c in ipairs(makers[item] or {}) do if c.at <= skill then return c end end
+    end
+
     function book.Sell(item)
         if how.Sell then return how.Sell(item) or 0 end
         local info = PF.Data.items[item]

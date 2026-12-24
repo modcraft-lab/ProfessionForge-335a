@@ -319,6 +319,31 @@ local function smelts(id)
     return Gather.Prof(Recipes.Profession(id)) ~= nil and not Recipes.Cooldown(id)
 end
 
+-- Is there a character who can do the work: the planned profession itself, this character or an alt.
+local function can(line, prof, skill)
+    return prof == line or #PF.Game.Storage.WhoHasProfession(prof, skill) > 0
+end
+
+-- Raw goods that become an item by joining, milling, prospecting or smelting, when somebody can do it:
+-- { { source, how many for one unit }, ... }. Only for goods that need nothing else.
+function Prices.RawFor(item, line)
+    local out = {}
+    local small, count = Gather.JoinedFrom(item)
+    if small then table.insert(out, { small, count }) end
+    for prof, list in pairs(Gather.Sources(item)) do
+        if can(line, prof, 1) then
+            for _, source in ipairs(list) do table.insert(out, { source[1], 5 / source[2] }) end
+        end
+    end
+    local smelt = Recipes.Maker(item, smelts, true)
+    if smelt and Recipes.Profession(smelt) ~= line and can(line, Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD) then
+        local reagents = Recipes.Reagents(smelt)
+        local ore, need = reagents()
+        if not reagents() then table.insert(out, { ore, need / made(smelt) }) end
+    end
+    return out
+end
+
 -- The cheapest way to get an item out of raw goods with a known price: joining smaller units, milling herbs,
 -- prospecting ore or smelting. The second return is true when the character, an alt or the planned profession can do it.
 local function processed(item, line)
@@ -327,9 +352,6 @@ local function processed(item, line)
         if not cost or cost <= 0 or bestSure and not sure then return end
         if not best or sure and not bestSure or cost < best then best, bestSure = cost, sure end
     end
-    local function can(prof, skill)
-        return prof == line or #PF.Game.Storage.WhoHasProfession(prof, skill) > 0
-    end
     local small, count = Gather.JoinedFrom(item)
     if small then
         local price = rawPrice(small)
@@ -337,7 +359,7 @@ local function processed(item, line)
     end
     for prof, list in pairs(Gather.Sources(item)) do
         local source = Gather.BestProcess(list, rawPrice)
-        if source and source.unitCost then offer(source.unitCost, can(prof, 1)) end
+        if source and source.unitCost then offer(source.unitCost, can(line, prof, 1)) end
     end
     local smelt = Recipes.Maker(item, smelts, true)
     if smelt and Recipes.Profession(smelt) ~= line then
@@ -346,7 +368,7 @@ local function processed(item, line)
             local price = rawPrice(ore)
             cost = cost and price and cost + price * need
         end
-        offer(cost and cost / made(smelt), can(Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD))
+        offer(cost and cost / made(smelt), can(line, Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD))
     end
     return best, bestSure
 end

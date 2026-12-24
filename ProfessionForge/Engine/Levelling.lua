@@ -6,6 +6,8 @@ local Levelling = PF.Engine.Levelling
 
 local RANK_SIZE = 75            -- each rank of a profession raises the maximum skill by this much
 local MARKET_PASSES = 2         -- a route, and the route that knows what the first one uses
+local WASTE_PASSES = 2          -- extra passes of the market mode without a recipe that is learned for a few points only
+local WASTE = 50000             -- under 5g such a recipe is left alone
 local CHANGED_PASSES = 3        -- a guide with excluded or replaced recipes: a smaller batch also shrinks the batch before it
 local BATCH_RESERVE = 1.5       -- a batch cut below the count of the guide still covers bad luck
 
@@ -67,7 +69,9 @@ end
 -- Everything about a plan that stays the same from pass to pass.
 local function prepare(line, from, to, how)
     local ctx = {
-        line = line, from = from, to = to, how = how, candidates = {}, byId = {}, tools = {}, serves = {}, intact = {},
+        line = line, from = from, to = to, how = how, candidates = {}, offers = {}, rare = {}, byId = {}, tools = {}, serves = {}, intact = {},
+        -- offers = recipes somebody sells now and maybe not tomorrow: shown as alternatives; rare = quests, drops and
+        -- reputation. The plan uses either only where nothing else gives a point.
         usable = {}, -- [skill] = candidates that can give a point there, without a cooldown and easy to learn
         ranks = Levelling.Ranks(line), bonus = Levelling.Bonus(how.cap),
         wowhead = how.mode == "wowhead" or (how.mode == "fish" and line == 185),
@@ -86,7 +90,10 @@ local function prepare(line, from, to, how)
                 product = Forecast.Product(id), made = Forecast.Made(id), reagents = {}, tools = (Recipes.Tools(id)),
             }
             for item, count in Recipes.Reagents(id) do table.insert(c.reagents, { item, count, Choice.IsScarce(item) }) end
-            table.insert(ctx.candidates, c)
+            local isNamed = how.mode == "wowhead" and Guides.Named(line)[id]
+            local list = (not way or way == "owned" or isNamed) and ctx.candidates
+                or (way == "auction" or way == "limited") and ctx.offers or ctx.rare
+            table.insert(list, c)
             ctx.byId[id] = c
         end
     end
@@ -103,10 +110,12 @@ local function prepare(line, from, to, how)
         if c.product then made[c.product] = true end
         for _, reagent in ipairs(c.reagents) do used[reagent[1]] = true end
     end
-    for _, c in ipairs(ctx.candidates) do
-        c.links = {}
-        for _, reagent in ipairs(c.reagents) do if made[reagent[1]] then table.insert(c.links, reagent) end end
-        c.reused = used[c.product]
+    for _, list in ipairs({ ctx.candidates, ctx.offers, ctx.rare }) do
+        for _, c in ipairs(list) do
+            c.links = {}
+            for _, reagent in ipairs(c.reagents) do if made[reagent[1]] then table.insert(c.links, reagent) end end
+            c.reused = used[c.product]
+        end
     end
 
     -- Tools that this profession crafts for itself, and what each item serves as.
@@ -317,11 +326,12 @@ local function followPoint(ctx, r, pinnedId)
 end
 
 -- One pass from the first to the last skill. demand is what the previous pass used later on.
-local function route(ctx, demand)
+-- banned = recipes this pass must not choose by itself.
+local function route(ctx, demand, banned)
     local how = ctx.how
     local r = {
         plan = {}, learned = {}, carry = {}, stock = {}, haveTool = {}, done = {}, virtual = 0,
-        skill = ctx.from, demand = demand, rank = math.floor((how.cap - ctx.bonus) / RANK_SIZE),
+        skill = ctx.from, demand = demand, banned = banned or {}, rank = math.floor((how.cap - ctx.bonus) / RANK_SIZE),
     }
     r.cap = r.rank * RANK_SIZE + ctx.bonus
     for cat in pairs(how.HasTool and PF.Data.tools or {}) do r.haveTool[cat] = how.HasTool(cat) or nil end
@@ -340,6 +350,25 @@ local function route(ctx, demand)
     return r
 end
 
+-- A route spreads the price of learning over all skills up to the grey one, but may leave the recipe much earlier.
+-- Returns the recipe that wastes the most this way, if that is worth another pass.
+local function wasteful(ctx, plan, tried)
+    local first, points = {}, {}
+    for _, step in ipairs(plan) do
+        if step.recipe and step.from and not step.pinned and not step.tool then
+            first[step.recipe] = first[step.recipe] or step.from
+            points[step.recipe] = (points[step.recipe] or 0) + step.to - step.from
+        end
+    end
+    local worst, most = nil, WASTE
+    for id, from in pairs(first) do
+        local c = ctx.byId[id]
+        local waste = (c.price + c.travel) * (1 - points[id] / math.max(1, c.grey - from))
+        if not tried[id] and (waste > most or waste == most and worst and id < worst) then worst, most = id, waste end
+    end
+    return worst
+end
+
 -- Plans from skill `from` to `to`:
 --   mode == "cheap" (default): the least net market cost, weighted by reagent availability and trainer/city access.
 --   mode == "wowhead": follows the verified Wowhead WotLK 1-450 guide recipes, bridging excluded steps automatically.
@@ -350,14 +379,25 @@ function Levelling.Plan(line, from, to, how)
     local best, bestWorth, demand
     local changed = next(how.excluded) or how.chosen and next(how.chosen)
     local passes = ctx.wowhead and changed and CHANGED_PASSES or MARKET_PASSES
-    for pass = 1, passes do
-        local r = route(ctx, demand)
+    local function try(banned)
+        local r = route(ctx, demand, banned)
         local events, crafts, extra, unsure = ctx.book.Settle(r.plan, demand)
-        local worth = Levelling.Total(r.plan) + r.virtual
-            + Choice.EFFORT * crafts + Choice.MAKE_EFFORT * extra + Choice.GUESS_PENALTY * unsure
+        return r, Levelling.Total(r.plan) + r.virtual
+            + Choice.EFFORT * crafts + Choice.MAKE_EFFORT * extra + Choice.GUESS_PENALTY * unsure, events
+    end
+    for pass = 1, passes do
+        local r, worth, events = try()
         if ctx.wowhead or pass == 1 or worth < bestWorth then best, bestWorth = r, worth end
         if ctx.wowhead and not r.batches or next(events) == nil then break end
         demand = Forecast.Demand(events)
+    end
+    local banned, tried = {}, {}
+    for _ = 1, ctx.wowhead and 0 or WASTE_PASSES do
+        local id = wasteful(ctx, best.plan, tried)
+        if not id then break end
+        banned[id], tried[id] = true, true
+        local r, worth = try(banned)
+        if worth < bestWorth then best, bestWorth = r, worth else banned[id] = nil end
     end
     Levelling.AssignStages(best.plan)
     Alternatives.Fill(ctx, best.plan)

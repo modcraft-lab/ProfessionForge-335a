@@ -1,98 +1,11 @@
 local _, PF = ...
-local Core, Recipes, Levelling, Sources, Guides = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Sources, PF.Engine.Guides
+local Core, Recipes, Levelling, Guides = PF.Core, PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Guides
 local Forecast, Alternatives = PF.Engine.Forecast, PF.Engine.Alternatives
-local TradeSkill, Character, Prices, Bags = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags
+local TradeSkill, Character, Prices, Bags, Learning = PF.Game.TradeSkill, PF.Game.Character, PF.Game.Prices, PF.Game.Bags, PF.Game.Learning
 PF.Game.Plan = {}
 local Plan = PF.Game.Plan
 
 local TOP = 450
-local CITY_VENDOR_TRIP = 50000    -- virtual 5g convenience cost for buying a recipe from a capital-city vendor
-local REMOTE_VENDOR_TRIP = 350000 -- virtual 35g convenience cost for travelling to a remote zone vendor
-local THISTLE_TEA_RECIPE = 18160  -- sold by Smudge Thunderwood inside Rogue-only Ravenholdt Manor
-
--- Major faction and neutral sanctuary capitals (Undercity, Stormwind, Ironforge, Orgrimmar, Thunder Bluff,
--- Darnassus, Silvermoon, Exodar, Shattrath, Dalaran).
-local CAPITALS = {
-    [1497] = true, [1519] = true, [1537] = true, [1637] = true, [1638] = true,
-    [1657] = true, [3487] = true, [3557] = true, [3703] = true, [4395] = true,
-}
-
--- What the character has for good; skill and level grow while levelling, so they do not close a source.
-local WHO = { rank = math.huge, level = math.huge, Standing = Character.Standing, Knows = Character.Knows }
-
--- Trainers and merchants of a recipe, without holiday ones; trainers that differ only by place count as one.
-local teachers = {}
-local function teachersOf(id, side)
-    local bySide = teachers[side] or {}
-    teachers[side] = bySide
-    if not bySide[id] then
-        local list, seen = {}, {}
-        for _, source in ipairs((Sources.Of(id, side))) do
-            local key = source.kind == "trainer" and table.concat({ source.price or 0, source.skill or 0, source.spell or 0, source.npcFaction or 0 }, ":")
-            if (key and not seen[key] or source.kind == "vendor" or source.kind == "auto") and not source.event then
-                if key then seen[key] = true end
-                table.insert(list, source)
-            end
-        end
-        bySide[id] = list
-    end
-    return bySide[id]
-end
-
--- The recipe item itself in the bags, the bank, the mail or on another character.
-local function holdsRecipe(id)
-    for _, source in ipairs(PF.Data.sources[id] or {}) do
-        if source[1] == "item" then
-            local p = Bags.PhysicalAmounts(source[2])
-            if p.bags + p.bank + p.others + p.remote > 0 then return PF.Data.patterns[source[2]].skill or 0, source[2] end
-        end
-    end
-end
-
--- The easiest way to a recipe that no open trainer or merchant teaches: a quest, a drop, a vendor that wants reputation.
-local function hardWay(id)
-    local best
-    for _, source in ipairs((Sources.Of(id, Character.Side()))) do
-        local locked = source.event or source.spell and not Character.Knows(source.spell)
-        if not locked and (not best or Sources.Rank(source.kind) < Sources.Rank(best.kind)) then best = source end
-    end
-    if not best or best.kind == "unused" then return end
-    local sold = best.kind == "vendor" or best.kind == "trainer"
-    local price = sold and best.price or best.item and Prices.Auction(best.item) or 0
-    return price, best.skill or 0, false, REMOTE_VENDOR_TRIP, sold and "standing" or best.kind
-end
-
--- A recipe the plan may use: known, held as an item, or taught by a trainer or a permanent non-holiday merchant that the
--- character can use now (reputation, specialization, class and NPC faction). Returns price, required skill, special-currency
--- flag, virtual travel cost (used only for scoring, never added to displayed gold) and the way when it is not a plain
--- purchase: "owned", or for a recipe the guide names also "standing" and the other kinds of Sources.
-local function learn(id, isNamed)
-    if TradeSkill.Knows(id) then return 0, 0, false, 0 end
-    local skill = holdsRecipe(id)
-    if skill then return 0, skill, false, 0, "owned" end
-    local playerClass = select(2, UnitClass("player"))
-    local price, at, special, travel
-    for _, source in ipairs(teachersOf(id, Character.Side())) do
-        local kind = source.kind
-        local classOk = source.item ~= THISTLE_TEA_RECIPE or playerClass == "ROGUE"
-        if (isNamed or not source.limited) and classOk and not Sources.Missing(source, WHO) then
-            local currency = source.cost ~= nil
-            local trip = kind == "vendor" and (CAPITALS[source.place] and CITY_VENDOR_TRIP or REMOTE_VENDOR_TRIP) or 0
-            local costScore = (source.price or 0) + trip
-            local bestScore = price and (price + (travel or 0)) or nil
-            local better = not price or special and not currency or special == currency and costScore < bestScore
-            if better then price, at, special, travel = source.price or 0, source.skill or 0, currency, trip end
-        end
-    end
-    if not price and isNamed then return hardWay(id) end
-    return price, at, special, travel
-end
-
-local function learnTool(id)
-    local price, at, special, travel = learn(id, true)
-    if price then return price, at, special, travel end
-    return 0, 0, false, 0
-end
 
 local function hasTool(cat)
     local info = PF.Data.tools and PF.Data.tools[cat]
@@ -118,6 +31,11 @@ end
 local function owned(item)
     local p = Bags.PhysicalAmounts(item)
     return p.bags + p.bank + p.others + p.remote
+end
+
+-- Raw goods the player can turn into an item without a recipe of the plan: { { source, how many for one unit }, ... }.
+local function rawFor(line)
+    return function(item) return Prices.RawFor(item, line) end
 end
 
 local lineReagents = {}
@@ -160,7 +78,7 @@ local function recipesHeld(line)
     if recipeStamp.line ~= line or recipeStamp.epoch ~= bagsEpoch then
         local ids = {}
         for _, id in ipairs(Recipes.List(line)) do
-            if holdsRecipe(id) then table.insert(ids, id) end
+            if Learning.Held(id) then table.insert(ids, id) end
         end
         recipeStamp = { line = line, epoch = bagsEpoch, value = table.concat(ids, ",") }
     end
@@ -207,9 +125,9 @@ function Plan.For(line)
             mode = mode,
             auction = auction,
             Learn = function(id)
-                return learn(id, mode == "wowhead" and Guides.Named(line)[id])
+                return Learning.Way(id, mode == "wowhead" and Guides.Named(line)[id])
             end,
-            LearnTool = learnTool,
+            LearnTool = Learning.Tool,
             ItemPrice = function(item)
                 if isCaughtFish(item) then return 0, false end
                 local price, kind = Prices.Item(item, 0, nil, line, true)
@@ -218,6 +136,7 @@ function Plan.For(line)
             Sell = isFishMode and function() return 0 end or Prices.MerchantPays,
             Stock = useStock and Bags.CountWithBank or nil,
             Owned = owned,
+            RawFor = rawFor(line),
             HasTool = hasTool,
             HasItem = hasItem,
             excluded = excluded,

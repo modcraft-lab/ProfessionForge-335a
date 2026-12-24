@@ -160,6 +160,7 @@ local function CraftBar(view, onAmount)
     PF.Core.On("REPEAT_CHANGED", function(left)
         local batch = Queue.Batch()
         local here = batch and batch.byHand and batch.recipe == recipe
+        left = batch and batch.rest or left -- a broken series: what one more click should make
         if left > 0 and here and not amount:HasFocus() then amount:SetText(tostring(left)) end
     end)
     return bar

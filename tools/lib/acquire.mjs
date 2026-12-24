@@ -179,7 +179,10 @@ export function readAcquisition(recipes) {
   const gossip = readGossip(client, taughtBy), discovered = new Map();
   for (const d of readTable('skill_discovery_template')) for (const id of taughtBy(d.spellId)) discovered.set(id, d.reqSpell);
   const ability = new Dbc(client.read('DBFilesClient\\SkillLineAbility.dbc')), automatic = new Set();
-  for (let i = 0; i < ability.rows; i++) if (ability.uint(i, 9) && known.has(ability.uint(i, 2))) automatic.add(ability.uint(i, 2));
+  // Field 4 is a class mask: bandages come by themselves only to Death Knights, everyone else goes to a trainer.
+  for (let i = 0; i < ability.rows; i++) {
+    if (ability.uint(i, 9) && !ability.uint(i, 4) && known.has(ability.uint(i, 2))) automatic.add(ability.uint(i, 2));
+  }
 
   // Dungeon/raid maps for scripted bosses that are not placed in creature.sql.
   const encounters = new Dbc(client.read('DBFilesClient\\DungeonEncounter.dbc')), encounterRow = encounters.index();

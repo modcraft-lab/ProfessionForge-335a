@@ -14,8 +14,12 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - **Amount field in the queue** (`UI/QueuePanel.lua`, `Game/Queue.lua`): the amount of the selected entry can be typed (1 to 999). Enter or leaving the field applies it, Escape cancels. An amount below what is left of the running batch stops the batch.
 - **Faster amount steps** (`UI/RecipeDetails.lua`, `UI/QueuePanel.lua`): `-`, `+` and the mouse wheel over an amount field change it by 1, with Shift by 5, with Ctrl by 10.
 
+- **Alternatives count everything the player can use** (`Engine/Alternatives.lua`, `Game/Prices.lua`, `Game/Learning.lua`): own herbs, ore, Motes, Crystallized elements and lesser essences count as what they become when this character or an alt can do the work, and own raw goods for a missing intermediate count too. Recipes sold only at the auction house or by a merchant with a few copies are offered with their price. The tooltip also says when the product sells at the auction with a profit.
+
 ### Changed
 
+- The market mode checks whether a recipe learned for a few points is worth its price, and takes a cheaper route without it.
+- The market mode no longer leaves First Aid 410–450 empty: it names Heavy Frostweave Bandage and says that its manual drops.
 - **Wowhead mode is an exact copy of the guide pages.** Every step takes the recipe the page names, also when it comes from a quest, a drop, research or a reputation vendor, or has a cooldown (Icy Prism, Northrend Inscription Research); the step says how to get it. "Any of these" rows (gem cuts, glyphs, flasks, meta gems) use own reagents first with "Use stock", then the cheapest. Only an excluded or unavailable recipe is replaced, and the step then names the one from the guide.
 - Mining in Wowhead mode is labelled as an own route, because Wowhead has no smelting guide.
 - "Save for later" batches have the count of the page. They shrink only when the player excludes or replaces a recipe that uses them, and never below what the skill itself needs.
@@ -24,7 +28,10 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Fixed
 
+- **A series that the game breaks off is explained** (`Game/Queue.lua`, `UI/CraftStatus.lua`, `UI/RecipeDetails.lua`): the client forgets the remaining repeats when another spell of the player goes off, even a passive one. The queue now ends the batch right after the current craft, names that spell instead of saying "Stopped", keeps the rest and goes on with one click. The amount for crafting by hand also keeps what is left.
 - **Choosing an amount while crafting by hand** (`UI/RecipeDetails.lua`, `UI/CraftStatus.lua`): another recipe keeps its slider and amount while the first one is crafted, and the repeat counter no longer overwrites a number being typed.
+- First Aid bandages were marked as learned together with the profession, so the market plan used them long before a trainer teaches them. The client gives them only to Death Knights (`tools/lib/acquire.mjs`).
+- The profit gauge praised green recipes for gains on extra crafts, ignored tools and intermediates that have to be learned or made first, and hid cheaper recipes with the same main reagent.
 - First Aid 410–450 in Wowhead mode had no recipe; the guide names Heavy Frostweave Bandage.
 - Market mode ordered most ready-made intermediates from the auction house even when crafting them cost less.
 - Plans started in the middle of a rank bracket no longer rely on intermediates from steps that were never done.

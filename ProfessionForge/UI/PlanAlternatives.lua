@@ -10,6 +10,7 @@ local LEVEL_TEXTS = { "Much dearer than the plan's recipe", "Dearer than the pla
     "Cheaper than the plan's recipe", "Much cheaper than the plan's recipe" }
 local WAY_TEXTS = {
     owned = "You already have the recipe item", standing = "Recipe needs reputation or a special merchant",
+    limited = "A merchant has only a few of the recipe", auction = "Recipe is sold at the auction house",
     quest = "Recipe is a quest reward", discovery = "Recipe is found by research", crafted = "Recipe item is crafted",
     talk = "Recipe is learned in a conversation", read = "Recipe is learned from a book",
 }
@@ -91,6 +92,10 @@ function UI.ShowAlternativeTooltip(row, step)
     GameTooltip:AddLine(" ")
     if worth then
         addWorth(worth, step.detail.worth[step.detail.recipe])
+        local profit, guessed = PF.Game.Prices.Profit(step.altRecipe)
+        if profit and profit > 0 and not guessed then
+            GameTooltip:AddLine(L["Sells at the auction with profit: %s"]:format(UI.Money(profit)), unpack(C.enough))
+        end
         GameTooltip:AddLine(" ")
     end
     for item, count in PF.Engine.Recipes.Reagents(step.altRecipe) do

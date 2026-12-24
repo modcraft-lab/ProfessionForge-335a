@@ -39,6 +39,7 @@ Game\Queue.lua
 Game\Shopping.lua
 Game\Character.lua
 Game\Prices.lua
+Game\Learning.lua
 Game\Plan.lua
 Game\Audit.lua
 Game\Sync.lua
