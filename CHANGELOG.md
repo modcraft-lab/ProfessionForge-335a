@@ -6,6 +6,14 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **Auction prices are shared with TradeSkillMaster 4 on the other account** (`Game/PriceSync.lua`, `Game/Prices.lua`, `Game/Sync.lua`): received prices go into its scan database, so its tooltips, price sources and operations use the scan of the other account at once, with the real age of the scan. All scanned goods are sent, not only reagents. Each price is compared by the time of its own scan: a scan of a few groups no longer passes for a scan of everything. The files of TradeSkillMaster are not changed.
+
+### Changed
+
+- **A new scan goes to the other account about ten seconds later**, while the auction house is still open. Only prices the other account does not have are sent. The first exchange between two characters sends everything from the last 14 days and takes a few minutes in the background; new scans and changed bags overtake it. Both accounts need this version.
+
 ### Fixed
 
 - **Reagents given to a character on another account are no longer counted twice** (`Game/Sync.lua`, `Game/SyncCodec.lua`, `Game/Storage.lua`): a change of the bags did not start an exchange between accounts, so the other window kept the old amounts until a friend, guild or group event. Now the changed amounts go to the trusted characters online in one short message about a second later, and the open window updates by itself. An open trade also counts as proof that the partner is online. Both accounts need this version.

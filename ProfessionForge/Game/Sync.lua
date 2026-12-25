@@ -1,5 +1,5 @@
 local _, PF = ...
-local Core, Storage, Prices = PF.Core, PF.Game.Storage, PF.Game.Prices
+local Core, Storage, Prices, PriceSync = PF.Core, PF.Game.Storage, PF.Game.Prices, PF.Game.PriceSync
 local Codec = PF.Game.SyncCodec
 local to36, from36, factionCode, factionFromCode = Codec.To36, Codec.From36, Codec.FactionCode, Codec.FactionFromCode
 local splitUtf8, encodeMap, decodeMap = Codec.SplitUtf8, Codec.EncodeMap, Codec.DecodeMap
@@ -16,6 +16,8 @@ local HELLO_COOLDOWN = 300    -- seconds between guild/party/raid presence pings
 local ROSTER_COOLDOWN = 10    -- minimum seconds between ShowFriends/GuildRoster refreshes
 local SEEN_TTL = 120          -- seconds an inbound addon message proves a peer is online
 local ITEMS_INTERVAL = 3      -- seconds between messages about changed bags, so looting and crafting do not flood the queue
+local SCAN_INTERVAL = 10      -- seconds between looks for a new auction scan while the auction house is open
+local SCAN_TAIL = 120         -- a full scan is still being processed this long after the auction house was closed
 local INBOX_TTL = 60          -- seconds before dropping incomplete multi-chunk buffers
 
 local fold = Storage.Fold
@@ -157,8 +159,12 @@ drain = function()
     end
 end
 
--- urgent: goes ahead of everything that is not, because a price list alone can take a minute to send.
-local function enqueueWhisper(target, payload, dedup, urgent)
+-- Changed bags go ahead of everything, prices behind everything: a full scan takes minutes to send, and what was
+-- scanned meanwhile does not wait for it.
+local URGENT, NORMAL, PRICES, BULK = 1, 2, 3, 4
+local FEW = 6 -- messages
+local function enqueueWhisper(target, payload, dedup, rank)
+    rank = rank or NORMAL
     local key = fold(shortName(target))
     if not Sync.IsTrusted(target) or not isPeerOnline(key) then return false end
     local tag = dedup and (key .. ":" .. dedup) or nil
@@ -169,24 +175,21 @@ local function enqueueWhisper(target, payload, dedup, urgent)
     local parts = splitUtf8(payload, MAX_CHUNK)
     local tot = #parts
     local at = #outbox + 1
-    if urgent then
-        at = 1
-        while outbox[at] and outbox[at].urgent do at = at + 1 end
-    end
+    while at > 1 and (outbox[at - 1].rank or NORMAL) > rank do at = at - 1 end
     for i, chunk in ipairs(parts) do
         local wire = "M;" .. msgId .. ";" .. i .. ";" .. tot .. ";" .. chunk
         table.insert(outbox, at + i - 1, {
             channel = "WHISPER", target = shortName(target), key = key,
-            text = wire, dedup = tag, last = (i == tot), urgent = urgent,
+            text = wire, dedup = tag, last = (i == tot), rank = rank,
         })
     end
     scheduleDrain(0.05)
     return true
 end
 
-local function buildDigest(kind)
+-- The third field tells the peer which of its prices are already here.
+local function buildDigest(kind, key)
     local f = factionCode(UnitFactionGroup("player"))
-    local priceTs = to36(Prices.BestScanTime())
     local chars = {}
     for name, rec in pairs(Storage.RealmCharacters()) do
         if (rec.seen or 0) > 0 or (rec.mailSeen or 0) > 0 then
@@ -194,7 +197,7 @@ local function buildDigest(kind)
         end
     end
     table.sort(chars)
-    return kind .. ";" .. f .. ";" .. priceTs .. ";" .. table.concat(chars, ",")
+    return kind .. ";" .. f .. ";" .. to36(PriceSync.Got(key)) .. ";" .. table.concat(chars, ",")
 end
 
 local function sendCharacter(target, name, rec)
@@ -206,23 +209,25 @@ local function sendCharacter(target, name, rec)
     enqueueWhisper(target, payload, "C:" .. name .. ":" .. (rec.seen or 0) .. ":" .. (rec.mailSeen or 0))
 end
 
-local function sendPrices(target)
-    Prices.ExportForSyncAsync(function(ts, items)
-        if not ts or ts <= 0 or not items then return end
-        local parts = {}
-        for id, pair in pairs(items) do
-            local mkt = type(pair) == "table" and pair[1] or pair
-            local minB = type(pair) == "table" and pair[2] or mkt
-            if mkt and mkt > 0 then
-                if minB and minB > 0 and minB ~= mkt then
-                    table.insert(parts, to36(id) .. ":" .. to36(mkt) .. ":" .. to36(minB))
-                else
-                    table.insert(parts, to36(id) .. ":" .. to36(mkt))
-                end
-            end
+-- Prices scanned after `since`. What is still in the queue for this peer is not sent twice.
+local pricesUntil, collecting = {}, {}
+local function sendPrices(target, since)
+    local key = fold(shortName(target))
+    if collecting[key] then return end
+    for _, pkt in ipairs(outbox) do
+        if pkt.key == key and pkt.rank and pkt.rank >= PRICES then
+            since = math.max(since, pricesUntil[key])
+            break
         end
-        if #parts == 0 then return end
-        enqueueWhisper(target, "P;" .. to36(ts) .. ";" .. table.concat(parts, ","), "P:" .. ts)
+    end
+    if Prices.BestScanTime() <= since then return end
+    collecting[key] = true
+    PriceSync.Messages(key, since, function(messages, newest)
+        collecting[key] = nil
+        pricesUntil[key] = newest
+        local side = factionCode(UnitFactionGroup("player"))
+        local rank = #messages <= FEW and PRICES or BULK
+        for _, message in ipairs(messages) do enqueueWhisper(target, "Q;" .. side .. ";" .. message, nil, rank) end
     end)
 end
 
@@ -230,7 +235,7 @@ local function sendDigestTo(target, kind)
     local key = fold(shortName(target))
     local now = GetTime()
     if kind == "D1" and digestSentAt[key] and (now - digestSentAt[key]) < DIGEST_COOLDOWN then return end
-    if enqueueWhisper(target, buildDigest(kind), kind) then
+    if enqueueWhisper(target, buildDigest(kind, key), kind) then
         digestSentAt[key] = now
     end
 end
@@ -250,7 +255,7 @@ local function sendItems()
     unsent, unsentFrom = nil, nil
     scanRoster()
     for key, display in pairs(peerTable() or {}) do
-        enqueueWhisper(rosterOnline[key] or display, payload, nil, true)
+        enqueueWhisper(rosterOnline[key] or display, payload, nil, URGENT)
     end
 end
 
@@ -267,7 +272,7 @@ local function handleItems(sender, rest)
 end
 
 local function handleDigest(sender, kind, rest)
-    local fCode, pTsStr, charStr = rest:match("^([^;]*);([^;]*);(.*)$")
+    local fCode, gotStr, charStr = rest:match("^([^;]*);([^;]*);(.*)$")
     if not fCode or fCode ~= factionCode(UnitFactionGroup("player")) then return end
     if kind == "D1" then sendDigestTo(sender, "D2") end
 
@@ -282,10 +287,7 @@ local function handleDigest(sender, kind, rest)
             sendCharacter(sender, name, rec)
         end
     end
-    local remotePriceTs = from36(pTsStr)
-    if Prices.BestScanTime() > remotePriceTs then
-        sendPrices(sender)
-    end
+    sendPrices(sender, from36(gotStr))
 end
 
 local function handleCharacter(_, rest)
@@ -299,20 +301,13 @@ local function handleCharacter(_, rest)
 end
 
 local function handlePrices(sender, rest)
-    local tsStr, listStr = rest:match("^([^;]+);(.*)$")
-    local ts = from36(tsStr)
-    if ts <= 0 or not listStr or listStr == "" then return end
-    local items, count = {}, 0
-    for entry in listStr:gmatch("[^,]+") do
-        local idStr, mStr, bStr = entry:match("^([^:]+):([^:]+):?(.*)$")
-        local id, mkt = from36(idStr), from36(mStr)
-        local minB = (bStr and bStr ~= "") and from36(bStr) or mkt
-        if id > 0 and mkt > 0 then
-            items[id] = { mkt, minB > 0 and minB or mkt }
-            count = count + 1
-        end
+    local fCode, message = rest:match("^([^;]*);(.*)$")
+    if fCode ~= factionCode(UnitFactionGroup("player")) then return end
+    if PriceSync.Receive(fold(sender), sender, message) then
+        Core.Emit("PRICES_CHANGED")
+        Core.Emit("PLAN_CHANGED")
+        Core.Emit("SYNC_CHANGED")
     end
-    if count > 0 and Prices.MergeSynced(ts, sender, items) then Core.Emit("SYNC_CHANGED") end
 end
 
 local function processPayload(sender, payload)
@@ -323,7 +318,7 @@ local function processPayload(sender, payload)
         handleCharacter(sender, rest)
     elseif kind == "I" then
         handleItems(sender, rest)
-    elseif kind == "P" then
+    elseif kind == "Q" then
         handlePrices(sender, rest)
     elseif kind == "H" then
         if rest == factionCode(UnitFactionGroup("player")) then sendDigestTo(sender, "D1") end
@@ -567,6 +562,26 @@ Core.OnEvent("TRADE_SHOW", function()
     local key = fold(partner)
     rosterOffline[key], seenOnline[key] = nil, GetTime()
     sendDigestTo(partner, "D1")
+end)
+-- A new auction scan goes out while the auction house is still open. The digest asks each peer what it already has.
+local atAuction, watchUntil, lastScan = false, 0, nil
+local function watchScan()
+    Prices.ForgetScan()
+    local scan = Prices.BestScanTime()
+    if lastScan and scan > lastScan then
+        wipe(digestSentAt)
+        Sync.Now(false)
+    end
+    lastScan = scan
+    if atAuction or GetTime() < watchUntil then Core.Debounce("sync_scan", SCAN_INTERVAL, watchScan) end
+end
+Core.OnEvent("AUCTION_HOUSE_SHOW", function()
+    atAuction = true
+    watchScan()
+end)
+Core.OnEvent("AUCTION_HOUSE_CLOSED", function()
+    atAuction, watchUntil = false, GetTime() + SCAN_TAIL
+    Core.After(1, watchScan)
 end)
 Core.On("OWN_ITEMS_CHANGED", function(items, from)
     local peers = peerTable()

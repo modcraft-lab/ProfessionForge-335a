@@ -96,7 +96,8 @@ end
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, localAccount, remote, seen, mailSeen, items, mail, professions } } },
 --              syncPeers = { [realm] = { [folded] = displayName } },
---              syncPrices = { [faction-realm] = { scanTime, from, items = { [item] = { market, minBuyout } } } },
+--              syncPrices = { [faction-realm] = { scanTime, from, items = { [item] = { market, minBuyout, scanTime } },
+--                             got = { [folded peer] = everything this peer scanned until then is here } } },
 --              auctionatorScan = { [faction-realm] = scanTime },
 --              audit = { enabled, recipes, trainers, merchants, skillups, checked } }
 --   char    = { schema, profile, profession, position, shoppingPosition, shoppingSize, extra, planRouteW, queueShown,

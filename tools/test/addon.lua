@@ -1468,9 +1468,12 @@ test("the levelling plan reaches 450 in every profession", function()
     local age4, src4 = Prices.ScanAge()
     equal(src4, "TSM", "TSM 4 scan source label")
     assert(age4 and age4 >= 115 and age4 <= 130, "TSM 4 scan age from TSM_AuctionDB_GetRealmData")
-    local expTs, expItems = Prices.ExportForSync()
-    equal(expTs, tsm4Scan, "TSM 4 scan timestamp exported for Sync")
-    assert(expItems and expItems[item] and expItems[item][1] == 1234 and expItems[item][2] == 1100, "TSM 4 prices exported for Sync")
+    equal(Prices.BestScanTime(), tsm4Scan, "TSM 4 scan timestamp offered to other accounts")
+    local offered
+    Prices.ScannedAfter(tsm4Scan - 1, function(prices) offered = prices end)
+    equal(table.concat(offered[item], "/"), tsm4Scan .. "/1100/0/1100/1234", "TSM 4 prices offered to other accounts")
+    Prices.ScannedAfter(tsm4Scan, function(prices) offered = prices end)
+    equal(next(offered), nil, "nothing newer than what the other account has")
     _G.TSM_API = nil
     _G.TSM_AuctionDB_GetRealmData = nil
 end)
@@ -2816,15 +2819,15 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
         end,
     }
     -- Build a price list large enough to require multiple <= 220 byte chunks (> 30 items).
-    local priceEntries = { to36(36917) .. ":" .. to36(18500) .. ":" .. to36(17000) }
+    local priceEntries = { "@" .. to36(freshSyncTs), to36(36917) .. ":" .. to36(17000) .. ":5:" .. to36(18500) }
     local added = 0
     for id in pairs(PF.Data.items) do
         if id ~= 36917 and added < 40 then
-            table.insert(priceEntries, to36(id) .. ":" .. to36(12345))
+            table.insert(priceEntries, to36(id) .. ":" .. to36(12345) .. ":0")
             added = added + 1
         end
     end
-    sendChunked("PeerOne", "P;" .. to36(freshSyncTs) .. ";" .. table.concat(priceEntries, ","))
+    sendChunked("PeerOne", "Q;H;0;" .. to36(freshSyncTs) .. ";1;1;" .. table.concat(priceEntries, ","))
     equal(Prices.Auction(36917), 18500, "newer synced auction price wins over older local TSM scan")
     local age, src = Prices.ScanAge()
     assert(src and src:find("Sync", 1, true) and age <= 120, "ScanAge reports synced source and fresh age: " .. tostring(src))
@@ -2862,7 +2865,7 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     for _, msg in pairs(reassembled) do
         local full = table.concat(msg.parts)
         if full:find("^C;AltOne;") then foundAltOne = true end
-        if full:find("^P;" .. to36(freshSyncTs) .. ";") then foundPrices = true end
+        if full:find("^Q;H;0;" .. to36(freshSyncTs) .. ";1;1;@" .. to36(freshSyncTs)) then foundPrices = true end
     end
     assert(foundAltOne, "mesh relayed AltOne from Acc1 to Acc3 (PeerTwo)")
     assert(foundPrices, "mesh relayed synced auction prices to Acc3 (PeerTwo)")
@@ -3515,11 +3518,15 @@ test("pre-release audit regressions: Sync P0/P1/P2, StopOverlay combat, Storage,
     equal(ProfessionForgeCharDB.trades[164], nil, "P1-6: forgotten crafting profession pruned when full skill list is expanded")
     Client.skills = {}
 
-    -- P2-1: Future timestamps (> time() + 600) rejected by Storage.MergeRemote and Prices.MergeSynced.
+    -- P2-1: Future timestamps (> time() + 600) rejected by Storage.MergeRemote and PriceSync.Merge.
     assert(not Storage.MergeRemote("TimeTraveler", { faction = "Horde", seen = time() + 86400, mailSeen = 0, items = { [2840] = 99 } }),
         "P2-1: Storage.MergeRemote rejects future timestamp")
-    assert(not Prices.MergeSynced(time() + 86400, "Peer", { [36917] = { 1000, 1000 } }),
-        "P2-1: Prices.MergeSynced rejects future timestamp")
+    local function merge(ts, prices)
+        local list = {}
+        for id, price in pairs(prices) do list[id] = { ts, price, 0, price, price } end
+        return PF.Game.PriceSync.Merge("PeerA", list) > 0
+    end
+    assert(not merge(time() + 86400, { [36917] = 1000 }), "P2-1: PriceSync.Merge rejects future timestamp")
     -- P2-3: Remote sync never overwrites a localAccount alt.
     ProfessionForgeDB.characters.Realm.MyOwnAlt = { faction = "Horde", localAccount = true, items = { [2840] = 10 }, mail = {}, professions = {}, seen = time() - 500, mailSeen = 0 }
     assert(not Storage.MergeRemote("MyOwnAlt", { faction = "Horde", seen = time() - 5, mailSeen = 0, items = {} }),
@@ -3534,17 +3541,17 @@ test("pre-release audit regressions: Sync P0/P1/P2, StopOverlay combat, Storage,
     Plan.Choose(JC, 300, 325, 25278) -- expired pin below current rank 350
     equal(Plan.ChosenCount(JC), 0, "P2-13: expired chosen pin below current rank is pruned")
     ProfessionForgeDB.syncPrices = {}
-    assert(Prices.MergeSynced(time() - 120, "PeerA", { [36926] = { 5000, 5000 }, [36917] = { 90000, 90000 } }))
+    assert(merge(time() - 120, { [36926] = 5000, [36917] = 90000 }))
     local p1 = Plan.For(JC)
     local s1
     for _, st in ipairs(p1) do if st.from == 350 then s1 = st; break end end
     equal(s1.recipe, 53859, "cheapest Shadow Crystal picked at first price set")
     -- Now receive newer synced prices flipping Bloodstone to cheapest WITHOUT calling Plan.Forget()!
-    assert(Prices.MergeSynced(time() - 30, "PeerA", { [36926] = { 90000, 90000 }, [36917] = { 4000, 4000 } }))
+    assert(merge(time() - 30, { [36926] = 90000, [36917] = 4000 }))
     local p2 = Plan.For(JC)
     local s2
     for _, st in ipairs(p2) do if st.from == 350 then s2 = st; break end end
-    equal(s2.recipe, 53831, "P1-3: Plan.For automatically recalculates on MergeSynced without Plan.Forget()")
+    equal(s2.recipe, 53831, "P1-3: Plan.For automatically recalculates on newer received prices without Plan.Forget()")
     ProfessionForgeDB.syncPrices = {}
     -- P2-2: Auctionator scan timestamp recorded on AUCTION_HOUSE_CLOSED.
     _G["Atr_GetAuctionBuyout"] = function() return 12345 end
@@ -4814,6 +4821,147 @@ test("bags changed on one account reach the other at once: one short message, ah
     Client.Fire("BAG_UPDATE", 0)
     wait(2)
     Storage.Invalidate()
+end)
+
+test("auction prices go to the other account right after a scan and into its TradeSkillMaster, item by item", function()
+    local Sync, Prices, PriceSync, Codec = PF.Game.Sync, PF.Game.Prices, PF.Game.PriceSync, PF.Game.SyncCodec
+    local SHARD, DUST, OTHER = 34057, 34054, 999999 -- the last one is no reagent
+    local friends, guild, saved = Client.friends, Client.guild, ProfessionForgeDB.syncPrices
+    local side, to36 = Codec.FactionCode(UnitFactionGroup("player")), Codec.To36
+    local now = time()
+    local function wait(seconds) for _ = 1, seconds * 10 do Client.Wait(0.1) end end
+    local parts = {}
+    local function sent(kind)
+        local out = {}
+        for _, m in ipairs(Client.addonMessages) do
+            local id, i, n, chunk = m.msg:match("^M;([^;]+);(%d+);(%d+);(.*)$")
+            if id then
+                parts[id] = i == "1" and chunk or (parts[id] or "") .. chunk
+                if i == n and parts[id]:sub(1, #kind + 1) == kind .. ";" then table.insert(out, parts[id]) end
+            end
+        end
+        return out
+    end
+    local id = 0
+    local function receive(payload)
+        id = id + 1
+        local n = math.ceil(#payload / 190)
+        for i = 1, n do
+            Client.Fire("CHAT_MSG_ADDON", "PFG1", "M;p" .. id .. ";" .. i .. ";" .. n .. ";" .. payload:sub(i * 190 - 189, i * 190), "WHISPER", "PricePeer")
+        end
+    end
+    local function got() return PriceSync.Got("pricepeer") end
+
+    -- What TradeSkillMaster 4 offers to other addons, with the same way of stamping everything as scanned now.
+    local db, live = {}, {}
+    local function rec(ts, lowest, auctions) return { mb = lowest, mv = lowest, mkt = lowest, na = auctions, ts = ts } end
+    _G.TSM_API = { GetCustomPriceValue = function(source, key)
+        return live[key] and (source == "DBMarket" and live[key].mkt or source == "DBMinBuyout" and live[key].mb) or nil
+    end }
+    _G.TSM_AuctionDB_GetRealmData = function() return db end
+    _G.TSM_AuctionDB_RecordScan = function(scan)
+        for key, data in pairs(scan) do
+            db[key] = rec(time(), data.mb, data.na)
+            data.mkt = data.mv
+        end
+    end
+    _G.TSM_AuctionDB_RecordLocalScanResults = function(scan)
+        for key, data in pairs(scan) do live[key] = { mb = data.mb, mkt = data.mkt, na = data.na, lastScan = time() } end
+    end
+    _G.TSMAddon = { AuctionDB = { GetRealmItemData = function(key, field) return live[key] and live[key][field] end } }
+
+    Client.friends, Client.guild = { { "PricePeer", true } }, {}
+    ProfessionForgeDB.syncPrices = {}
+    db["i:" .. SHARD], db["i:" .. DUST] = rec(now - 200000, 490000, 59), rec(now - 100, 5000, 9)
+    for key, data in pairs(db) do live[key] = { mb = data.mb, mkt = data.mkt, na = data.na, lastScan = data.ts } end
+    Prices.ForgetScan()
+    slash("sync add PricePeer")
+    wait(30)
+
+    -- The receiver: every price is compared by its own scan time and lands in TradeSkillMaster with that time.
+    local scan = now - 240
+    receive(table.concat({ "Q", side, "0", to36(scan), "1", "1", table.concat({
+        "@" .. to36(scan), to36(SHARD) .. ":" .. to36(387999) .. ":" .. to36(43), to36(OTHER) .. ":" .. to36(700) .. ":2",
+        "@" .. to36(scan - 5000), to36(DUST) .. ":" .. to36(1) .. ":1",
+    }, ",") }, ";"))
+    local shard = db["i:" .. SHARD]
+    equal(shard.mb .. "/" .. shard.na .. "/" .. shard.ts, "387999/43/" .. scan, "the newer price with the time of its scan")
+    equal(db["i:" .. DUST].mb, 5000, "a newer local price stays")
+    equal(db["i:" .. OTHER].mb, 700, "also goods that no profession uses")
+    equal(_G.TSMAddon.AuctionDB.GetRealmItemData("i:" .. SHARD, "mb"), 387999, "the tooltip of TradeSkillMaster has it at once")
+    equal(_G.TSMAddon.AuctionDB.GetRealmItemData("i:" .. SHARD, "lastScan"), scan, "with the age of the scan, not of the message")
+    equal(Prices.Auction(SHARD), 387999, "and so does the plan")
+    equal(got(), scan, "the transfer is complete")
+
+    -- A transfer in parts counts when all of them are here, in any order; one that continues a missing one does not.
+    receive(table.concat({ "Q", side, to36(scan), to36(scan + 60), "2", "2", "@" .. to36(scan + 50) .. "," .. to36(OTHER) .. ":" .. to36(800) .. ":2" }, ";"))
+    equal(db["i:" .. OTHER].mb, 800, "a part is used at once")
+    equal(got(), scan, "but the transfer is not complete")
+    receive(table.concat({ "Q", side, to36(scan), to36(scan + 60), "1", "2", "" }, ";"))
+    equal(got(), scan + 60, "now it is")
+    receive(table.concat({ "Q", side, to36(scan + 90), to36(scan + 99), "1", "1", "" }, ";"))
+    equal(got(), scan + 60, "a gap is not skipped")
+    receive(table.concat({ "Q", side == "H" and "A" or "H", to36(scan), to36(scan + 80), "1", "1", "@" .. to36(scan + 80) .. "," .. to36(OTHER) .. ":1:2" }, ";"))
+    equal(db["i:" .. OTHER].mb, 800, "prices of the other faction are not mixed in")
+
+    -- The scanner: the auction house is still open when the new prices leave, without what came from the peer itself.
+    wait(60)
+    Client.Fire("AUCTION_HOUSE_SHOW")
+    wait(1)
+    wipe(Client.addonMessages)
+    wait(25)
+    equal(#sent("D1"), 0, "no scan, no messages")
+    local fresh = time()
+    db["i:" .. SHARD] = rec(fresh, 450000, 12)
+    wait(12)
+    equal(#sent("D1"), 1, "a new scan is announced")
+    wipe(Client.addonMessages)
+    receive("D2;" .. side .. ";" .. to36(fresh - 10) .. ";")
+    wait(3)
+    local out = sent("Q")
+    equal(#out, 1, "one short message")
+    equal(out[1], table.concat({ "Q", side, to36(fresh - 10), to36(fresh), "1", "1",
+        "@" .. to36(fresh) .. "," .. to36(SHARD) .. ":" .. to36(450000) .. ":" .. to36(12) }, ";"), "with nothing but the new scan")
+    wipe(Client.addonMessages)
+    receive("D2;" .. side .. ";" .. to36(fresh) .. ";")
+    receive("D2;" .. side .. ";0;")
+    wait(3)
+    out = sent("Q")
+    equal(#out, 1, "a peer with the newest prices gets nothing")
+    assert(not out[1]:find(to36(OTHER) .. ":", 1, true), "a peer does not get its own prices back")
+
+    -- A long transfer: a new scan does not wait behind it.
+    for i = 1, 3000 do db["i:" .. 100000 + i] = rec(fresh - 500, 1000 + i, 3) end
+    Prices.ForgetScan()
+    receive("D2;" .. side .. ";0;")
+    wait(2)
+    assert(Sync.QueueSize() > 100, "a long transfer: " .. Sync.QueueSize())
+    local later = time()
+    db["i:" .. DUST] = rec(later, 4321, 7)
+    Prices.ForgetScan()
+    wipe(Client.addonMessages)
+    receive("D2;" .. side .. ";0;")
+    wait(4)
+    local first
+    for _, body in ipairs(sent("Q")) do if body:find(to36(DUST) .. ":" .. to36(4321), 1, true) then first = body end end
+    assert(first and Sync.QueueSize() > 100, "the new price overtakes it")
+    assert(#first < 100, "and the long transfer is not queued twice")
+    Client.Fire("AUCTION_HOUSE_CLOSED")
+    slash("sync remove PricePeer")
+    equal(Sync.QueueSize(), 0, "nothing for a removed peer")
+    wait(130)
+
+    -- An error inside TradeSkillMaster: the prices are kept here instead.
+    _G.TSM_AuctionDB_RecordScan = function() error("broken") end
+    equal(PriceSync.Merge("PricePeer", { [SHARD] = { time() + 5, 300000, 1, 300000, 310000 } }), 1)
+    Prices.ForgetScan()
+    equal(Prices.Auction(SHARD), 310000, "the newest price wins wherever it is")
+
+    _G.TSM_API, _G.TSM_AuctionDB_GetRealmData, _G.TSM_AuctionDB_RecordScan = nil, nil, nil
+    _G.TSM_AuctionDB_RecordLocalScanResults, _G.TSMAddon = nil, nil
+    Prices.ForgetScan()
+    ProfessionForgeDB.syncPrices = saved
+    Client.friends, Client.guild = friends, guild
 end)
 
 function ListTests() return table.concat(order, "\n") end

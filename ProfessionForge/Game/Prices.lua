@@ -6,24 +6,22 @@ local Prices = PF.Game.Prices
 local GUESS = 4      -- without auction data an item with a SellPrice costs this many times what a merchant pays
 local SMELT_LEAD = 25 -- a smelting recipe is learned about this many points before it turns yellow
 local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
-local MAX_FUTURE = 600 -- reject synced scanTime more than 10 min in the future (broken peer clock)
-local EXPORT_SLICE = 300 -- items per frame slice when exporting local auction prices for Sync
+local READ_SLICE = 300 -- items read from a price addon in one frame
 local QUALITY, CLASS, ITEM_LEVEL, SELL = 2, 3, 6, 8 -- fields of PF.Data.items
 local TSM_SOURCES = { "DBMarket", "DBMinBuyout", "DBHistorical" }
 
-local function syncKey()
+-- Prices are kept apart for each faction of a realm: they have different auction houses.
+function Prices.Side()
     local faction, realm = UnitFactionGroup("player"), GetRealmName()
     return faction and realm and (faction .. "-" .. realm) or nil
 end
 
 local function syncBucket()
     local account = PF.Core.account
-    local key = account and account.syncPrices and syncKey()
+    local key = account and account.syncPrices and Prices.Side()
     local b = key and account.syncPrices[key]
     return b and b.items and next(b.items) ~= nil and b or nil
 end
-
-local scanCacheAt, scanCacheTs = 0, nil
 
 local function hasLocalPriceAddon()
     return _G["TSM_API"] ~= nil or _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
@@ -37,40 +35,51 @@ local function tsm4Price(item, source)
     return nil
 end
 
-local function tsm4ScanTime()
+-- The scan database of TradeSkillMaster 4: { ["i:<id>"] = { mb, mv, na, mkt, ts, ... } } and its newest scan.
+local scanCacheAt, scanCacheTs, scanData = 0, 0, nil
+local function tsm4Data()
     local getter = _G["TSM_AuctionDB_GetRealmData"]
     if type(getter) ~= "function" then return nil end
     local now = time()
-    if scanCacheTs ~= nil and now - scanCacheAt < 5 then
-        return scanCacheTs > 0 and scanCacheTs or nil
-    end
+    if scanData and now - scanCacheAt < 5 then return scanData, scanCacheTs end
     local ok, data = pcall(getter)
-    local maxTs = 0
-    if ok and type(data) == "table" then
-        for _, rec in pairs(data) do
-            local ts = type(rec) == "table" and rec.ts
-            if type(ts) == "number" and ts > maxTs then maxTs = ts end
-        end
+    if not ok or type(data) ~= "table" then return nil end
+    local newest = 0
+    for _, rec in pairs(data) do
+        local ts = type(rec) == "table" and rec.ts
+        if type(ts) == "number" and ts > newest then newest = ts end
     end
-    scanCacheAt, scanCacheTs = now, maxTs
-    return maxTs > 0 and maxTs or nil
+    scanCacheAt, scanCacheTs, scanData = now, newest, data
+    return data, newest
 end
 
+-- After a scan or received prices the newest scan is looked up again.
+function Prices.ForgetScan() scanCacheAt, scanData = 0, nil end
+
 local function localScanTime()
-    local ts4 = tsm4ScanTime()
-    if ts4 then return ts4 end
+    local _, ts4 = tsm4Data()
+    if ts4 and ts4 > 0 then return ts4 end
     local tsm = _G["TSMAPI"]
     if tsm and tsm.ModuleAPI then
         local ok, ts = pcall(tsm.ModuleAPI, tsm, "AuctionDB", "lastCompleteScanTime")
         if ok and type(ts) == "number" and ts > 0 then return ts end
     end
     if _G["Atr_GetAuctionBuyout"] then
-        local key = syncKey()
+        local key = Prices.Side()
         local map = PF.Core.account and PF.Core.account.auctionatorScan
         local ts = key and map and map[key]
         if type(ts) == "number" and ts > 0 then return ts end
     end
     return nil
+end
+
+-- When the local price of this item was scanned, 0 if unknown. Only TradeSkillMaster 4 knows it for each item:
+-- a scan of a few groups there leaves the other prices as old as they were.
+local function itemScanTime(item)
+    local data = tsm4Data()
+    if not data then return localScanTime() or 0 end
+    local rec = data["i:" .. item]
+    return type(rec) == "table" and rec.ts or 0
 end
 
 local function localAuction(item)
@@ -112,9 +121,9 @@ local function preferSynced(bucket)
 end
 
 PF.Core.OnEvent("AUCTION_HOUSE_CLOSED", function()
-    scanCacheAt = 0
+    Prices.ForgetScan()
     if _G["Atr_GetAuctionBuyout"] and not (_G["TSM_API"] or _G["TSMAPI"]) and PF.Core.account then
-        local key = syncKey()
+        local key = Prices.Side()
         if key then
             PF.Core.account.auctionatorScan = PF.Core.account.auctionatorScan or {}
             PF.Core.account.auctionatorScan[key] = time()
@@ -124,12 +133,14 @@ PF.Core.OnEvent("AUCTION_HOUSE_CLOSED", function()
     PF.Core.Emit("PLAN_CHANGED")
 end)
 
--- The auction price from local TradeSkillMaster/Auctionator or cross-account Sync (whichever scan is newer).
+-- The auction price from local TradeSkillMaster/Auctionator or cross-account Sync (whichever scan of this item is newer).
 -- Errors in foreign addons stay with them: a broken price addon must not stop this one.
 function Prices.Auction(item)
     if not PF.Core.Option("auctionPrices") then return end
     local bucket = syncBucket()
-    if preferSynced(bucket) then
+    local entry = bucket and bucket.items[item]
+    local scanned = entry and (type(entry) == "table" and entry[3] or bucket.scanTime) or 0
+    if scanned > 0 and scanned > itemScanTime(item) then
         return syncedAuction(item, bucket) or localAuction(item)
     end
     return localAuction(item) or syncedAuction(item, bucket)
@@ -167,112 +178,62 @@ function Prices.BestScanTime()
     return syncTs
 end
 
-local exportIds
-local function itemIdList()
-    if not exportIds then
-        exportIds = {}
-        for item in pairs(PF.Data.items) do table.insert(exportIds, item) end
-    end
-    return exportIds
+local function read(get, ...)
+    local ok, value = pcall(get, ...)
+    return ok and type(value) == "number" and value > 0 and math.floor(value + 0.5) or nil
 end
 
-local function readExportPrice(item, tsm4, tsm, auctionator)
-    local mkt, minB
-    if tsm4 and tsm4.GetCustomPriceValue then
-        local v1 = tsm4Price(item, "DBMarket")
-        if v1 then mkt = math.floor(v1 + 0.5) end
-        local v2 = tsm4Price(item, "DBMinBuyout")
-        if v2 then minB = math.floor(v2 + 0.5) end
-        if not mkt and not minB then
-            local v3 = tsm4Price(item, "DBHistorical")
-            if v3 then mkt = math.floor(v3 + 0.5) end
-        end
-    elseif tsm and tsm.GetItemValue then
-        local ok1, v1 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMarket")
-        if ok1 and type(v1) == "number" and v1 > 0 then mkt = math.floor(v1 + 0.5) end
-        local ok2, v2 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBMinBuyout")
-        if ok2 and type(v2) == "number" and v2 > 0 then minB = math.floor(v2 + 0.5) end
-        if not mkt and not minB then
-            local ok3, v3 = pcall(tsm.GetItemValue, tsm, "item:" .. item, "DBHistorical")
-            if ok3 and type(v3) == "number" and v3 > 0 then mkt = math.floor(v3 + 0.5) end
-        end
+-- What the price addon of this client knows about an item: { ts, lowest buyout, auctions, value of the last scan,
+-- market value }. The two values are the same when the addon has only one.
+local function askAddon(item, ts)
+    local tsm, auctionator = _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
+    local lowest, market
+    if tsm and tsm.GetItemValue then
+        local id = "item:" .. item
+        lowest = read(tsm.GetItemValue, tsm, id, "DBMinBuyout")
+        market = read(tsm.GetItemValue, tsm, id, "DBMarket") or not lowest and read(tsm.GetItemValue, tsm, id, "DBHistorical")
     elseif auctionator then
         local _, link = GetItemInfo(item)
-        if link then
-            local ok, v = pcall(auctionator, link)
-            if ok and type(v) == "number" and v > 0 then mkt = math.floor(v + 0.5) end
+        lowest = link and read(auctionator, link)
+    end
+    if not lowest and not market then return nil end
+    return { ts, lowest or market, 0, market or lowest, market or lowest }
+end
+
+-- Every price scanned after `since`, local or received, as { [item] = { ts, lowest, auctions, value, market } }.
+-- The addons without a database to read are asked item by item, a few hundred in one frame.
+function Prices.ScannedAfter(since, onDone)
+    Prices.ForgetScan()
+    local out = {}
+    local bucket = syncBucket()
+    for item, entry in pairs(bucket and bucket.items or {}) do
+        local ts = type(entry) == "table" and (entry[3] or bucket.scanTime) or 0
+        if ts > since then out[item] = { ts, entry[2] or entry[1], 0, entry[1], entry[1] } end
+    end
+    local function offer(item, price)
+        if price and (not out[item] or out[item][1] <= price[1]) then out[item] = price end
+    end
+    local data = tsm4Data()
+    if data then
+        for key, rec in pairs(data) do
+            local ts = type(rec) == "table" and rec.ts or 0
+            local item = ts > since and (rec.mb or 0) > 0 and tonumber(key:match("^i:(%d+)$"))
+            if item then offer(item, { ts, rec.mb, rec.na or 0, rec.mv or rec.mb, rec.mkt or rec.mv or rec.mb }) end
         end
+        return onDone(out)
     end
-    if mkt or minB then return { mkt or minB, minB or mkt } end
-    return nil
-end
-
--- Compact export of profession item prices ({ [itemID] = { market, minBuyout } }) and their scanTime for Game/Sync.
-function Prices.ExportForSync()
-    scanCacheAt = 0
-    local localTs = localScanTime() or 0
-    local bucket = syncBucket()
-    local syncTs = bucket and bucket.scanTime or 0
-    if syncTs > localTs and bucket then return syncTs, bucket.items end
-    local tsm4, tsm, auctionator = _G["TSM_API"], _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
-    if localTs <= 0 and not (tsm4 or tsm or auctionator) then return 0, nil end
-    local out, count = {}, 0
-    for _, item in ipairs(itemIdList()) do
-        local pair = readExportPrice(item, tsm4, tsm, auctionator)
-        if pair then out[item], count = pair, count + 1 end
-    end
-    if count == 0 then return 0, nil end
-    return localTs > 0 and localTs or time(), out
-end
-
--- Non-blocking chunked export (EXPORT_SLICE items per frame) so exporting local TSM/Auctionator data never hitches a frame.
-function Prices.ExportForSyncAsync(onDone)
-    scanCacheAt = 0
-    local localTs = localScanTime() or 0
-    local bucket = syncBucket()
-    local syncTs = bucket and bucket.scanTime or 0
-    if syncTs > localTs and bucket then
-        onDone(syncTs, bucket.items)
-        return
-    end
-    local tsm4, tsm, auctionator = _G["TSM_API"], _G["TSMAPI"], _G["Atr_GetAuctionBuyout"]
-    if localTs <= 0 and not (tsm4 or tsm or auctionator) then
-        onDone(0, nil)
-        return
-    end
-    local ids, out, count, idx = itemIdList(), {}, 0, 1
-    local total = #ids
+    local ts = localScanTime() or 0
+    if ts <= since then return onDone(out) end
+    local item
     local function step()
-        local stop = math.min(total, idx + EXPORT_SLICE - 1)
-        for i = idx, stop do
-            local item = ids[i]
-            local pair = readExportPrice(item, tsm4, tsm, auctionator)
-            if pair then out[item], count = pair, count + 1 end
+        for _ = 1, READ_SLICE do
+            item = next(PF.Data.items, item)
+            if not item then return onDone(out) end
+            offer(item, askAddon(item, ts))
         end
-        idx = stop + 1
-        if idx <= total then
-            PF.Core.After(0.01, step)
-        else
-            onDone(count > 0 and (localTs > 0 and localTs or time()) or 0, count > 0 and out or nil)
-        end
+        PF.Core.After(0.01, step)
     end
     step()
-end
-
--- Stores newer auction prices received via Game/Sync for the current faction+realm.
-function Prices.MergeSynced(scanTime, from, items)
-    local key = syncKey()
-    if not key or not PF.Core.account or not scanTime or scanTime <= 0 or scanTime > time() + MAX_FUTURE
-        or not items or next(items) == nil then
-        return false
-    end
-    PF.Core.account.syncPrices = PF.Core.account.syncPrices or {}
-    local cur = PF.Core.account.syncPrices[key]
-    if cur and (cur.scanTime or 0) >= scanTime then return false end
-    PF.Core.account.syncPrices[key] = { scanTime = scanTime, from = from, items = items }
-    PF.Core.Emit("PRICES_CHANGED")
-    PF.Core.Emit("PLAN_CHANGED")
-    return true
 end
 
 function Prices.IsScanStale()

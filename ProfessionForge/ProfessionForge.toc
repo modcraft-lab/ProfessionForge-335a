@@ -43,6 +43,7 @@ Game\Learning.lua
 Game\Plan.lua
 Game\Audit.lua
 Game\SyncCodec.lua
+Game\PriceSync.lua
 Game\Sync.lua
 Game\Cooldowns.lua
 Game\DungeonLink.lua
