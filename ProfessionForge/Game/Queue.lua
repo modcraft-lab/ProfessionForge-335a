@@ -9,13 +9,15 @@ local Queue = PF.Game.Queue
 --     entry = entry of the queue, wanted = it is the entry itself and not a reagent for it,
 --     started = the client accepted it, cast = number of the current cast, finish = expected end,
 --     total = crafts of the whole batch, from and to = start and end of the current cast in GetTime(),
---     other and otherAt = the last other spell of the player, broken and rest = see REPEAT_CHANGED below }
+--     other and otherAt = the last other spell of the player, sent = the client has sent the next craft,
+--     announced = and has told its count, broken and rest = see REPEAT_CHANGED below }
 -- nil while nothing runs. Other casts of the player, also by other addons, do not match it and change nothing.
 local batch
--- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent", "broken", { spell = what broke the series }
+-- Why nothing is crafted: "target", "stopped", "interrupted", "silent", "absent", "broken", "skill", { spell = what broke the series }
 -- or { text = the game's own error }.
 local reason, reasonByHand, reasonRecipe
 local lastError, lastErrorAt = nil, 0
+local lastSkillAt = -1 -- time of the last change of a skill
 
 -- How long after a click or a finished craft the client may take to start the next one or to refuse.
 local ANSWER = 3
@@ -148,6 +150,7 @@ Core.OnEvent("UNIT_SPELLCAST_START", function(unit, name, _, cast)
     local _, _, _, _, from, to = UnitCastingInfo("player")
     local each = from and (to - from) / 1000 or nil
     batch.started, batch.cast, batch.at, reason = true, cast, GetTime(), nil
+    batch.sent, batch.announced = nil, nil
     batch.each = each or batch.each
     batch.finish = each and batch.at + each * batch.left
     batch.from, batch.to = each and batch.at, each and batch.at + each
@@ -171,13 +174,26 @@ Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, name, _, cast)
     end
 end)
 
--- The client forgets the repeats when another spell of the player goes off, also a passive one such as the ghoul check
--- of a death knight: the craft being cast is finished and no other follows, without any error. It tells so only by
--- UPDATE_TRADESKILL_RECAST in the middle of a cast; for the next craft of a series that event comes between two casts.
+Core.OnEvent("UNIT_SPELLCAST_SENT", function(unit, name)
+    if matches(unit, name) then batch.sent, batch.announced = true, nil end
+end)
+Core.OnEvent("SKILL_LINES_CHANGED", function() lastSkillAt = GetTime() end)
+
+-- The client forgets the repeats when the craft gives a skill point and when another spell of the player goes off, also
+-- a passive one such as the ghoul check of a death knight: the craft being cast or already sent is finished and no other
+-- follows, without any error. It tells so only by an extra UPDATE_TRADESKILL_RECAST. For the next craft of a series that
+-- event comes once, right after UNIT_SPELLCAST_SENT; a second one or one in the middle of a cast means a broken series.
 -- The next craft needs a click, so the batch ends with this one and rest keeps how many were still to come.
+local TOGETHER = 0.1 -- GetTime() moves on between the events of one frame
 Core.On("REPEAT_CHANGED", function()
-    if not batch or not batch.cast or batch.stopping or batch.left <= 1 then return end
-    batch.broken = batch.otherAt == GetTime() and { spell = batch.other } or "broken"
+    if not batch or batch.stopping or batch.left <= 1 then return end
+    if not batch.cast and not batch.announced then
+        batch.announced = batch.started and batch.sent
+        return
+    end
+    local now = GetTime()
+    batch.broken = now - lastSkillAt < TOGETHER and "skill"
+        or batch.otherAt and now - batch.otherAt < TOGETHER and { spell = batch.other } or "broken"
     batch.rest = batch.left - 1
     endAfterThisCraft()
 end)

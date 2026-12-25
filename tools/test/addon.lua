@@ -587,7 +587,7 @@ test("crafting from the window", function()
     press("+")
     press("Create %d", 3)
     equal(calls(), "craft 2 3", "the position is looked up again, the amount is limited by the bags")
-    Client.repeats = 2
+    PF.Game.Queue.Batch().left = 2 -- our own count: the client always answers 1
     Client.Fire("UPDATE_TRADESKILL_RECAST")
     press("Create")
     equal(calls(), "craft 2 2", "the amount counts down")
@@ -4962,6 +4962,74 @@ test("auction prices go to the other account right after a scan and into its Tra
     Prices.ForgetScan()
     ProfessionForgeDB.syncPrices = saved
     Client.friends, Client.guild = friends, guild
+end)
+
+test("a skill point ends the series: the craft already sent is the last one, the reason is named, one click goes on", function()
+    startQueue({ [COPPER_BAR] = 60, [TIN_BAR] = 60 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local message = PF.L["Skill up: the game ended the series. Press again."]
+    local function amount()
+        for _, f in ipairs(Client.frames) do
+            local root = f.kind == "EditBox" and f.justify == "CENTER" and f
+            while root and root ~= ProfessionForgeWindow.recipes do root = root.parent end
+            if root then return f:GetText() end
+        end
+    end
+    local name = GetSpellInfo(BRONZE)
+    local function sent()
+        Client.Fire("UNIT_SPELLCAST_SENT", "player", name, "", "")
+        Client.Fire("UPDATE_TRADESKILL_RECAST")
+    end
+    -- The order of the events as recorded in the game.
+    local function skillUp()
+        Client.Fire("SKILL_LINES_CHANGED")
+        Client.Fire("UPDATE_TRADESKILL_RECAST")
+    end
+    local entry = Queue.Add(BRONZE, 40)
+    press("Craft next")
+    sent()
+    cast("START", BRONZE, 970)
+    cast("SUCCEEDED", BRONZE, 970)
+    sent()
+    equal(Queue.Batch().left, 39, "the usual next craft breaks nothing")
+    cast("START", BRONZE, 971)
+    Client.Fire("SKILL_LINES_CHANGED") -- another addon opened a header of the skill list
+    equal(Queue.Batch().left, 39, "a skill event alone breaks nothing")
+    cast("SUCCEEDED", BRONZE, 971)
+    sent()
+    skillUp()
+    equal(Queue.Batch().left, 1, "one more craft is on its way")
+    cast("START", BRONZE, 972)
+    cast("SUCCEEDED", BRONZE, 972)
+    assert(not Queue.IsCrafting(), "no waiting for a craft that will not come")
+    equal(entry.left, 37, "the rest stays in the queue")
+    assert(Client.Visible(message), "says why")
+    calls()
+    press("Craft next")
+    equal(calls(), "craft 3 37", "one click goes on")
+    cast("START", BRONZE, 973)
+    cast("INTERRUPTED", BRONZE, 973)
+
+    -- By hand: the amount counts down by our own count, the client always answers 1.
+    Queue.Clear()
+    Client.repeats = 1
+    Queue.CraftByHand(BRONZE, 10)
+    sent()
+    equal(amount(), "10")
+    cast("START", BRONZE, 974)
+    cast("SUCCEEDED", BRONZE, 974)
+    sent()
+    equal(amount(), "9")
+    skillUp()
+    cast("START", BRONZE, 975)
+    cast("SUCCEEDED", BRONZE, 975)
+    assert(Client.Visible(message), "by hand too")
+    calls()
+    press("Create")
+    equal(calls(), "craft 3 8", "the other eight")
+    Queue.Stop()
+    Client.repeats = nil
+    calls()
 end)
 
 function ListTests() return table.concat(order, "\n") end

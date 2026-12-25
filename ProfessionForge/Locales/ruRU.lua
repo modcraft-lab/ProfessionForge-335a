@@ -235,6 +235,7 @@ PF.Locales.strings.ruRU = {
     ["Source unknown"] = "Источник неизвестен",
     ["Standard window"] = "Стандартное окно",
     ["Stop"] = "Остановить",
+    ["Skill up: the game ended the series. Press again."] = "Навык вырос, игра прервала серию. Нажмите ещё раз.",
     ["Stopped"] = "Остановлено",
     ["Take from the bank"] = "Взять из банка",
     ["Take from the bank without a click"] = "Брать из банка без нажатия",

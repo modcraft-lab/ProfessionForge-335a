@@ -157,11 +157,11 @@ local function CraftBar(view, onAmount)
         slider:SetUsable(knows and top > 1)
     end
 
-    PF.Core.On("REPEAT_CHANGED", function(left)
+    PF.Core.On("REPEAT_CHANGED", function()
         local batch = Queue.Batch()
-        local here = batch and batch.byHand and batch.recipe == recipe
-        left = batch and batch.rest or left -- a broken series: what one more click should make
-        if left > 0 and here and not amount:HasFocus() then amount:SetText(tostring(left)) end
+        if not batch or not batch.byHand or batch.recipe ~= recipe or amount:HasFocus() then return end
+        -- rest: a broken series, what one more click should make. The count of the client is no help: it stays at 1.
+        amount:SetText(tostring(batch.rest or batch.left))
     end)
     return bar
 end
