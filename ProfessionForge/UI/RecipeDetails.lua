@@ -37,8 +37,9 @@ local function hideTooltip() GameTooltip:Hide() end
 local function CraftBar(view, onAmount)
     local bar = {}
     local TradeSkill, Queue = PF.Game.TradeSkill, PF.Game.Queue
-    -- limit: crafts from the bags. top: the end of the slider and "Max", with every other place and crafted reagents:
-    -- the queue accepts it and tells what to bring.
+    -- limit: crafts from the bags as they are. now: "Max", also with reagents crafted first from the bags; what lies in
+    -- the bank, on other characters or at merchants does not count, the table above shows it. top: the end of the slider.
+    -- A larger amount can be typed: the queue accepts it and tells what to bring.
     local recipe, limit, top, opens, knows = nil, 0, 1, false, false
 
     local amount, slider, create
@@ -111,7 +112,8 @@ local function CraftBar(view, onAmount)
         limit = Recipes.IsEnchant(id) and math.min(sources.bags, 1) or sources.bags
         local another = id ~= recipe
         recipe = id
-        top = math.max(1, math.min(sources.total, 999))
+        local now = math.min(PF.Game.Bags.Now(id), 999)
+        top = math.max(1, now)
 
         local why
         if not learned then
@@ -149,7 +151,7 @@ local function CraftBar(view, onAmount)
         follow()
         create:SetUsable(byHand or not why)
         stopOverlay:SetShownSafe(byHand)
-        max.label:SetText(L["Max: %d"]:format(math.min(sources.total, 999)))
+        max.label:SetText(L["Max: %d"]:format(now))
         toQueue.label:SetText(L["To queue"])
         less.hint = L["Shift: ±5, Ctrl: ±10"]
         more.hint = less.hint

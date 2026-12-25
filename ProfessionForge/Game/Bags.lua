@@ -86,6 +86,14 @@ function Bags.Sources(recipe)
     }
 end
 
+-- How many times a recipe can be made here and now: only the free stock in the bags, with missing reagents crafted first
+-- from the same bags, as the queue does. Nothing to fetch from the bank or other characters, nothing to buy.
+function Bags.Now(recipe)
+    local bags = free().bags
+    if Core.Option("craftReagents") then return Craftable.Deep(recipe, bags, TradeSkill.Knows) end
+    return Craftable.Direct(recipe, bags)
+end
+
 local function orderedPlaces(flags, includeBags, includeVendor)
     local out = {}
     if includeBags and flags.bags then table.insert(out, "bags") end

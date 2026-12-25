@@ -581,6 +581,7 @@ test("crafting from the window", function()
     Client.learned["spell2656"] = "x"
     PF.UI.OpenProfession(SMELTING, BRONZE)
     pressMax()
+    press("+") -- more than the bags allow
     press("Create %d", 3)
     equal(calls(), "craft 3 3", "list position, and the amount the bags allow")
     Client.trade.recipes = { "header", BRONZE, SMELT_COPPER }
@@ -5029,6 +5030,41 @@ test("a skill point ends the series: the craft already sent is the last one, the
     equal(calls(), "craft 3 8", "the other eight")
     Queue.Stop()
     Client.repeats = nil
+    calls()
+end)
+
+test("Max counts only what the bags allow now: not the bank, other characters, other accounts or merchants", function()
+    local Bags = PF.Game.Bags
+    local realm = ProfessionForgeDB.characters[GetRealmName()]
+    local faction, seen = UnitFactionGroup("player"), time()
+    startQueue({ [COPPER_BAR] = 1 })
+    realm.MaxAlt = { faction = faction, localAccount = true, items = { [COPPER_BAR] = 40, [TIN_BAR] = 40 }, mail = {}, seen = seen }
+    realm.MaxPeer = { faction = faction, remote = true, items = { [COPPER_BAR] = 50, [TIN_BAR] = 50 }, mail = {}, seen = seen }
+    Client.bank[COPPER_BAR], Client.bank[TIN_BAR] = 30, 30
+    PF.Core.Emit("OPTION_CHANGED")
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local s = Bags.Sources(BRONZE)
+    assert(s.bags == 0 and s.bank > 0 and s.others > 0 and s.remote > 0, "the other places are still shown")
+    equal(Bags.Now(BRONZE), 0)
+    assert(Client.Visible(PF.L["Max: %d"]:format(0)), "the button")
+    assert(not slider().usable, "nothing to choose")
+
+    -- Bars in the bags, and ore in the bags that the queue smelts first.
+    wipe(Client.bags)
+    Client.bags[COPPER_BAR], Client.bags[TIN_BAR], Client.bags[TIN_ORE] = 4, 2, 1
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(1)
+    equal(Bags.Sources(BRONZE).bags, 2)
+    equal(Bags.Now(BRONZE), 3, "with the ore smelted first")
+    assert(Client.Visible(PF.L["Max: %d"]:format(3)), "the button follows")
+    equal(select(2, slider():GetMinMaxValues()), 3, "the slider ends at Max")
+    PF.Core.SetOption("craftReagents", false)
+    equal(Bags.Now(BRONZE), 2, "without crafting reagents first")
+    PF.Core.SetOption("craftReagents", true)
+
+    realm.MaxAlt, realm.MaxPeer = nil, nil
+    wipe(Client.bank)
+    PF.Core.Emit("OPTION_CHANGED")
     calls()
 end)
 
