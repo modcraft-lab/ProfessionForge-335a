@@ -946,13 +946,31 @@ test("links into the chat and the auction search", function()
     Client.cached[COPPER_BAR] = cached
     Client.modifier = nil
     -- The bar links the profession; with no chat open it opens one.
-    local bar = ProfessionForgeWindow.skill
+    local bar, ALCHEMY, TRANSMUTE = ProfessionForgeWindow.skill, 171, 53771
+    local mining, alchemy = Client.trade, PF.Core.char.trades[ALCHEMY]
+    openTrade({ line = ALCHEMY, rank = 450, max = 450, recipes = { TRANSMUTE } })
+    equal(PF.Core.char.profession, ALCHEMY)
+    bar.scripts.OnEnter(bar)
+    equal(GameTooltip.text, PF.L["Click: a link to the profession in the chat"])
     bar.scripts.OnMouseUp(bar)
-    equal(calls(), "insert trade:" .. SMELTING .. ", open chat trade:" .. SMELTING)
+    equal(calls(), "insert trade:" .. ALCHEMY .. ", open chat trade:" .. ALCHEMY)
     Client.chatOpen = true
     bar.scripts.OnMouseUp(bar)
-    equal(calls(), "insert trade:" .. SMELTING)
+    equal(calls(), "insert trade:" .. ALCHEMY)
     Client.chatOpen = nil
+    -- Mining is open, but the client has no link to it: the hint says so and does not ask to open it.
+    openTrade(mining)
+    equal(PF.Core.char.profession, SMELTING)
+    bar.scripts.OnEnter(bar)
+    equal(GameTooltip.text, PF.L["The game has no links to this profession"])
+    bar.scripts.OnMouseUp(bar)
+    equal(calls(), "", "no link to Mining")
+    PF.UI.OpenProfession(ALCHEMY)
+    bar.scripts.OnEnter(bar)
+    equal(GameTooltip.text, PF.L["Open the profession to link it"])
+    PF.Core.char.trades[ALCHEMY] = alchemy
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    calls()
     -- Another profession shown here, learned or not, while the client still has this one open: no link.
     for line in pairs(PF.Data.professions) do
         if line ~= SMELTING then

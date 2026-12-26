@@ -404,7 +404,10 @@ function ChatEdit_InsertLink(link)
 end
 function ChatEdit_GetActiveWindow() return Client.chatOpen end
 function GetSpellLink(spell) return "spell:" .. spell end
-function GetTradeSkillListLink() return "trade:" .. Client.trade.line end
+function GetTradeSkillListLink()
+    local line = Client.trade.line
+    if line ~= 186 then return "trade:" .. line end -- Mining has no link in the client (SkillLine.dbc)
+end
 ITEM_QUALITY_COLORS = {}
 for quality = 0, 7 do ITEM_QUALITY_COLORS[quality] = { hex = "|cff" .. quality .. quality .. "0000" } end
 function GetMoney() return Client.money end

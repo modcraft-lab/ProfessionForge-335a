@@ -203,6 +203,7 @@ PF.Locales.strings.ruRU = {
     ["Queue: %d"] = "Очередь: %d",
     ["Click: a link to the profession in the chat"] = "Нажмите: ссылка на профессию в чат",
     ["Open the profession to link it"] = "Откройте профессию, чтобы дать на неё ссылку",
+    ["The game has no links to this profession"] = "Игра не даёт ссылок на эту профессию",
     ["The queue panel opens and closes by itself"] = "Панель очереди сама открывается и скрывается",
     ["Queue: next or stop"] = "Очередь: создать следующее или остановить",
     ["Reagents are in the bank"] = "Реагенты лежат в банке",

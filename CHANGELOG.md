@@ -20,6 +20,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - **A series ended by a skill point is noticed at once** (`Game/Queue.lua`, `UI/CraftStatus.lua`): when a craft gives a skill point, the game client can forget the rest of the series, makes the one craft it has already sent and stops without an error. The queue now says so right after that craft instead of waiting three seconds, and one more click goes on with the rest. The addon cannot restart the series by itself: the client wants a click.
 - **The amount in the main window counts down to what is left** (`UI/RecipeDetails.lua`): the count of the client is always 1, so our own count is used.
 - **Reagents given to a character on another account are no longer counted twice** (`Game/Sync.lua`, `Game/SyncCodec.lua`, `Game/Storage.lua`): a change of the bags did not start an exchange between accounts, so the other window kept the old amounts until a friend, guild or group event. Now the changed amounts go to the trusted characters online in one short message about a second later, and the open window updates by itself. An open trade also counts as proof that the partner is online. Both accounts need this version.
+- **The hint on the skill bar no longer asks to open Mining for a link** (`UI/Window.lua`): the game client has no link to this profession, in the standard window either, and the hint now says so.
 
 ---
 

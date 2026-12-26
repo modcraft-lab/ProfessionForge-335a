@@ -66,7 +66,7 @@ export function readRecipes() {
   const result = {
     recipes: all, rejected, words,
     gatherIcons: Object.fromEntries(Object.entries({ ...GATHER_PROFESSIONS, 186: 2575 }).map(([id, sp]) => [id, { spell: sp, icon: iconName(spell.uint(row.get(sp), F.icon)) }])),
-    professions: Object.fromEntries(Object.entries(PROFESSIONS).map(([id, open]) => [id, { spell: open, icon: iconName(skill.enUS.uint(skillRow.get(Number(id)), 37)) }])),
+    professions: Object.fromEntries(Object.entries(PROFESSIONS).map(([id, open]) => [id, { spell: open, icon: iconName(skill.enUS.uint(skillRow.get(Number(id)), 37)), linkable: skill.enUS.uint(skillRow.get(Number(id)), 55) === 1 }])),
     names: {
       recipes: named(spells, all.map((r) => r.id), F.name),
       professions: named(skill, allProfIds, 3),

@@ -61,9 +61,9 @@ const write = (file, text) => {
 
 write('Data/Professions.lua', `${head}PF.Data = {}
 
--- [skill line] = { spell that opens the window, icon, ranks from Apprentice on: { price in copper, skill, character level, trainers index } }
+-- [skill line] = { spell that opens the window, icon, ranks from Apprentice on: { price in copper, skill, character level, trainers index }, whether the client links it }
 PF.Data.professions = {
-${Object.entries(professions).map(([id, p]) => `[${id}]={${p.spell},${str(p.icon)},{${acquisition.ranks[id].map((r) => `{${r.join(',')}}`).join(',')}}},`).join('\n')}
+${Object.entries(professions).map(([id, p]) => `[${id}]={${p.spell},${str(p.icon)},{${acquisition.ranks[id].map((r) => `{${r.join(',')}}`).join(',')}},${p.linkable}},`).join('\n')}
 }
 
 -- Tool categories used by recipes (TotemCategory.dbc): [category] = { recipe that crafts it or false, { item IDs that satisfy it } }

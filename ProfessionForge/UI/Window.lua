@@ -274,7 +274,9 @@ local function create()
         else
             local learned = TradeSkill.State(Core.char.profession)
             GameTooltip:SetText(link() and L["Click: a link to the profession in the chat"]
-                or learned and L["Open the profession to link it"] or L["Profession not learned"])
+                or not learned and L["Profession not learned"]
+                or TradeSkill.Linkable(Core.char.profession) and L["Open the profession to link it"]
+                or L["The game has no links to this profession"])
         end
         GameTooltip:Show()
     end)
