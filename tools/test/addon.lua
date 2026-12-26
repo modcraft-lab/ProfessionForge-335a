@@ -3360,6 +3360,7 @@ test("ideas I-4..I-7: craft cooldown alerts, vendor/trainer/mouseover badges, wo
     for mf, area in pairs(PF.Data.mapFiles) do if area == vendorPlace then vendorMapFile = mf; break end end
     assert(vendorMapFile, "vendor NPC zone has exact WorldMapArea.dbc mapFile")
     Client.mapFile = vendorMapFile
+    _G["WorldMapPOIFrame"] = { allowBlobTooltip = true }
     WorldMapFrame:Show()
     Client.Fire("WORLD_MAP_UPDATE")
     local activePins = {}
@@ -3370,6 +3371,12 @@ test("ideas I-4..I-7: craft cooldown alerts, vendor/trainer/mouseover badges, wo
     activePins[1].scripts.OnEnter(activePins[1])
     assert(table.concat(Client.tooltip.lines or {}, "\n"):find(PF.L["Click: open in ProfessionForge"], 1, true),
         "map pin tooltip explains click action")
+    assert(not WorldMapPOIFrame.allowBlobTooltip, "quest areas must not hide the tooltip of a hovered pin")
+    activePins[1].scripts.OnLeave(activePins[1])
+    assert(WorldMapPOIFrame.allowBlobTooltip, "leaving a pin gives the tooltip back to the quest areas")
+    activePins[1].scripts.OnEnter(activePins[1])
+    Client.Fire("WORLD_MAP_UPDATE")
+    assert(WorldMapPOIFrame.allowBlobTooltip, "redrawing the pins gives the tooltip back to the quest areas")
     click(activePins[1])
     assert(ProfessionForgeWindow:IsShown(), "clicking map pin opens ProfessionForge")
     Core.SetOption("mapPins", false)

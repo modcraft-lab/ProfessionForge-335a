@@ -13,8 +13,16 @@ local PIN_SIZE = 18
 
 local pins = {}
 local hooked = false
+local hovered = false
 
 local function mapTooltip() return WorldMapTooltip or GameTooltip end
+
+-- On maps with quest areas WorldMapBlobFrame_OnUpdate hides WorldMapTooltip every frame unless this flag
+-- is off. Blizzard's own quest buttons switch it the same way while the mouse is over them.
+local function setHovered(on)
+    hovered = on
+    if WorldMapPOIFrame then WorldMapPOIFrame.allowBlobTooltip = not on end
+end
 
 local function closeFullscreenMap()
     if InCombatLockdown() then return end
@@ -26,6 +34,7 @@ end
 local function onPinEnter(self)
     local group = self.group
     if not group or #group.npcs == 0 then return end
+    setHovered(true)
     local tip = mapTooltip()
     tip:SetOwner(self, group.x > 55 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
     for idx, entry in ipairs(group.npcs) do
@@ -56,6 +65,7 @@ local function onPinEnter(self)
 end
 
 local function onPinLeave()
+    setHovered(false)
     mapTooltip():Hide()
 end
 
@@ -113,6 +123,7 @@ local function acquirePin(canvas)
 end
 
 local function releaseAll()
+    if hovered then onPinLeave() end
     for _, pin in ipairs(pins) do
         pin.inUse = false
         pin.group = nil
