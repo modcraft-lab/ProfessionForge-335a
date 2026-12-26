@@ -21,7 +21,8 @@ local function mapTooltip() return WorldMapTooltip or GameTooltip end
 -- is off. Blizzard's own quest buttons switch it the same way while the mouse is over them.
 local function setHovered(on)
     hovered = on
-    if WorldMapPOIFrame then WorldMapPOIFrame.allowBlobTooltip = not on end
+    local questAreas = WorldMapPOIFrame
+    if questAreas then questAreas.allowBlobTooltip = not on end
 end
 
 local function closeFullscreenMap()
