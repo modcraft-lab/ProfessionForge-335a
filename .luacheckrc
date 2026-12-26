@@ -11416,4 +11416,6 @@ read_globals = {
   "uvarInfo",
   "wipe",
 }
+-- The addon switches one flag of this client frame, as the client's own quest buttons do.
+files["ProfessionForge/UI/MapPins.lua"] = { globals = { "WorldMapPOIFrame" } }
 files["tools/probe"] = { globals = { "ProfessionForgeProbeDB", "SLASH_PFPROBE1" } }

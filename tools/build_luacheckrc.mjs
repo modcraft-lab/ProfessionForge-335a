@@ -20,6 +20,8 @@ globals = { "SlashCmdList", ${R.SAVED_VARIABLES.map((n) => `"${n}"`).join(', ')}
 read_globals = {
 ${list(api)}
 }
+-- The addon switches one flag of this client frame, as the client's own quest buttons do.
+files["${R.ADDON}/UI/MapPins.lua"] = { globals = { "WorldMapPOIFrame" } }
 files["tools/probe"] = { globals = { "ProfessionForgeProbeDB", "SLASH_PFPROBE1" } }
 `);
 console.log(`.luacheckrc: ${api.length} names`);
