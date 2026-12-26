@@ -145,6 +145,7 @@ PF.Locales.strings.ruRU = {
     ["Drop"] = "Добыча",
     ["Enchant"] = "Зачаровать",
     ["English"] = "Английский",
+    ["%d, enough for %d"] = "%d, хватит на %d",
     ["Enough for"] = "Хватит на",
     ["Everything for the queue is in the bags."] = "Всё для очереди есть в сумках.",
     ["Exact amounts will move to your bags."] = "В сумки попадёт ровно столько, сколько нужно.",

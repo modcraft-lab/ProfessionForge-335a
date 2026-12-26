@@ -15,6 +15,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 - **A new scan goes to the other account about ten seconds later**, while the auction house is still open. Only prices the other account does not have are sent. The first exchange between two characters sends everything from the last 14 days and takes a few minutes in the background; new scans and changed bags overtake it. Both accounts need this version.
 - **"Max" in the recipe card counts only the bags** (`Game/Bags.lua`, `UI/RecipeDetails.lua`): what can be made right now, with reagents the queue crafts first from the same bags. The bank, other characters, other accounts and merchants stay in the columns of the table but no longer raise "Max" and the end of the slider. A larger amount can still be typed.
 
+- **The queue shows how many are left to make** (`UI/QueuePanel.lua`): a green "4 / 4" meant "4 wanted, reagents for 4" but looked as if all four were done. Now it is just "4", or "4, enough for 2" in red when the bags do not allow all of them.
+
 ### Fixed
 
 - **A series ended by a skill point is noticed at once** (`Game/Queue.lua`, `UI/CraftStatus.lua`): when a craft gives a skill point, the game client can forget the rest of the series, makes the one craft it has already sent and stops without an error. The queue now says so right after that craft instead of waiting three seconds, and one more click goes on with the rest. The addon cannot restart the series by itself: the client wants a click.

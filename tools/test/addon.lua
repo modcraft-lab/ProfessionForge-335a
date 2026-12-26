@@ -5086,5 +5086,24 @@ test("Max counts only what the bags allow now: not the bank, other characters, o
     calls()
 end)
 
+test("the queue shows how many are left to make, and for how many the bags have enough", function()
+    startQueue({ [COPPER_BAR] = 3, [TIN_BAR] = 3, [COPPER_ORE] = 1, [TIN_ORE] = 1 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    local entry = Queue.Add(BRONZE, 4)
+    local function shown(row)
+        for _, f in ipairs(Client.frames) do
+            if f.kind == "Button" and f:IsVisible() and rawget(f, "count") and type(f.value) == "table" and f.value.recipe == row then
+                return (tostring(f.count.text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+            end
+        end
+    end
+    equal(shown(BRONZE), "4", "not a progress")
+    equal(shown(SMELT_TIN), "1", "a reagent made first")
+    Queue.SetCount(entry, 9)
+    equal(shown(BRONZE), PF.L["%d, enough for %d"]:format(9, 4), "a part of them")
+    Queue.Clear()
+    calls()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

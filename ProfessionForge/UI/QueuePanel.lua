@@ -54,8 +54,10 @@ function UI.QueuePanel(parent, onOpen)
         if not value.wanted then
             row.count:SetText(value.count)
         else
-            local color = value.count >= value.wanted and C.enough or C.short
-            row.count:SetText(UI.Paint(value.count .. " / " .. value.wanted, color))
+            -- How many are left to make, as for the reagents. Two numbers with a slash read as progress: "4 / 4 are done".
+            local short = value.count < value.wanted
+            row.count:SetText(UI.Paint(short and L["%d, enough for %d"]:format(value.wanted, value.count) or value.wanted,
+                short and C.short or C.enough))
             if value.entry == selected then row.mark:SetVertexColor(1, 0.75, 0.25, 0.18) end
         end
     end, function(value)
