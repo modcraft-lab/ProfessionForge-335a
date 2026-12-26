@@ -5105,5 +5105,32 @@ test("the queue shows how many are left to make, and for how many the bags have 
     calls()
 end)
 
+test("a series started by hand reserves the reagents of its remaining crafts", function()
+    local Bags = PF.Game.Bags
+    startQueue({ [COPPER_BAR] = 5, [TIN_BAR] = 5 })
+    PF.UI.OpenProfession(SMELTING, BRONZE)
+    equal(Bags.Amounts(COPPER_BAR).bags, 5)
+    Queue.CraftByHand(BRONZE, 4)
+    equal(Bags.Amounts(COPPER_BAR).bags, 5, "nothing before the client accepts it")
+    cast("START", BRONZE, 95)
+    equal(Bags.Amounts(COPPER_BAR).bags, 1, "all four at once")
+    equal(Bags.Reserved(COPPER_BAR), 4)
+    equal(Bags.Now(BRONZE), 1)
+    local entry = Queue.Add(BRONZE, 1)
+    equal(Bags.Amounts(COPPER_BAR).bags, 0, "together with the queue")
+    Queue.Remove(entry)
+
+    Client.bags[COPPER_BAR], Client.bags[TIN_BAR] = 4, 4
+    cast("SUCCEEDED", BRONZE, 95)
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(1)
+    equal(Bags.Amounts(COPPER_BAR).bags, 1, "the free amount stays while the series goes on")
+    cast("START", BRONZE, 96)
+    cast("INTERRUPTED", BRONZE, 96)
+    equal(Bags.Amounts(COPPER_BAR).bags, 4, "free again after the end")
+    Queue.Clear()
+    calls()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

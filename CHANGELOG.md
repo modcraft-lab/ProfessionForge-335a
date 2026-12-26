@@ -17,6 +17,8 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 - **The queue shows how many are left to make** (`UI/QueuePanel.lua`): a green "4 / 4" meant "4 wanted, reagents for 4" but looked as if all four were done. Now it is just "4", or "4, enough for 2" in red when the bags do not allow all of them.
 
+- **A series started with "Create" reserves its reagents too** (`Game/Bags.lua`): as soon as it starts, the reagents for all its remaining crafts no longer count as free for other recipes. Before, only the queue reserved, and the numbers of other recipes went down craft by craft. When the series stops, the rest is free again.
+
 ### Fixed
 
 - **A series ended by a skill point is noticed at once** (`Game/Queue.lua`, `UI/CraftStatus.lua`): when a craft gives a skill point, the game client can forget the rest of the series, makes the one craft it has already sent and stops without an error. The queue now says so right after that craft instead of waiting three seconds, and one more click goes on with the rest. The addon cannot restart the series by itself: the client wants a click.

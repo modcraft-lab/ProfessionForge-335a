@@ -124,7 +124,7 @@ local function CraftBar(view, onAmount)
             why = L["The queue is crafting"]
         elseif not opens and sources.bags == 0 then
             if sources.reserved then
-                why = L["Reagents are reserved by the queue"]
+                why = L["Reagents are reserved for crafting"]
             elseif sources.bank > 0 then
                 why = L["Reagents are in the bank"]
             elseif sources.others > 0 then

@@ -371,7 +371,7 @@ function UI.ShowSourcesTooltip(owner, recipe)
         end
     end
     if amounts.total == 0 then
-        GameTooltip:AddLine(L[amounts.reserved and "Reagents are reserved by the queue" or "Not enough reagents"], unpack(C.short))
+        GameTooltip:AddLine(L[amounts.reserved and "Reagents are reserved for crafting" or "Not enough reagents"], unpack(C.short))
     end
     GameTooltip:Show()
 end
@@ -479,7 +479,7 @@ function UI.ShowReagentTooltip(owner, item, extra)
     local reserved = PF.Game.Bags.Reserved(item)
     if reserved > 0 then
         local cr, cg, cb = unpack(C.craft)
-        GameTooltip:AddDoubleLine(L["Reserved by the queue"], reserved, cr, cg, cb, cr, cg, cb)
+        GameTooltip:AddDoubleLine(L["Reserved for crafting"], reserved, cr, cg, cb, cr, cg, cb)
     end
     for _, holder in ipairs(PF.Game.Storage.Holders(item)) do
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name

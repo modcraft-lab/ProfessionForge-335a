@@ -21,11 +21,21 @@ function Bags.Sold(item)
     if goods and (not goods[3] or goods[3] == UnitFactionGroup("player")) then return goods end
 end
 
--- Cached stock left free after every entry in the queue reserves its shared reagents (Skillet-style).
+-- What reserves reagents: the rest of a series started by hand, which takes them first, then the queue.
+local function claims()
+    local queue = Core.char and Core.char.queue or {}
+    local batch = PF.Game.Queue.IsCrafting() and PF.Game.Queue.Batch()
+    if not batch or not batch.byHand then return queue end
+    local out = { { recipe = batch.recipe, left = batch.left } }
+    for _, entry in ipairs(queue) do table.insert(out, entry) end
+    return out
+end
+
+-- Cached stock left free after every claim reserves its shared reagents (Skillet-style).
 local snap
 local function free()
     if not snap then
-        local queue = Core.char and Core.char.queue or {}
+        local queue = claims()
         local knows = Core.Option("craftReagents") and TradeSkill.Knows or nobody
         local bags = Queue.Reserve(queue, Bags.Count, knows)
         local bank = Queue.Reserve(queue, withBank, knows)
@@ -39,7 +49,7 @@ local function free()
     return snap
 end
 
--- Units of an item currently reserved by entries in the crafting queue.
+-- Units of an item currently reserved by entries in the crafting queue and by a series started by hand.
 function Bags.Reserved(item) return free().reserved[item] or 0 end
 
 -- Physical amounts, ignoring queue reservations (used for the levelling plan's missing materials).
@@ -53,7 +63,7 @@ function Bags.PhysicalAmounts(item)
     }
 end
 
--- Where an item is available after subtracting reagents reserved by the queue.
+-- Where an item is available after subtracting the reserved reagents.
 function Bags.Amounts(item)
     local s = free()
     local bags, bank, localAll, all = s.bags(item), s.bank(item), s.localAll(item), s.all(item)
