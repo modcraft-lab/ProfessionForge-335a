@@ -96,6 +96,7 @@ end
 --   account = { schema, profiles = { [name] = { language = "auto" | "enUS" | "ruRU", scale, opacity, options } },
 --              characters = { [realm] = { [name] = { faction, localAccount, remote, seen, mailSeen, items, mail, professions } } },
 --              syncPeers = { [realm] = { [folded] = displayName } },
+--              syncId = ID of this account, made once, syncAccounts = { [realm] = { [folded name] = ID of its account } },
 --              syncPrices = { [faction-realm] = { scanTime, from, items = { [item] = { market, minBuyout, scanTime } },
 --                             got = { [folded peer] = everything this peer scanned until then is here } } },
 --              auctionatorScan = { [faction-realm] = scanTime },
@@ -115,6 +116,8 @@ function Core.LoadDatabase()
     account.language, account.scale, account.opacity, account.options = nil, nil, nil, nil
     account.characters = account.characters or {}
     account.syncPeers = account.syncPeers or {}
+    account.syncId = account.syncId or ("%x%02x"):format(time(), math.random(0, 255))
+    account.syncAccounts = account.syncAccounts or {}
     account.syncPrices = account.syncPrices or {}
     account.audit = account.audit or {
         enabled = false,

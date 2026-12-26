@@ -110,11 +110,7 @@ function Sync.Peers()
     return out
 end
 
-function Sync.OnlineCount()
-    local list, online = Sync.Peers(), 0
-    for _, p in ipairs(list) do if p.online then online = online + 1 end end
-    return online, #list
-end
+function Sync.Accounts() return Storage.Accounts(Sync.Peers(), isPeerOnline) end
 
 function Sync.QueueSize() return #outbox end
 
@@ -187,13 +183,13 @@ local function enqueueWhisper(target, payload, dedup, rank)
     return true
 end
 
--- The third field tells the peer which of its prices are already here.
+-- The third field tells the peer which of its prices are already here. A character is "name:seen:mailSeen:account".
 local function buildDigest(kind, key)
     local f = factionCode(UnitFactionGroup("player"))
     local chars = {}
     for name, rec in pairs(Storage.RealmCharacters()) do
         if (rec.seen or 0) > 0 or (rec.mailSeen or 0) > 0 then
-            table.insert(chars, name .. ":" .. to36(rec.seen or 0) .. ":" .. to36(rec.mailSeen or 0))
+            table.insert(chars, name .. ":" .. to36(rec.seen or 0) .. ":" .. to36(rec.mailSeen or 0) .. ":" .. (Storage.AccountOf(name) or ""))
         end
     end
     table.sort(chars)
@@ -277,9 +273,10 @@ local function handleDigest(sender, kind, rest)
     if kind == "D1" then sendDigestTo(sender, "D2") end
 
     local remoteChars = {}
-    for name, sStr, mStr in (charStr or ""):gmatch("([^,:]+):([^,:]+):([^,:]+)") do
-        remoteChars[name] = { seen = from36(sStr), mailSeen = from36(mStr) }
+    for name, sStr, mStr, account in (charStr or ""):gmatch("([^,:]+):([^,:]+):([^,:]+):?([^,:]*)") do
+        remoteChars[name] = { seen = from36(sStr), mailSeen = from36(mStr), account = account }
     end
+    if Storage.LearnAccounts(sender, remoteChars) then Core.Emit("SYNC_CHANGED") end
     for name, rec in pairs(Storage.RealmCharacters()) do
         local r = remoteChars[name]
         local rSeen, rMail = r and r.seen or 0, r and r.mailSeen or 0

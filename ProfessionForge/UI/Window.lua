@@ -536,16 +536,9 @@ SlashCmdList["PROFESSIONFORGE"] = function(command)
         local done = PF.Game.Storage.Forget(forget)
         print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))
     elseif lower == "sync" or (syncCmd and syncCmd:lower() == "list") then
-        local peers = PF.Game.Sync.Peers()
-        if #peers == 0 then
-            print("ProfessionForge: " .. L["No trusted characters"])
-        else
-            local parts = {}
-            for _, p in ipairs(peers) do
-                table.insert(parts, p.name .. " (" .. L[p.online and "online" or "offline"] .. ")")
-            end
-            print("ProfessionForge: " .. L["Trusted characters: %s"]:format(table.concat(parts, ", ")))
-        end
+        local accounts = PF.Game.Sync.Accounts()
+        if #accounts == 0 then print("ProfessionForge: " .. L["No trusted characters"]) end
+        for _, account in ipairs(accounts) do print("ProfessionForge: " .. UI.AccountText(account)) end
     elseif syncCmd and syncCmd:lower() == "add" and syncArg ~= "" then
         local ok, reason = PF.Game.Sync.AddPeer(syncArg)
         local msg = ok and L["%s added to sync"] or reason == "own" and L["%s is your own alt on this account"] or L["Cannot add %s to sync"]

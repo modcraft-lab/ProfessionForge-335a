@@ -194,9 +194,64 @@ function Storage.IsOwnAccount(name)
     return false
 end
 
+-- The ID of the account a character belongs to; nil for a character whose account has not told it yet.
+function Storage.AccountOf(name)
+    if Storage.IsOwnAccount(name) then return Core.account.syncId end
+    local known = Core.account.syncAccounts[GetRealmName()]
+    return known and known[fold(name)]
+end
+
+-- chars = { [name] = { account = ID or "" } } from a trusted character. It knows best who is on its own account;
+-- what it heard about others only fills gaps. Returns true when something is new.
+function Storage.LearnAccounts(sender, chars)
+    local theirs, news = chars[sender] and chars[sender].account, false
+    local realm = GetRealmName()
+    local known = Core.account.syncAccounts[realm] or {}
+    Core.account.syncAccounts[realm] = known
+    for name, char in pairs(chars) do
+        local id, key = char.account, fold(name)
+        if id ~= "" and id ~= Core.account.syncId and known[key] ~= id and (id == theirs or not known[key])
+            and not Storage.IsOwnAccount(name) then
+            known[key], news = id, true
+        end
+    end
+    return news
+end
+
 -- All same-realm, same-faction character records (used by Game/Sync for digest and mesh relay).
 function Storage.RealmCharacters()
     return reachable()
+end
+
+-- The accounts of the trusted characters (Sync.Peers) with all their known characters:
+-- { { known = the account has told its characters, online, chars = { { name, trusted, online }, ... } }, ... }
+function Storage.Accounts(peers, isOnline)
+    local out, byId, listed = {}, {}, {}
+    for _, peer in ipairs(peers) do
+        local id = Storage.AccountOf(peer.name)
+        local account = id and byId[id]
+        if not account then
+            account = { known = id ~= nil, online = false, chars = {} }
+            if id then byId[id] = account end
+            table.insert(out, account)
+        end
+        listed[peer.key] = true
+        account.online = account.online or peer.online
+        table.insert(account.chars, { name = peer.name, trusted = true, online = peer.online })
+    end
+    for name in pairs(reachable()) do
+        local id = Storage.AccountOf(name)
+        local account = id and byId[id]
+        if account and not listed[fold(name)] then
+            table.insert(account.chars, { name = name, trusted = false, online = isOnline(fold(name)) })
+        end
+    end
+    for _, account in ipairs(out) do table.sort(account.chars, function(a, b) return a.name < b.name end) end
+    table.sort(out, function(a, b)
+        if a.online ~= b.online then return a.online end
+        return a.chars[1].name < b.chars[1].name
+    end)
+    return out
 end
 
 local MAX_FUTURE = 600 -- reject timestamps more than 10 min in the future (broken peer clock)

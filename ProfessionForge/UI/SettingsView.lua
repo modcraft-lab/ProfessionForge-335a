@@ -4,7 +4,7 @@ local C = UI.colors
 
 -- Two-pane settings layout (1132 x 568 canvas):
 -- Left (684 px): 17 switches in two balanced sub-columns, display/language controls, and profiles.
--- Right (388 px): full-height Account Sync workspace (14 visible trusted characters + in-place friends/guild picker).
+-- Right (388 px): full-height Account Sync workspace (14 visible accounts + in-place friends/guild picker).
 local PAD, ROW = 18, 21
 local SUB_W, SUB_GAP = 336, 12
 local LEFT_X, LEFT_W = PAD, 2 * SUB_W + SUB_GAP
@@ -36,6 +36,32 @@ local RIGHT_SWITCHES = {
 }
 local NUMBERS = { { "level", "Character level" }, { "skill", "Skill" }, { "none", "Nothing" } }
 local LANGUAGES = { { "auto", "As in the game" }, { "enUS", "English" }, { "ruRU", "Russian" } }
+
+-- "Offline | Name, Name": one account with its characters. Those that are not trusted are grey.
+function UI.AccountText(account)
+    local names = {}
+    for _, char in ipairs(account.chars) do
+        table.insert(names, char.trusted and char.name or UI.Paint(char.name, C.muted))
+    end
+    local state = account.online and UI.Paint(L["Online"], C.enough) or UI.Paint(L["Offline"], C.short)
+    return state .. " | " .. table.concat(names, ", ")
+end
+
+local function accountTip(row)
+    local account = row.value
+    if not account then return end
+    GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+    GameTooltip:SetText(L["Characters of this account"], unpack(C.title))
+    local strangers = false
+    for _, char in ipairs(account.chars) do
+        strangers = strangers or not char.trusted
+        local r, g, b = unpack(char.trusted and C.text or C.muted)
+        GameTooltip:AddDoubleLine(char.name, char.online and L["online"] or L["offline"], r, g, b, unpack(char.online and C.enough or C.muted))
+    end
+    if strangers then GameTooltip:AddLine(L["Grey characters are not trusted: nothing is shared while they are played."], 1, 1, 1, true) end
+    if not account.known then GameTooltip:AddLine(L["The other characters appear after the next exchange with this account."], 1, 1, 1, true) end
+    GameTooltip:Show()
+end
 
 -- onChange() runs after the size, the opacity or the language has changed.
 function UI.SettingsView(parent, onChange)
@@ -176,7 +202,7 @@ function UI.SettingsView(parent, onChange)
     vDiv:SetPoint("TOPLEFT", DIV_X, -12)
     vDiv:SetPoint("BOTTOMLEFT", DIV_X, 34)
 
-    -- Right pane: Full-height Account Sync workspace (14 visible peers + in-place Friends/Guild picker).
+    -- Right pane: Full-height Account Sync workspace (14 visible accounts + in-place Friends/Guild picker).
     local syncTitle = heading(RIGHT_MID, -12, "GameFontNormalLarge")
     local peerPanel = UI.Panel(view)
     peerPanel:SetWidth(RIGHT_W)
@@ -184,21 +210,20 @@ function UI.SettingsView(parent, onChange)
     peerPanel:SetPoint("TOPLEFT", view, "TOPLEFT", RIGHT_X, -40)
     local peerList = UI.List(peerPanel, function(row)
         row.removeBtn = UI.Button(row, 62, function()
-            if row.value then Sync.RemovePeer(row.value.name) end
+            for _, char in ipairs(row.value and row.value.chars or {}) do
+                if char.trusted then Sync.RemovePeer(char.name) end
+            end
         end)
         row.removeBtn:SetHeight(18)
         row.removeBtn:SetPoint("RIGHT", -4, 0)
-        row.status = UI.Text(row, nil, C.muted, "RIGHT")
-        row.status:SetPoint("RIGHT", row.removeBtn, "LEFT", -8, 0)
         row.name = UI.Text(row)
         row.name:SetPoint("LEFT", 8, 0)
-        row.name:SetPoint("RIGHT", row.status, "LEFT", -8, 0)
+        row.name:SetPoint("RIGHT", row.removeBtn, "LEFT", -8, 0)
         row.name:SetHeight(14)
-    end, function(row, entry)
-        row.name:SetText(entry.name)
-        row.name:SetTextColor(unpack(entry.online and C.text or C.muted))
-        row.status:SetText(entry.online and L["online"] or L["offline"])
-        row.status:SetTextColor(unpack(entry.online and C.enough or C.muted))
+        row:SetScript("OnEnter", accountTip)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end, function(row, account)
+        row.name:SetText(UI.AccountText(account))
         row.removeBtn.label:SetText(L["Remove"])
     end, function() end)
     peerList:SetPoint("TOPLEFT", 4, -4)
@@ -356,12 +381,13 @@ function UI.SettingsView(parent, onChange)
         newName.placeholder:SetText(L["Name of the profile"])
         create.label:SetText(L["Create from the current one"])
 
-        local peers = Sync.Peers()
-        local online, total = Sync.OnlineCount()
+        local accounts, online = Sync.Accounts(), 0
+        for _, account in ipairs(accounts) do online = online + (account.online and 1 or 0) end
+        local total = #accounts
         syncTitle:SetText(total > 0 and L["Account sync (%d/%d online)"]:format(online, total) or L["Account sync"])
         addPeerTitle:SetText(L["Trusted character"])
-        peerList:SetValues(peers, true)
-        peerEmpty:SetText(#peers == 0 and L["No trusted characters"] or "")
+        peerList:SetValues(accounts, true)
+        peerEmpty:SetText(total == 0 and L["No trusted characters"] or "")
         syncNowBtn.label:SetText(L["Sync now"])
         syncNowBtn:SetUsable(total > 0)
         peerInput.placeholder:SetText(L["Character name"])

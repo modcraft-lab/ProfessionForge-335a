@@ -12,6 +12,7 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ### Changed
 
+- **Trusted characters are listed by account, like in TradeSkillMaster** (`UI/SettingsView.lua`, `Game/Storage.lua`, `Game/Sync.lua`): one row per account, "Offline | Name, Name", with all its known characters. Those that are not trusted are grey, the tooltip shows who is online. "Remove" removes the trusted characters of the whole account; single ones can still be removed in "From friends / guild" or with `/pf sync remove`. The characters of an account appear after the next exchange with it. Both accounts need this version.
 - **A new scan goes to the other account about ten seconds later**, while the auction house is still open. Only prices the other account does not have are sent. The first exchange between two characters sends everything from the last 14 days and takes a few minutes in the background; new scans and changed bags overtake it. Both accounts need this version.
 - **"Max" in the recipe card counts only the bags** (`Game/Bags.lua`, `UI/RecipeDetails.lua`): what can be made right now, with reagents the queue crafts first from the same bags. The bank, other characters, other accounts and merchants stay in the columns of the table but no longer raise "Max" and the end of the slider. A larger amount can still be typed.
 

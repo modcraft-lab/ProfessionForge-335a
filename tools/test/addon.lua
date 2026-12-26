@@ -2898,7 +2898,35 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     equal(#Client.addonMessages, 1, "identical digest sends only one compact D2 reply")
     assert(Client.addonMessages[1].msg:find("D2;", 1, true), "single reply is D2")
 
-    -- 7. Slash commands & Settings UI integration (including 1-click Friends / Guild picker + own-alt Poka-yoke guard) + cleanup.
+    -- 7. Characters are grouped by account. Each account names its own; what it says about others only fills gaps.
+    local function digest(sender, list) sendChunked(sender, "D2;H;0;" .. list) end
+    ProfessionForgeDB.characters.Realm.AltTwo = { faction = "Horde", items = {}, mail = {}, professions = {}, remote = true, seen = now }
+    local function rows()
+        local out = {}
+        for _, account in ipairs(Sync.Accounts()) do
+            local names = {}
+            for _, char in ipairs(account.chars) do table.insert(names, char.name .. (char.trusted and "" or "?")) end
+            table.insert(out, (account.online and "on" or "off") .. "|" .. table.concat(names, ","))
+        end
+        return table.concat(out, " ")
+    end
+    equal(rows(), "on|PeerTwo off|PeerOne", "without account IDs every trusted character has its own row")
+    equal(Sync.Accounts()[1].known, false, "the account has not told its characters yet")
+    digest("PeerTwo", "PeerTwo:1:0:bbbb,AltTwo:1:0:bbbb,AltOne:1:0:bbbb,Hero:1:0:bbbb")
+    equal(rows(), "on|AltOne?,AltTwo?,PeerTwo off|PeerOne", "characters stand with the trusted one of their account, own characters never do")
+    digest("PeerOne", "PeerOne:1:0:aaaa,AltOne:1:0:aaaa,AltTwo:1:0:cccc")
+    equal(rows(), "on|AltTwo?,PeerTwo off|AltOne?,PeerOne", "an account is right about its own characters only")
+    digest("PeerTwo", "PeerTwo:1:0,AltOne:1:0")
+    equal(rows(), "on|AltTwo?,PeerTwo off|AltOne?,PeerOne", "a digest of an older version changes nothing")
+    wipe(Client.addonMessages)
+    sendChunked("PeerTwo", "D1;H;" .. to36(freshSyncTs) .. ";")
+    for _ = 1, 60 do Client.Wait(0.5) end
+    local sent = ""
+    for _, m in ipairs(Client.addonMessages) do sent = sent .. (m.msg:match("^M;[^;]+;%d+;%d+;(.*)$") or "") end
+    assert(sent:find("AltOne:[^,:]+:[^,:]+:aaaa"), "the account of a relayed character goes on")
+    assert(sent:find("Hero:[^,:]+:[^,:]+:" .. ProfessionForgeDB.syncId), "own characters go with the own account ID")
+
+    -- 8. Slash commands & Settings UI integration (including 1-click Friends / Guild picker + own-alt Poka-yoke guard) + cleanup.
     slash("sync list")
     slash("sync now")
     ProfessionForgeDB.characters.Realm.LocalAlt = { faction = "Horde", items = {}, mail = {}, professions = {}, localAccount = true, seen = now }
@@ -2908,7 +2936,11 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     equal(addOwnReason, "own", "Sync.AddPeer reports own-alt reason")
     press("Settings")
     assert(Client.Visible(PF.L["Trusted character"]), "Settings shows Account sync section")
-    assert(Client.Visible("PeerOne") and Client.Visible("PeerTwo"), "All trusted peers are visible simultaneously without paging")
+    for _, account in ipairs(Sync.Accounts()) do
+        local row = assert(Client.Visible(PF.UI.AccountText(account)), "All accounts are visible simultaneously without paging").parent
+        row.scripts.OnEnter(row)
+        assert(table.concat(Client.tooltip, "\n"):find(account.chars[1].name, 1, true), "the tooltip lists the characters")
+    end
     press("From friends / guild")
     assert(Client.Visible(PF.L["Pick from friends / guild"]), "Friends / guild picker opens")
     assert(Client.Visible(PF.L["own alt"]), "Own same-account alt is clearly tagged as own alt in picker")
@@ -2927,6 +2959,8 @@ test("in-game cross-account sync: professions, chunking, whitelist, combat pause
     slash("sync remove PeerTwo")
     equal(#Sync.Peers(), 0, "peers cleaned up")
     ProfessionForgeDB.characters.Realm.AltOne = nil
+    ProfessionForgeDB.characters.Realm.AltTwo = nil
+    ProfessionForgeDB.syncAccounts = {}
     ProfessionForgeDB.syncPrices = {}
     wipe(Client.skills)
     wipe(Client.friends)

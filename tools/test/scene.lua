@@ -64,7 +64,16 @@ local scenes = {
         end
     end,
     favourites = function() PF.UI.OpenProfession(PF.UI.FAVOURITES) end,
-    settings = function() press("Settings") end,
+    settings = function() -- three other accounts: two trusted characters and an alt, one with an alt, one not met yet
+        local Storage, Sync = PF.Game.Storage, PF.Game.Sync
+        for name, id in pairs({ Bankalt = "a", Crafter = "a", Miner = "a", Seller = "b", Herbalt = "b" }) do
+            ProfessionForgeDB.characters.Realm[name] = { faction = "Horde", items = {}, mail = {}, seen = 1, remote = true }
+            Storage.LearnAccounts(name, { [name] = { account = id } })
+        end
+        Client.friends = { { "Seller", true } }
+        for _, name in ipairs({ "Bankalt", "Crafter", "Seller", "Newfriend" }) do Sync.AddPeer(name) end
+        press("Settings")
+    end,
     vials = function() -- alchemy with herbs and no vials
         Client.bags, Client.bank = {}, {}
         ProfessionForgeDB.characters.Realm.Friend = nil
