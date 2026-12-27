@@ -419,14 +419,22 @@ end
 
 local function addWhereLine(src, amounts)
     local where = {}
-    if amounts.bags > 0 then table.insert(where, UI.Paint(L["Bags"] .. ": " .. amounts.bags, C.enough)) end
-    if amounts.bank > 0 then table.insert(where, UI.Paint(L["Bank"] .. ": " .. amounts.bank, C.bank)) end
+    if amounts.bags > 0 and amounts.bank > 0 then
+        table.insert(where, L["You: %s, %s"]:format(
+            UI.Paint(L["%d in bags"]:format(amounts.bags), C.enough),
+            UI.Paint(L["%d in bank"]:format(amounts.bank), C.bank)))
+    elseif amounts.bags > 0 then
+        table.insert(where, UI.Paint(L["Your bags: %d"]:format(amounts.bags), C.enough))
+    elseif amounts.bank > 0 then
+        table.insert(where, UI.Paint(L["Your bank: %d"]:format(amounts.bank), C.bank))
+    end
     for _, h in ipairs(PF.Game.Storage.Holders(src)) do
         if #where >= 4 then break end
-        local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
-        table.insert(where, UI.Paint(who .. ": " .. h.amount, h.remote and C.remote or C.others))
+        local text = h.own and L["Your mail: %d"]:format(h.amount)
+            or ((h.mail and L["%s, mail"]:format(h.name) or h.name) .. ": " .. h.amount)
+        table.insert(where, UI.Paint(text, h.remote and C.remote or C.others))
     end
-    if #where > 0 then GameTooltip:AddLine("  " .. table.concat(where, ", "), 0.8, 0.8, 0.8, true) end
+    if #where > 0 then GameTooltip:AddLine("  " .. table.concat(where, "  |cff8c8c8c·|r  "), 0.8, 0.8, 0.8, true) end
 end
 
 local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
@@ -492,10 +500,11 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
             head(); GameTooltip:AddLine(L["Can gather: %s"]:format(table.concat(parts, ", ")), C.others[1], C.others[2], C.others[3], true)
         end
     elseif not hasAltConv then
-        local maker = PF.Engine.Recipes.Maker(item, function(id) return not PF.Engine.Recipes.Cooldown(id) end, true)
+        local Recipes = PF.Engine.Recipes
+        local maker = Recipes.Maker(item, function(id) return not Recipes.Cooldown(id) end, true) or Recipes.Maker(item)
         if maker and not PF.Game.TradeSkill.Knows(maker) then
-            local cLine = PF.Engine.Recipes.Profession(maker)
-            local reqSkill = PF.Engine.Sources.MinSkill(maker) or math.max(1, (PF.Engine.Recipes.Thresholds(maker)) - 25)
+            local cLine = Recipes.Profession(maker)
+            local reqSkill = PF.Engine.Sources.MinSkill(maker) or math.max(1, (Recipes.Thresholds(maker)) - 25)
             local alts = {}
             for _, who in ipairs(Storage.WhoHasProfession(cLine, reqSkill)) do
                 if not who.own and #alts < 3 then
@@ -503,7 +512,11 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
                 end
             end
             if #alts > 0 then
-                head(); GameTooltip:AddLine(L["Can craft: %s"]:format(table.concat(alts, ", ")), C.craft[1], C.craft[2], C.craft[3], true)
+                local cd = Recipes.Cooldown(maker)
+                local text = (cd and cd >= 3600)
+                    and L["Can craft (CD %dh): %s"]:format(math.floor(cd / 3600 + 0.5), table.concat(alts, ", "))
+                    or L["Can craft: %s"]:format(table.concat(alts, ", "))
+                head(); GameTooltip:AddLine(text, C.craft[1], C.craft[2], C.craft[3], true)
             end
         end
     end
@@ -556,7 +569,7 @@ function UI.ShowReagentTooltip(owner, item, extra)
             addWhereLine(e.src, e.amounts)
         elseif e.kind == "join" then
             shownSrc[e.src] = true
-            head(); GameTooltip:AddLine(L["In parts: %d of %d %s (for 1):"]:format(e.haveSrc, e.need, UI.ItemName(e.src)), C.muted[1], C.muted[2], C.muted[3], true)
+            head(); GameTooltip:AddLine(L["%s — %d of %d (for 1):"]:format(UI.ItemName(e.src), e.haveSrc, e.need), C.muted[1], C.muted[2], C.muted[3], true)
             addWhereLine(e.src, e.amounts)
         end
     end

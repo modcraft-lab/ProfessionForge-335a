@@ -5290,13 +5290,22 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     end
     assert(foundSwap, "Reagent tooltip displays profitable Dalaran Ink of the Sea exchange hint")
 
-    -- Unprofitable Dalaran swap (43g Frozen Orb for 8g 90s Eternal Earth) and 20h Alchemy transmute CD stay hidden.
+    -- Unprofitable Dalaran swap stays hidden; 20h Alchemy transmute CD shows with explicit CD tag,
+    -- and own bank stock vs alt stock states ownership explicitly ("Your bank: 2" vs "MoteAlt: 6").
     realm.MoteAlt.professions = { [171] = { 450, 450 } }
+    realm.MoteAlt.items = { [37701] = 6 }
+    Client.bank[37701] = 2
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
     Storage.Invalidate()
     PF.UI.ShowReagentTooltip(UIParent, 35624)
     local earthTip = table.concat(Client.tooltip.lines or {}, "\n")
     assert(not earthTip:find(PF.UI.ItemName(43102), 1, true), "Overpriced Dalaran Frozen Orb swap stays hidden")
-    assert(not earthTip:find("MoteAlt", 1, true), "20h Alchemy transmute cooldown does not show as Can craft")
+    assert(earthTip:find("MoteAlt", 1, true) and earthTip:find("20", 1, true), "20h Alchemy transmute shows with explicit CD hours")
+    assert(earthTip:find(PF.L["Your bank: %d"]:format(2), 1, true), "Explicitly labels own bank vs alt character")
+    wipe(Client.bank)
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
     _G.TSMAPI = nil
 
     -- 6. Forecast.TakeStock splits whole units cleanly under Use stock and carries surplus without double-counting.
