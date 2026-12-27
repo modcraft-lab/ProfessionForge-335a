@@ -495,9 +495,10 @@ test("the mail and other characters", function()
     equal(Storage.Elsewhere(BOUND), 0, "bound items cannot be sent")
     PF.UI.ShowReagentTooltip(UIParent, COPPER_BAR)
     local day = " (" .. date("%d.%m", seen) .. ") = "
-    equal(table.concat({ Client.tooltip[1], Client.tooltip[2], Client.tooltip[3] }, "; "),
-        "Friend" .. day .. "5; " .. PF.L["Mail"] .. day .. "2; " .. PF.L["%s, mail"]:format("Friend") .. day .. "1")
-    assert((Client.tooltip[4] or ""):find("= +100", 1, true), "tabular conversion row shows +100 smeltable Copper Bars")
+    equal(Client.tooltip[1], PF.L["In stock"] .. " = " .. PF.L["Total: %d"]:format(21), "consolidated direct stock total")
+    equal(table.concat({ Client.tooltip[3], Client.tooltip[4], Client.tooltip[5] }, "; "),
+        "  Friend" .. day .. "5;   " .. PF.L["Mail"] .. day .. "2;   " .. PF.L["%s, mail"]:format("Friend") .. day .. "1")
+    assert((Client.tooltip[6] or ""):find("= +100", 1, true), "tabular conversion row shows +100 smeltable Copper Bars")
     PF.Core.SetOption("mailCounts", false)
     equal(Storage.Elsewhere(COPPER_BAR), 5)
     PF.Core.SetOption("altsCount", false)
@@ -5292,9 +5293,9 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     assert(foundSwap, "Reagent tooltip displays profitable Dalaran Ink of the Sea exchange hint")
 
     -- Unprofitable Dalaran swap stays hidden; 20h Alchemy transmute CD shows with explicit CD tag,
-    -- and own bank stock vs alt stock states ownership explicitly ("Your bank: 2" vs "MoteAlt: 6").
+    -- own bank stock vs alt stock states ownership explicitly, and own recipe precedes alt transmute.
     realm.MoteAlt.professions = { [171] = { 450, 450 } }
-    realm.MoteAlt.items = { [37701] = 6 }
+    realm.MoteAlt.items = { [37701] = 6, [36913] = 49 }
     Client.bank[37701] = 2
     Client.Fire("PLAYERBANKSLOTS_CHANGED")
     Client.Wait(0.3)
@@ -5303,7 +5304,25 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     local earthTip = table.concat(Client.tooltip.lines or {}, "\n")
     assert(not earthTip:find(PF.UI.ItemName(43102), 1, true), "Overpriced Dalaran Frozen Orb swap stays hidden")
     assert(earthTip:find("MoteAlt", 1, true) and earthTip:find("20", 1, true), "20h Alchemy transmute shows with explicit CD hours")
-    assert(earthTip:find(PF.L["Your bank: %d"]:format(2), 1, true), "Explicitly labels own bank vs alt character")
+    assert(earthTip:find(PF.L["You"], 1, true) and earthTip:find(PF.L["%d in bank"]:format(2), 1, true), "Explicitly labels own bank vs alt character")
+
+    -- Titanium Bar (41163): own Smelt Titanium (+40) must appear BEFORE alt Transmute: Titanium (+6),
+    -- with consolidated "From raw | Total: +46" and crafter clearly separated from material holder.
+    ProfessionForgeCharDB.trades[186] = { rank = 450, max = 450, known = { [55211] = true } }
+    Client.bank[36910] = 80
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+    Storage.Invalidate()
+    local titanConv = Bags.ConvertibleStock(41163, false)
+    equal(titanConv.entries[1].recipe, 55211, "own Smelt Titanium comes before alt Transmute: Titanium")
+    equal(titanConv.entries[2].recipe, 60350, "alt Transmute: Titanium comes second")
+    PF.UI.ShowReagentTooltip(UIParent, 41163)
+    local titanTip = table.concat(Client.tooltip.lines or {}, "\n")
+    local smeltPos = titanTip:find(PF.Locales.Name("recipes", 55211), 1, true)
+    local xmutePos = titanTip:find(PF.L["%s (by %s)"]:format(PF.Locales.Name("recipes", 60350), "MoteAlt"), 1, true)
+    assert(titanTip:find(PF.L["Total: +%d"]:format(46), 1, true), "From raw header shows consolidated +46 total")
+    assert(smeltPos and xmutePos and smeltPos < xmutePos, "Rendered tooltip lists own Smelt before alt Transmute")
+    assert(titanTip:find(PF.UI.ItemName(36913) .. " x49", 1, true), "Material line shows Saronite Bar x49 separately")
     wipe(Client.bank)
     Client.Fire("PLAYERBANKSLOTS_CHANGED")
     Client.Wait(0.3)

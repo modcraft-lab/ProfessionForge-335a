@@ -171,6 +171,18 @@ function Bags.ConvertibleStock(item, physical)
             end
         end
     end
+    local KIND_RANK = { join = 1, split = 1, own = 2, prof = 3 }
+    table.sort(entries, function(a, b)
+        local ar = a.yield > 0 and (KIND_RANK[a.kind] or 4) or 5
+        local br = b.yield > 0 and (KIND_RANK[b.kind] or 4) or 5
+        if ar ~= br then return ar < br end
+        if a.yield ~= b.yield then return a.yield > b.yield end
+        return a.src < b.src
+    end)
+    table.sort(locked, function(a, b)
+        if a.yield ~= b.yield then return a.yield > b.yield end
+        return a.src < b.src
+    end)
     return {
         total = allY, bags = bagsY, near = nearY, localAll = localY,
         entries = entries, locked = locked,

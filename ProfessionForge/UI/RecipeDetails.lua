@@ -356,7 +356,7 @@ function UI.RecipeDetails(parent, onOpen, onStar)
                 UI.Paint(L["Reagents:"], C.muted) .. " " .. UI.Paint(mark .. UI.ShortMoney(cost), C.text),
                 UI.Paint(L["Auction:"], C.muted) .. " " .. UI.Paint(UI.ShortMoney(auction), C.text),
                 UI.Paint(mark .. sign .. UI.ShortMoney(math.abs(profit)), pCol),
-            }, "  |cff8c8c8c·|r  "))
+            }, "   |cff8c8c8c·|r  "))
         end
         local detail = (sources.vendor > 0 or sources.craft > 0) and PF.Game.Bags.Breakdown(id) or nil
         if sources.vendor > 0 then
