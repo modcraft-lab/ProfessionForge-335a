@@ -41,10 +41,8 @@ end
 
 local function icon(parent, source)
     local texture = parent:CreateTexture(nil, "ARTWORK")
-    texture:SetTexture(source.icon)
-    texture:SetVertexColor(unpack(source.color))
-    texture:SetWidth(ICON)
-    texture:SetHeight(ICON)
+    texture:SetTexture(source.icon); texture:SetVertexColor(unpack(source.color))
+    texture:SetWidth(ICON); texture:SetHeight(ICON)
     return texture
 end
 
@@ -97,8 +95,7 @@ function UI.PlaceLegend(parent, x, y, width, keys)
     local items, lastWidth = {}, width
     for i, source in ipairs(chosen) do
         local hit = CreateFrame("Frame", nil, parent)
-        hit:SetHeight(16)
-        hit:EnableMouse(true)
+        hit:SetHeight(16); hit:EnableMouse(true)
         local mark = icon(hit, source)
         mark:SetPoint("LEFT", 0, 0)
         local text = UI.Text(hit, nil, C.muted)
@@ -122,8 +119,7 @@ function UI.PlaceLegend(parent, x, y, width, keys)
         local gap = #items > 1 and math.max(4, (lastWidth - sum) / (#items - 1)) or 0
         local cx = x
         for _, it in ipairs(items) do
-            it.hit:ClearAllPoints()
-            it.hit:SetWidth(it.w)
+            it.hit:ClearAllPoints(); it.hit:SetWidth(it.w)
             it.hit:SetPoint("BOTTOMLEFT", math.floor(cx + 0.5), y - 2)
             cx = cx + it.w + gap
         end
@@ -136,9 +132,7 @@ function UI.PlaceLegend(parent, x, y, width, keys)
     end
 end
 
-function UI.SourceLegend(parent, x, y, width)
-    return UI.PlaceLegend(parent, x, y, width)
-end
+function UI.SourceLegend(parent, x, y, width) return UI.PlaceLegend(parent, x, y, width) end
 
 local SOURCE_BY_KEY = {}
 for _, s in ipairs(UI.sources) do SOURCE_BY_KEY[s.key] = s end
@@ -149,6 +143,22 @@ function UI.CompactMoney(copper)
     if copper >= 10000 then return UI.Money(math.floor(copper / 10000 + 0.5) * 10000) end
     if copper >= 100 then return UI.Money(math.floor(copper / 100 + 0.5) * 100) end
     return UI.Money(copper)
+end
+
+-- Crisp two-unit money without copper noise from 1g up, with single-space coin separation for cards and tooltip columns.
+local SHORT_COINS = { { 10000, "Gold" }, { 100, "Silver" }, { 1, "Copper" } }
+function UI.ShortMoney(copper)
+    copper = math.max(0, math.floor((copper or 0) + 0.5))
+    if copper >= 10000 then copper = math.floor(copper / 100 + 0.5) * 100 end
+    local parts = {}
+    for _, coin in ipairs(SHORT_COINS) do
+        local n = math.floor(copper / coin[1])
+        copper = copper - n * coin[1]
+        if n > 0 or coin[1] == 1 and #parts == 0 then
+            table.insert(parts, n .. "|TInterface\\MoneyFrame\\UI-" .. coin[2] .. "Icon:0:0:1:0|t")
+        end
+    end
+    return table.concat(parts, " ")
 end
 
 -- Fixed-column legend stock cells (green Bag, blue Bank, violet Others + ready checkmark) for Levelling alternatives.
@@ -323,27 +333,20 @@ end
 function UI.DescribeCraftSteps(detail)
     if not detail then return {} end
     local lines, joins, splits = {}, {}, {}
+    local itemName = function(id) return UI.ItemName(id) end
     if #detail.craftRecipes > 0 then
-        local craftText = joinNames(detail.craftRecipes, function(id) return Locales.Name("recipes", id) end, 2)
-        table.insert(lines, L["Craft first: %s"]:format(craftText))
+        table.insert(lines, L["Craft first: %s"]:format(joinNames(detail.craftRecipes, function(id) return Locales.Name("recipes", id) end, 2)))
     end
     for _, c in ipairs(detail.conversions or {}) do
-        if c.kind == "join" then
-            table.insert(joins, c.src)
-        elseif c.kind == "split" then
-            table.insert(splits, c.src)
+        if c.kind == "join" then table.insert(joins, c.src)
+        elseif c.kind == "split" then table.insert(splits, c.src)
         elseif c.kind == "prof" then
             local profName = Locales.Name("professions", c.line)
-            local whoTag = c.whoOwn and profName or (c.who .. ", " .. profName)
-            table.insert(lines, L["Convert (%s): %s"]:format(whoTag, Locales.Name("recipes", c.recipe)))
+            table.insert(lines, L["Convert (%s): %s"]:format(c.whoOwn and profName or (c.who .. ", " .. profName), Locales.Name("recipes", c.recipe)))
         end
     end
-    if #joins > 0 then
-        table.insert(lines, L["Combine in bags: %s"]:format(joinNames(joins, function(id) return UI.ItemName(id) end, 2)))
-    end
-    if #splits > 0 then
-        table.insert(lines, L["Split in bags: %s"]:format(joinNames(splits, function(id) return UI.ItemName(id) end, 2)))
-    end
+    if #joins > 0 then table.insert(lines, L["Combine in bags: %s"]:format(joinNames(joins, itemName, 2))) end
+    if #splits > 0 then table.insert(lines, L["Split in bags: %s"]:format(joinNames(splits, itemName, 2))) end
     return lines
 end
 
@@ -395,26 +398,25 @@ end
 
 local function zoneListText(zones, side)
     local names = {}
-    for _, place in ipairs(PF.Engine.Gather.ZonesForSide(zones, side, 3)) do
-        table.insert(names, (Locales.Name("places", place)))
-    end
+    for _, place in ipairs(PF.Engine.Gather.ZonesForSide(zones, side, 3)) do table.insert(names, (Locales.Name("places", place))) end
     return table.concat(names, ", ")
 end
 
-local function formatYield(v)
-    local s = string.format("%.2f", v)
-    return (s:gsub("0+$", ""):gsub("%.$", ""))
-end
+local function formatYield(v) return (string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")) end
 
-local function appendPriceCompare(line, unitCost, itemPrice)
-    local cr, cg, cb = unpack(C.title)
+local function addPriceRow(head, left, unitCost, itemPrice)
+    head()
     if unitCost and unitCost > 0 then
         if itemPrice and itemPrice > 0 and unitCost < itemPrice then
-            return line .. " (" .. L["cheaper: %s vs %s"]:format(UI.Money(unitCost), UI.Money(itemPrice)) .. ")", C.enough[1], C.enough[2], C.enough[3]
+            local right = UI.Paint(UI.ShortMoney(unitCost), C.enough)
+                .. "  " .. UI.Paint("(" .. L["AH %s"]:format(UI.ShortMoney(itemPrice)) .. ")", C.muted)
+            GameTooltip:AddDoubleLine(left, right, C.enough[1], C.enough[2], C.enough[3], 1, 1, 1)
+            return
         end
-        return line .. " (~" .. UI.Money(unitCost) .. ")", cr, cg, cb
+        GameTooltip:AddDoubleLine(left, "~" .. UI.ShortMoney(unitCost), C.title[1], C.title[2], C.title[3], C.text[1], C.text[2], C.text[3])
+        return
     end
-    return line, cr, cg, cb
+    GameTooltip:AddLine(left, C.title[1], C.title[2], C.title[3], true)
 end
 
 local function addWhereLine(src, amounts)
@@ -454,13 +456,10 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
         local best = (g.mill or g.prosp) and Gather.BestProcess(g.mill or g.prosp, Prices.Auction)
         if best then
             local act = g.mill and L["Milling"] or L["Prospecting"]
-            local line, cr, cg, cb = appendPriceCompare(L["%s: 5x %s -> ~%s"]:format(act, UI.ItemName(best.src), formatYield(best.yield)), best.unitCost, itemPrice)
-            head(); GameTooltip:AddLine(line, cr, cg, cb, true)
+            addPriceRow(head, L["%s: %s x5 (~%s)"]:format(act, UI.ItemName(best.src), formatYield(best.yield)), best.unitCost, itemPrice)
         end
         for _, sh in ipairs(g.shatter or {}) do
-            local sp = Prices.Auction(sh[1])
-            local line = L["%s: 1x %s -> ~%s"]:format(Locales.Name("recipes", sh[3]), UI.ItemName(sh[1]), formatYield(sh[2]))
-            head(); GameTooltip:AddLine(sp and sp > 0 and (line .. " (~" .. UI.Money(sp) .. ")") or line, C.title[1], C.title[2], C.title[3], true)
+            addPriceRow(head, L["%s: %s (~%s)"]:format(Locales.Name("recipes", sh[3]), UI.ItemName(sh[1]), formatYield(sh[2])), Prices.Auction(sh[1]), nil)
         end
         local bestSwap, bestCost
         for _, sw in ipairs(g.swap or {}) do
@@ -470,8 +469,7 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
         end
         if bestSwap and bestCost and (not itemPrice or bestCost < itemPrice) then
             local placeTag = bestSwap[3] and (" (" .. Locales.Name("places", bestSwap[3]) .. ")") or ""
-            local line, cr, cg, cb = appendPriceCompare(L["Vendor exchange%s: %dx %s"]:format(placeTag, bestSwap[2], UI.ItemName(bestSwap[1])), bestCost, itemPrice)
-            head(); GameTooltip:AddLine(line, cr, cg, cb, true)
+            addPriceRow(head, L["Exchange%s: %s x%d"]:format(placeTag, UI.ItemName(bestSwap[1]), bestSwap[2]), bestCost, itemPrice)
         end
     end
 
@@ -479,50 +477,49 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
         if not (shownSrc and shownSrc[c[1]]) then
             local sp = Prices.Auction(c[1])
             local unit = sp and sp > 0 and math.floor(sp * c[2] / c[3] + 0.5) or nil
-            if unit and itemPrice and unit < itemPrice then
-                local base = c[2] > c[3] and L["From parts: %dx %s"]:format(c[2], UI.ItemName(c[1]))
-                    or L["From whole: 1x %s -> %d"]:format(UI.ItemName(c[1]), c[3])
-                local line, cr, cg, cb = appendPriceCompare(base, unit, itemPrice)
-                head(); GameTooltip:AddLine(line, cr, cg, cb, true)
+            if unit and itemPrice and unit <= itemPrice * 0.97 and itemPrice - unit >= 1000 then
+                local label = c[2] > c[3] and L["Combine: %s x%d"]:format(UI.ItemName(c[1]), c[2])
+                    or L["Split: %s (/%d)"]:format(UI.ItemName(c[1]), c[3])
+                addPriceRow(head, label, unit, itemPrice)
             end
         end
     end
 
-    -- Level 3 cross-account alt hints: who across all synced accounts can gather or craft this item (non-cooldown only).
+    -- Level 3 cross-account alt hints: who across all synced accounts can gather or craft this item.
     local gLine, gSkill = Gather.PrimarySkill(item)
     if gLine then
         local can = Storage.WhoHasProfession(gLine, gSkill)
         if #can > 0 then
             local parts = {}
-            for i = 1, math.min(#can, 3) do
-                table.insert(parts, can[i].name .. " (" .. Locales.Name("professions", gLine) .. " " .. can[i].skill .. ")")
-            end
-            head(); GameTooltip:AddLine(L["Can gather: %s"]:format(table.concat(parts, ", ")), C.others[1], C.others[2], C.others[3], true)
+            for i = 1, math.min(#can, 3) do table.insert(parts, can[i].name .. " " .. can[i].skill) end
+            head()
+            GameTooltip:AddDoubleLine(L["Can gather (%s)"]:format(Locales.Name("professions", gLine)), table.concat(parts, ", "),
+                C.others[1], C.others[2], C.others[3], C.others[1], C.others[2], C.others[3])
         end
     elseif not hasAltConv then
         local Recipes = PF.Engine.Recipes
-        local maker = Recipes.Maker(item, function(id) return not Recipes.Cooldown(id) end, true) or Recipes.Maker(item)
+        local ownKnows = Recipes.Maker(item, function(id) return PF.Game.TradeSkill.Knows(id) and not Recipes.Cooldown(id) end, true)
+        local maker = not ownKnows and (Recipes.Maker(item, function(id) return not Recipes.Cooldown(id) end, true) or Recipes.Maker(item))
         if maker and not PF.Game.TradeSkill.Knows(maker) then
             local cLine = Recipes.Profession(maker)
             local reqSkill = PF.Engine.Sources.MinSkill(maker) or math.max(1, (Recipes.Thresholds(maker)) - 25)
             local alts = {}
             for _, who in ipairs(Storage.WhoHasProfession(cLine, reqSkill)) do
-                if not who.own and #alts < 3 then
-                    table.insert(alts, who.name .. " (" .. Locales.Name("professions", cLine) .. " " .. who.skill .. ")")
-                end
+                if not who.own and #alts < 3 then table.insert(alts, who.name .. " " .. who.skill) end
             end
             if #alts > 0 then
-                local cd = Recipes.Cooldown(maker)
-                local text = (cd and cd >= 3600)
-                    and L["Can craft (CD %dh): %s"]:format(math.floor(cd / 3600 + 0.5), table.concat(alts, ", "))
-                    or L["Can craft: %s"]:format(table.concat(alts, ", "))
-                head(); GameTooltip:AddLine(text, C.craft[1], C.craft[2], C.craft[3], true)
+                local cd, profName = Recipes.Cooldown(maker), Locales.Name("professions", cLine)
+                local left = (cd and cd >= 3600)
+                    and L["Can craft (%s, CD %dh)"]:format(profName, math.floor(cd / 3600 + 0.5))
+                    or L["Can craft (%s)"]:format(profName)
+                head()
+                GameTooltip:AddDoubleLine(left, table.concat(alts, ", "), C.craft[1], C.craft[2], C.craft[3], C.craft[1], C.craft[2], C.craft[3])
             end
         end
     end
 end
 
--- The tooltip of an item, and below it who has it, convertible parts, gathering/exchange hints and which alts can help.
+-- The tooltip of an item, and below it a clean two-column ProfessionForge summary of holders, conversions and hints.
 function UI.ShowReagentTooltip(owner, item, extra)
     UI._inReagentTooltip = true
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
@@ -554,30 +551,31 @@ function UI.ShowReagentTooltip(owner, item, extra)
         if e.yield > 0 then
             shownSrc[e.src] = true
             local col = (e.kind == "join" or e.kind == "split") and ((e.amounts.bags + e.amounts.bank >= e.need) and C.enough or C.craft) or C.craft
-            local line
+            local left
             if e.kind == "join" then
-                line = L["Combine in bags (+%d): %dx %s:"]:format(e.yield, e.haveSrc, UI.ItemName(e.src))
+                left = L["Combine: %s x%d"]:format(UI.ItemName(e.src), e.haveSrc)
             elseif e.kind == "split" then
-                line = L["Split in bags (+%d): %dx %s:"]:format(e.yield, e.haveSrc, UI.ItemName(e.src))
+                left = L["Split: %s x%d"]:format(UI.ItemName(e.src), e.haveSrc)
             elseif e.whoOwn then
-                line = L["%s (+%d): %dx %s:"]:format(Locales.Name("recipes", e.recipe), e.yield, e.haveSrc, UI.ItemName(e.src))
+                left = L["%s: %s x%d"]:format(Locales.Name("recipes", e.recipe), UI.ItemName(e.src), e.haveSrc)
             else
                 hasAltConv = true
-                line = L["%s (%s, +%d): %dx %s:"]:format(Locales.Name("recipes", e.recipe), e.who, e.yield, e.haveSrc, UI.ItemName(e.src))
+                left = L["%s (%s): %s x%d"]:format(Locales.Name("recipes", e.recipe), e.who, UI.ItemName(e.src), e.haveSrc)
             end
-            head(); GameTooltip:AddLine(line, col[1], col[2], col[3], true)
+            head(); GameTooltip:AddDoubleLine(left, "+" .. e.yield, col[1], col[2], col[3], col[1], col[2], col[3])
             addWhereLine(e.src, e.amounts)
         elseif e.kind == "join" then
             shownSrc[e.src] = true
-            head(); GameTooltip:AddLine(L["%s — %d of %d (for 1):"]:format(UI.ItemName(e.src), e.haveSrc, e.need), C.muted[1], C.muted[2], C.muted[3], true)
+            head(); GameTooltip:AddDoubleLine(L["In parts: %s"]:format(UI.ItemName(e.src)), e.haveSrc .. " / " .. e.need,
+                C.muted[1], C.muted[2], C.muted[3], C.muted[1], C.muted[2], C.muted[3])
             addWhereLine(e.src, e.amounts)
         end
     end
     for _, lk in ipairs(conv.locked) do
         shownSrc[lk.src] = true
-        head(); GameTooltip:AddLine(
-            L["%dx %s (+%d, needs %s %d):"]:format(lk.haveSrc, UI.ItemName(lk.src), lk.yield, Locales.Name("professions", lk.line), lk.skill),
-            C.muted[1], C.muted[2], C.muted[3], true)
+        head(); GameTooltip:AddDoubleLine(
+            L["%s x%d (needs %s %d)"]:format(UI.ItemName(lk.src), lk.haveSrc, Locales.Name("professions", lk.line), lk.skill),
+            "+" .. lk.yield, C.muted[1], C.muted[2], C.muted[3], C.muted[1], C.muted[2], C.muted[3])
         addWhereLine(lk.src, lk.amounts)
     end
     if extra and extra.altItems and #extra.altItems > 0 then

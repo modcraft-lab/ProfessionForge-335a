@@ -495,8 +495,9 @@ test("the mail and other characters", function()
     equal(Storage.Elsewhere(BOUND), 0, "bound items cannot be sent")
     PF.UI.ShowReagentTooltip(UIParent, COPPER_BAR)
     local day = " (" .. date("%d.%m", seen) .. ") = "
-    equal(table.concat(Client.tooltip, "; "), "Friend" .. day .. "5; " .. PF.L["Mail"] .. day .. "2; "
-        .. PF.L["%s, mail"]:format("Friend") .. day .. "1")
+    equal(table.concat({ Client.tooltip[1], Client.tooltip[2], Client.tooltip[3] }, "; "),
+        "Friend" .. day .. "5; " .. PF.L["Mail"] .. day .. "2; " .. PF.L["%s, mail"]:format("Friend") .. day .. "1")
+    assert((Client.tooltip[4] or ""):find("= +100", 1, true), "tabular conversion row shows +100 smeltable Copper Bars")
     PF.Core.SetOption("mailCounts", false)
     equal(Storage.Elsewhere(COPPER_BAR), 5)
     PF.Core.SetOption("altsCount", false)

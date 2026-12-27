@@ -349,8 +349,14 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         end
         local profit, guessed, auction = PF.Game.Prices.Profit(id)
         if profit then
-            local text = L["Reagents %s, at the auction %s"]:format(UI.Money(PF.Game.Prices.Reagents(id)), UI.Money(auction))
-            table.insert(lines, UI.Paint(text, not guessed and profit > 0 and C.enough or C.muted))
+            local cost = PF.Game.Prices.Reagents(id)
+            local mark, sign = guessed and "~" or "", profit >= 0 and "+" or "-"
+            local pCol = guessed and C.muted or profit > 0 and C.enough or C.short
+            table.insert(lines, table.concat({
+                UI.Paint(L["Reagents:"], C.muted) .. " " .. UI.Paint(mark .. UI.ShortMoney(cost), C.text),
+                UI.Paint(L["Auction:"], C.muted) .. " " .. UI.Paint(UI.ShortMoney(auction), C.text),
+                UI.Paint(mark .. sign .. UI.ShortMoney(math.abs(profit)), pCol),
+            }, "  |cff8c8c8c·|r  "))
         end
         local detail = (sources.vendor > 0 or sources.craft > 0) and PF.Game.Bags.Breakdown(id) or nil
         if sources.vendor > 0 then

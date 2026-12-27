@@ -204,7 +204,10 @@ function Widget:GetOwner() return self.owner end
 function Widget:SetHyperlink(link) Client.tooltip.link = link end
 function Widget:GetItem() return nil, Client.tooltip and Client.tooltip.link or nil end
 function Widget:AddLine(text) if Client.tooltip.lines and text then table.insert(Client.tooltip.lines, text) end end
-function Widget:AddDoubleLine(left, right) table.insert(Client.tooltip, left .. " = " .. right) end
+function Widget:AddDoubleLine(left, right)
+    table.insert(Client.tooltip, left .. " = " .. right)
+    if Client.tooltip.lines then table.insert(Client.tooltip.lines, tostring(left) .. "  " .. tostring(right)) end
+end
 
 UIParent, GameTooltip, WorldMapTooltip = new("Frame"), new("GameTooltip"), new("GameTooltip")
 UIParent.width, UIParent.height = 1365, 768
