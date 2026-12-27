@@ -91,14 +91,18 @@ function UI.ReagentTable(parent, onOpen)
                 row.cells[i]:SetText(amount > 0 and amount or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
             end
+            local convTotal = 0
             if not color and not Bags.Sold(item) then
                 local conv = Bags.ConvertibleStock(item, false)
-                if sum + conv.total >= need * times then color = C.craft end
+                convTotal = conv.total
+                if sum + convTotal >= need * times then color = C.craft end
             end
             color = color or Bags.Sold(item) and C.vendor or C.short
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
-            row.name:SetText(UI.ItemName(item))
+            local name = UI.ItemName(item)
+            if convTotal > 0 then name = name .. UI.Paint(" (~" .. convTotal .. ")", C.craft) end
+            row.name:SetText(name)
             row.cells[0]:SetText(need * times)
             row.cells[0]:SetTextColor(unpack(color))
             makeable = makeable or Recipes.Maker(item) ~= nil

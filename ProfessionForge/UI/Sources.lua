@@ -417,43 +417,53 @@ local function appendPriceCompare(line, unitCost, itemPrice)
     return line, cr, cg, cb
 end
 
-local function addGatherTooltipLines(item, shownSrc)
+local function addWhereLine(src, amounts)
+    local where = {}
+    if amounts.bags > 0 then table.insert(where, UI.Paint(L["Bags"] .. ": " .. amounts.bags, C.enough)) end
+    if amounts.bank > 0 then table.insert(where, UI.Paint(L["Bank"] .. ": " .. amounts.bank, C.bank)) end
+    for _, h in ipairs(PF.Game.Storage.Holders(src)) do
+        if #where >= 4 then break end
+        local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
+        table.insert(where, UI.Paint(who .. ": " .. h.amount, h.remote and C.remote or C.others))
+    end
+    if #where > 0 then GameTooltip:AddLine("  " .. table.concat(where, ", "), 0.8, 0.8, 0.8, true) end
+end
+
+local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
     local Gather, Storage, Prices = PF.Engine.Gather, PF.Game.Storage, PF.Game.Prices
-    local side = PF.Game.Character.Side()
-    local itemPrice = Prices.Auction(item)
+    local side, itemPrice = PF.Game.Character.Side(), Prices.Auction(item)
     local g = Gather.Info(item)
     if g then
         local gr, gg, gb = unpack(C.enough)
         if g.herb or g.mine then
             local node, prof = g.herb or g.mine, g.herb and 182 or 186
-            GameTooltip:AddLine(L["%s (%d): %s — %s"]:format(Locales.Name("professions", prof), node.skill, Locales.Name("objects", node.obj), zoneListText(node.zones, side)), gr, gg, gb, true)
+            head(); GameTooltip:AddLine(L["%s (%d): %s — %s"]:format(Locales.Name("professions", prof), node.skill, Locales.Name("objects", node.obj), zoneListText(node.zones, side)), gr, gg, gb, true)
         elseif g.skin then
-            GameTooltip:AddLine(L["%s (lvl %d-%d): %s"]:format(Locales.Name("professions", 393), g.skin.min, g.skin.max, zoneListText(g.skin.zones, side)), gr, gg, gb, true)
+            head(); GameTooltip:AddLine(L["%s (lvl %d-%d): %s"]:format(Locales.Name("professions", 393), g.skin.min, g.skin.max, zoneListText(g.skin.zones, side)), gr, gg, gb, true)
         elseif g.fish then
-            GameTooltip:AddLine(L["%s (%d): %s"]:format(Locales.Name("professions", 356), g.fish.skill, zoneListText(g.fish.zones, side)), gr, gg, gb, true)
+            head(); GameTooltip:AddLine(L["%s (%d): %s"]:format(Locales.Name("professions", 356), g.fish.skill, zoneListText(g.fish.zones, side)), gr, gg, gb, true)
         end
         local best = (g.mill or g.prosp) and Gather.BestProcess(g.mill or g.prosp, Prices.Auction)
         if best then
             local act = g.mill and L["Milling"] or L["Prospecting"]
             local line, cr, cg, cb = appendPriceCompare(L["%s: 5x %s -> ~%s"]:format(act, UI.ItemName(best.src), formatYield(best.yield)), best.unitCost, itemPrice)
-            GameTooltip:AddLine(line, cr, cg, cb, true)
+            head(); GameTooltip:AddLine(line, cr, cg, cb, true)
         end
         for _, sh in ipairs(g.shatter or {}) do
             local sp = Prices.Auction(sh[1])
             local line = L["%s: 1x %s -> ~%s"]:format(Locales.Name("recipes", sh[3]), UI.ItemName(sh[1]), formatYield(sh[2]))
-            GameTooltip:AddLine(sp and sp > 0 and (line .. " (~" .. UI.Money(sp) .. ")") or line, C.title[1], C.title[2], C.title[3], true)
+            head(); GameTooltip:AddLine(sp and sp > 0 and (line .. " (~" .. UI.Money(sp) .. ")") or line, C.title[1], C.title[2], C.title[3], true)
         end
         local bestSwap, bestCost
         for _, sw in ipairs(g.swap or {}) do
             local sp = Prices.Auction(sw[1])
             local cost = sp and sp > 0 and (sp * sw[2]) or nil
-            if cost and (not bestCost or cost < bestCost) then bestSwap, bestCost = sw, cost
-            elseif not bestSwap then bestSwap = sw end
+            if cost and (not bestCost or cost < bestCost) then bestSwap, bestCost = sw, cost end
         end
-        if bestSwap then
+        if bestSwap and bestCost and (not itemPrice or bestCost < itemPrice) then
             local placeTag = bestSwap[3] and (" (" .. Locales.Name("places", bestSwap[3]) .. ")") or ""
             local line, cr, cg, cb = appendPriceCompare(L["Vendor exchange%s: %dx %s"]:format(placeTag, bestSwap[2], UI.ItemName(bestSwap[1])), bestCost, itemPrice)
-            GameTooltip:AddLine(line, cr, cg, cb, true)
+            head(); GameTooltip:AddLine(line, cr, cg, cb, true)
         end
     end
 
@@ -465,12 +475,12 @@ local function addGatherTooltipLines(item, shownSrc)
                 local base = c[2] > c[3] and L["From parts: %dx %s"]:format(c[2], UI.ItemName(c[1]))
                     or L["From whole: 1x %s -> %d"]:format(UI.ItemName(c[1]), c[3])
                 local line, cr, cg, cb = appendPriceCompare(base, unit, itemPrice)
-                GameTooltip:AddLine(line, cr, cg, cb, true)
+                head(); GameTooltip:AddLine(line, cr, cg, cb, true)
             end
         end
     end
 
-    -- Level 3 cross-account alt hints: who across all synced accounts can gather or craft this item.
+    -- Level 3 cross-account alt hints: who across all synced accounts can gather or craft this item (non-cooldown only).
     local gLine, gSkill = Gather.PrimarySkill(item)
     if gLine then
         local can = Storage.WhoHasProfession(gLine, gSkill)
@@ -479,87 +489,83 @@ local function addGatherTooltipLines(item, shownSrc)
             for i = 1, math.min(#can, 3) do
                 table.insert(parts, can[i].name .. " (" .. Locales.Name("professions", gLine) .. " " .. can[i].skill .. ")")
             end
-            local or1, og1, ob1 = unpack(C.others)
-            GameTooltip:AddLine(L["Can gather: %s"]:format(table.concat(parts, ", ")), or1, og1, ob1, true)
+            head(); GameTooltip:AddLine(L["Can gather: %s"]:format(table.concat(parts, ", ")), C.others[1], C.others[2], C.others[3], true)
         end
-    else
-        local maker = PF.Engine.Recipes.Maker(item)
+    elseif not hasAltConv then
+        local maker = PF.Engine.Recipes.Maker(item, function(id) return not PF.Engine.Recipes.Cooldown(id) end, true)
         if maker and not PF.Game.TradeSkill.Knows(maker) then
             local cLine = PF.Engine.Recipes.Profession(maker)
             local reqSkill = PF.Engine.Sources.MinSkill(maker) or math.max(1, (PF.Engine.Recipes.Thresholds(maker)) - 25)
-            local can = Storage.WhoHasProfession(cLine, reqSkill)
             local alts = {}
-            for _, who in ipairs(can) do
+            for _, who in ipairs(Storage.WhoHasProfession(cLine, reqSkill)) do
                 if not who.own and #alts < 3 then
                     table.insert(alts, who.name .. " (" .. Locales.Name("professions", cLine) .. " " .. who.skill .. ")")
                 end
             end
             if #alts > 0 then
-                local cr, cg, cb = unpack(C.craft)
-                GameTooltip:AddLine(L["Can craft: %s"]:format(table.concat(alts, ", ")), cr, cg, cb, true)
+                head(); GameTooltip:AddLine(L["Can craft: %s"]:format(table.concat(alts, ", ")), C.craft[1], C.craft[2], C.craft[3], true)
             end
         end
     end
 end
 
--- The tooltip of an item, and below it who has it, where to gather/mill/prospect it, substitutes, and which alts can help.
+-- The tooltip of an item, and below it who has it, convertible parts, gathering/exchange hints and which alts can help.
 function UI.ShowReagentTooltip(owner, item, extra)
     UI._inReagentTooltip = true
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     UI._inReagentTooltip = false
+    local headed = false
+    local function head()
+        if headed then return end
+        headed = true
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("ProfessionForge", unpack(C.title))
+    end
     local goods = PF.Game.Bags.Sold(item)
     if goods then
-        local price = UI.Money(goods[1])
-        if goods[2] > 1 then price = price .. " / " .. goods[2] end
-        local red, green, blue = unpack(C.vendor)
-        GameTooltip:AddDoubleLine(L["Sold by merchants"], price, red, green, blue, 1, 1, 1)
+        local price = UI.Money(goods[1]) .. (goods[2] > 1 and (" / " .. goods[2]) or "")
+        head(); GameTooltip:AddDoubleLine(L["Sold by merchants"], price, C.vendor[1], C.vendor[2], C.vendor[3], 1, 1, 1)
     end
     local reserved = PF.Game.Bags.Reserved(item)
     if reserved > 0 then
-        local cr, cg, cb = unpack(C.craft)
-        GameTooltip:AddDoubleLine(L["Reserved for crafting"], reserved, cr, cg, cb, cr, cg, cb)
+        head(); GameTooltip:AddDoubleLine(L["Reserved for crafting"], reserved, C.craft[1], C.craft[2], C.craft[3], C.craft[1], C.craft[2], C.craft[3])
     end
     for _, holder in ipairs(PF.Game.Storage.Holders(item)) do
         local place = holder.own and L["Mail"] or holder.mail and L["%s, mail"]:format(holder.name) or holder.name
         local hr, hg, hb = unpack(holder.remote and C.remote or C.others)
-        GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, hr, hg, hb, hr, hg, hb)
+        head(); GameTooltip:AddDoubleLine(place .. " (" .. date("%d.%m", holder.seen) .. ")", holder.amount, hr, hg, hb, hr, hg, hb)
     end
     local conv = PF.Game.Bags.ConvertibleStock(item, extra ~= nil)
-    local shownSrc = {}
+    local shownSrc, hasAltConv = {}, false
     for _, e in ipairs(conv.entries) do
-        shownSrc[e.src] = true
-        local line, col
         if e.yield > 0 then
-            col = (e.kind == "join" or e.kind == "split") and ((e.amounts.bags + e.amounts.bank >= e.need) and C.enough or C.craft) or C.craft
+            shownSrc[e.src] = true
+            local col = (e.kind == "join" or e.kind == "split") and ((e.amounts.bags + e.amounts.bank >= e.need) and C.enough or C.craft) or C.craft
+            local line
             if e.kind == "join" then
-                line = L["Combine in bags: %dx %s -> +%d"]:format(e.haveSrc, UI.ItemName(e.src), e.yield)
+                line = L["Combine in bags (+%d): %dx %s:"]:format(e.yield, e.haveSrc, UI.ItemName(e.src))
             elseif e.kind == "split" then
-                line = L["Split in bags: %dx %s -> +%d"]:format(e.haveSrc, UI.ItemName(e.src), e.yield)
+                line = L["Split in bags (+%d): %dx %s:"]:format(e.yield, e.haveSrc, UI.ItemName(e.src))
+            elseif e.whoOwn then
+                line = L["%s (+%d): %dx %s:"]:format(Locales.Name("recipes", e.recipe), e.yield, e.haveSrc, UI.ItemName(e.src))
             else
-                local profName = Locales.Name("professions", e.line)
-                local whoTag = e.whoOwn and profName or (e.who .. ", " .. profName .. " " .. e.skill)
-                line = L["Convert (%s): %dx %s -> +%d"]:format(whoTag, e.haveSrc, UI.ItemName(e.src), e.yield)
+                hasAltConv = true
+                line = L["%s (%s, +%d): %dx %s:"]:format(Locales.Name("recipes", e.recipe), e.who, e.yield, e.haveSrc, UI.ItemName(e.src))
             end
-        else
-            col = C.muted
-            line = L["In parts: %d/%d %s"]:format(e.haveSrc, e.need, UI.ItemName(e.src))
+            head(); GameTooltip:AddLine(line, col[1], col[2], col[3], true)
+            addWhereLine(e.src, e.amounts)
+        elseif e.kind == "join" then
+            shownSrc[e.src] = true
+            head(); GameTooltip:AddLine(L["In parts: %d of %d %s (for 1):"]:format(e.haveSrc, e.need, UI.ItemName(e.src)), C.muted[1], C.muted[2], C.muted[3], true)
+            addWhereLine(e.src, e.amounts)
         end
-        GameTooltip:AddLine(line, col[1], col[2], col[3], true)
-        local where = {}
-        if e.amounts.bags > 0 then table.insert(where, UI.Paint(L["Bags"] .. ": " .. e.amounts.bags, C.enough)) end
-        if e.amounts.bank > 0 then table.insert(where, UI.Paint(L["Bank"] .. ": " .. e.amounts.bank, C.bank)) end
-        for _, h in ipairs(PF.Game.Storage.Holders(e.src)) do
-            if #where >= 4 then break end
-            local who = h.own and L["Mail"] or h.mail and L["%s, mail"]:format(h.name) or h.name
-            table.insert(where, UI.Paint(who .. ": " .. h.amount, h.remote and C.remote or C.others))
-        end
-        if #where > 0 then GameTooltip:AddLine("  " .. table.concat(where, ", "), 0.8, 0.8, 0.8, true) end
     end
     for _, lk in ipairs(conv.locked) do
         shownSrc[lk.src] = true
-        GameTooltip:AddLine(
-            L["%dx %s (-> +%d, requires %s %d)"]:format(lk.haveSrc, UI.ItemName(lk.src), lk.yield, Locales.Name("professions", lk.line), lk.skill),
+        head(); GameTooltip:AddLine(
+            L["%dx %s (+%d, needs %s %d):"]:format(lk.haveSrc, UI.ItemName(lk.src), lk.yield, Locales.Name("professions", lk.line), lk.skill),
             C.muted[1], C.muted[2], C.muted[3], true)
+        addWhereLine(lk.src, lk.amounts)
     end
     if extra and extra.altItems and #extra.altItems > 0 then
         local parts = {}
@@ -569,12 +575,10 @@ function UI.ShowReagentTooltip(owner, item, extra)
             local have = p.bags + p.bank + p.others + p.remote
             table.insert(parts, have > 0 and (UI.ItemName(ai) .. " (" .. have .. ")") or UI.ItemName(ai))
         end
-        local tr, tg, tb = unpack(C.title)
-        GameTooltip:AddLine(L["Substitutes: %s"]:format(table.concat(parts, ", ")), tr, tg, tb, true)
+        head(); GameTooltip:AddLine(L["Substitutes: %s"]:format(table.concat(parts, ", ")), C.title[1], C.title[2], C.title[3], true)
     elseif extra and extra.isAlt and extra.altRecipe then
-        local er, eg, eb = unpack(C.enough)
-        GameTooltip:AddLine(L["Click: switch this step to %s"]:format(Locales.Name("recipes", extra.altRecipe)), er, eg, eb, true)
+        head(); GameTooltip:AddLine(L["Click: switch this step to %s"]:format(Locales.Name("recipes", extra.altRecipe)), C.enough[1], C.enough[2], C.enough[3], true)
     end
-    addGatherTooltipLines(item, shownSrc)
+    addGatherTooltipLines(item, shownSrc, hasAltConv, head)
     GameTooltip:Show()
 end

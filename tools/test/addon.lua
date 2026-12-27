@@ -5271,6 +5271,8 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
         local id = tonumber(link:match("%d+"))
         if id == 35622 then return 100000 end -- Eternal Water: 10g
         if id == 37705 then return 20000 end  -- Crystallized Water: 2g (splitting Eternal costs 1g!)
+        if id == 35624 then return 89000 end  -- Eternal Earth: 8g 90s
+        if id == 43102 then return 431979 end -- Frozen Orb: 43g 19s (much dearer than Eternal Earth)
         if id == 43126 then return 20000 end  -- Ink of the Sea: 2g
         if id == 39774 then return 90000 end  -- Midnight Ink: 9g
     end }
@@ -5286,7 +5288,15 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     for _, line in ipairs(Client.tooltip.lines or {}) do
         if type(line) == "string" and line:find(PF.UI.ItemName(43126), 1, true) then foundSwap = true end
     end
-    assert(foundSwap, "Reagent tooltip displays Dalaran Ink of the Sea exchange hint")
+    assert(foundSwap, "Reagent tooltip displays profitable Dalaran Ink of the Sea exchange hint")
+
+    -- Unprofitable Dalaran swap (43g Frozen Orb for 8g 90s Eternal Earth) and 20h Alchemy transmute CD stay hidden.
+    realm.MoteAlt.professions = { [171] = { 450, 450 } }
+    Storage.Invalidate()
+    PF.UI.ShowReagentTooltip(UIParent, 35624)
+    local earthTip = table.concat(Client.tooltip.lines or {}, "\n")
+    assert(not earthTip:find(PF.UI.ItemName(43102), 1, true), "Overpriced Dalaran Frozen Orb swap stays hidden")
+    assert(not earthTip:find("MoteAlt", 1, true), "20h Alchemy transmute cooldown does not show as Can craft")
     _G.TSMAPI = nil
 
     -- 6. Forecast.TakeStock splits whole units cleanly under Use stock and carries surplus without double-counting.
