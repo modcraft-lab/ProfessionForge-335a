@@ -1,5 +1,5 @@
 local _, PF = ...
-local Recipes = PF.Engine.Recipes
+local Recipes, Forecast = PF.Engine.Recipes, PF.Engine.Forecast
 -- Which recipe gives the next skill point. ctx holds what stays the same for a whole plan, r is the route so far:
 -- { skill, step = the open step, learned, carry = intermediates at hand, stock, haveTool, demand = later use of them }.
 PF.Engine.Choice = {}
@@ -71,9 +71,7 @@ function Choice.LearnCost(r, c)
 end
 
 function Choice.OwnStock(ctx, r, item)
-    if not ctx.how.Stock then return 0 end
-    r.stock[item] = r.stock[item] or math.max(0, math.floor(ctx.how.Stock(item) or 0))
-    return r.stock[item]
+    return Forecast.AvailStock(ctx.how.Stock, r.stock, ctx.how.RawFor, item)
 end
 
 -- Units of an intermediate that the rest of the route needs and the player does not have yet.

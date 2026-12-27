@@ -17,7 +17,7 @@ const ids = new Set(recipes.flatMap((r) => [r.item, ...r.toolItems, ...r.reagent
 const acquisition = readAcquisition(recipes);
 for (const id of acquisition.toolItems) ids.add(id);
 const specs = readSpecs(recipes, acquisition);
-const gathering = readGathering(ids, gatherIcons, acquisition.gatherRanks, acquisition.ranks[186], new Set(acquisition.goods.keys()));
+const gathering = readGathering(ids, gatherIcons, acquisition.gatherRanks, acquisition.ranks[186], new Set(acquisition.goods.keys()), recipes);
 for (const id of gathering.extraItems) ids.add(id);
 const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
@@ -171,9 +171,16 @@ write('Data/Gather.lua', `${head}
 -- Gathering & processing sources for profession reagents (Lock.dbc + AzerothCore SQL + ADT zones).
 -- [item] = { mine/herb = { obj, skill, zones = { { place, side? }, ... } },
 --   skin = { min, max, skill, zones }, fish = { skill, zones },
---   mill/prosp = { { srcItem, avgYieldPer5 }, ... } }
+--   mill/prosp = { { srcItem, avgYieldPer5, reqSkill }, ... },
+--   shatter = { { srcItem, avgYield, recipeId }, ... }, swap = { { srcItem, srcCount, place? }, ... } }
 PF.Data.gather = {
 ${rows(gathering.gather)}
+}
+
+-- Bag-usable right-click trade-good conversions (join & split, no profession or cooldown needed, Spell.dbc):
+-- [targetItem] = { { srcItem, srcCount, outCount }, ... }
+PF.Data.conversions = {
+${rows(gathering.conversions)}
 }
 
 -- Gathering professions (Herbalism 182, Mining 186, Skinning 393, Fishing 356):

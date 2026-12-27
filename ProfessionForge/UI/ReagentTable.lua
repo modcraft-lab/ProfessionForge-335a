@@ -59,7 +59,7 @@ function UI.ReagentTable(parent, onOpen)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:SetScript("OnClick", function(self)
             if UI.LinkItem(self.item) then return end
-            local maker = Recipes.Maker(self.item, PF.Game.TradeSkill.Knows)
+            local maker = Recipes.Maker(self.item, PF.Game.TradeSkill.Knows, true) or Recipes.Maker(self.item)
             if maker then onOpen(maker) end
         end)
         rows[i] = row
@@ -90,6 +90,10 @@ function UI.ReagentTable(parent, onOpen)
                 if not color and sum >= need * times then color = place.color end
                 row.cells[i]:SetText(amount > 0 and amount or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
+            end
+            if not color and not Bags.Sold(item) then
+                local conv = Bags.ConvertibleStock(item, false)
+                if sum + conv.total >= need * times then color = C.craft end
             end
             color = color or Bags.Sold(item) and C.vendor or C.short
             row.item = item

@@ -136,7 +136,22 @@ local function CraftBar(view, onAmount)
                 why = places and L["Reagents: %s + buy from merchants"]:format(places) or L["Buy the rest from merchants"]
             elseif sources.craft > 0 then
                 local places = detail and #detail.craftPlaces > 0 and UI.FormatPlaces(detail.craftPlaces)
-                why = places and L["Raw in %s — craft via queue"]:format(places) or L["Reagents can be crafted first, use the queue"]
+                local convs = detail and detail.conversions or {}
+                if #convs > 0 and #(detail.craftRecipes or {}) == 0 then
+                    local profConv
+                    for _, c in ipairs(convs) do if c.kind == "prof" then profConv = c; break end end
+                    if profConv then
+                        local profName = Locales.Name("professions", profConv.line)
+                        local whoTag = profConv.whoOwn and profName or (profConv.who .. ", " .. profName)
+                        why = L["Convert first (%s): %s"]:format(whoTag, Locales.Name("recipes", profConv.recipe))
+                    else
+                        why = places and L["Raw in %s — combine or split in bags"]:format(places)
+                            or L["Combine or split reagents in your bags"]
+                    end
+                else
+                    why = places and L["Raw in %s — craft via queue"]:format(places)
+                        or L["Reagents can be crafted first, use the queue"]
+                end
             else
                 why = L["Not enough reagents"]
             end
@@ -350,14 +365,12 @@ function UI.RecipeDetails(parent, onOpen, onStar)
             table.insert(lines, line)
         end
         if sources.craft > 0 then
-            local craftText = detail and #detail.craftRecipes > 0 and Locales.Name("recipes", detail.craftRecipes[1]) .. (#detail.craftRecipes > 1 and ", ..." or "")
-            local line = craftText and (L["Craft first: %s"]:format(craftText) .. " (" .. UI.SourceAmount("craft", sources.craft) .. ")")
+            local steps = detail and UI.DescribeCraftSteps(detail) or {}
+            local head = #steps > 0 and (steps[1] .. (#steps > 1 and ", ..." or "") .. " (" .. UI.SourceAmount("craft", sources.craft) .. ")")
                 or (L["More if reagents are crafted first"] .. ": " .. UI.SourceAmount("craft", sources.craft))
-            if detail and #detail.craftPlaces > 0 then
-                line = UI.Paint(line, C.craft) .. "  |cff8c8c8c·|r  " .. UI.FormatPlaces(detail.craftPlaces, true)
-            else
-                line = UI.Paint(line, C.craft)
-            end
+            local line = (detail and #detail.craftPlaces > 0)
+                and (UI.Paint(head, C.craft) .. "  |cff8c8c8c·|r  " .. UI.FormatPlaces(detail.craftPlaces, true))
+                or UI.Paint(head, C.craft)
             table.insert(lines, line)
         end
         self.info:SetText(table.concat(lines, "\n"))

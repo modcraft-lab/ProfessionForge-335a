@@ -63,11 +63,12 @@ local function skillMap()
     return skillByName
 end
 
--- Every reagent and every item that teaches a recipe, as a list and as a set.
+-- Every reagent, convertible raw source and recipe pattern item, as a list and as a set.
 local function tracked()
     if not trackedItems then
         trackedItems, trackedSet = {}, {}
         for _, id in ipairs(Recipes.ReagentItems()) do trackedSet[id] = true end
+        for _, id in ipairs(PF.Engine.Gather.ConvertibleItems()) do trackedSet[id] = true end
         for id in pairs(PF.Data.patterns) do trackedSet[id] = true end
         for id in pairs(trackedSet) do table.insert(trackedItems, id) end
     end

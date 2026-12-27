@@ -23,6 +23,79 @@ local function eachCraft(step, each)
 end
 Forecast.EachCraft = eachCraft
 
+local function getOwn(stockFn, stockTbl, item)
+    if not stockFn then return 0 end
+    local v = stockTbl[item]
+    if v == nil then
+        v = math.max(0, math.floor(stockFn(item) or 0))
+        stockTbl[item] = v
+    end
+    return v
+end
+Forecast.OwnAt = getOwn
+
+-- Read-only available own stock of `item` (direct + whole convertible units via `rawFor(item)`).
+function Forecast.AvailStock(stockFn, stockTbl, rawFor, item)
+    if not stockFn then return 0 end
+    local total = getOwn(stockFn, stockTbl, item)
+    if rawFor then
+        for _, raw in ipairs(rawFor(item)) do
+            local src, ratio = raw[1], raw[2]
+            local avail = ratio and ratio > 0 and getOwn(stockFn, stockTbl, src) or 0
+            if avail > 0 then
+                if ratio < 1 then
+                    total = total + math.floor(avail) * math.max(1, math.floor(1 / ratio + 0.5))
+                else
+                    total = total + math.floor(avail / ratio + 0.0001)
+                end
+            end
+        end
+    end
+    return total
+end
+
+-- Spends up to `want` units of `item` from `stockTbl`, falling back to 1-source conversions from `rawFor(item)`
+-- ({ { srcItem, srcPerTarget }, ... }) without double-counting across steps. Any split surplus stays in `stockTbl[item]`.
+function Forecast.TakeStock(stockFn, stockTbl, rawFor, item, want)
+    if not stockFn or want <= 0 then return 0 end
+    local direct = math.min(getOwn(stockFn, stockTbl, item), want)
+    if direct > 0 then stockTbl[item] = stockTbl[item] - direct end
+    local got, rest = direct, want - direct
+    if rest > 0.001 and rawFor then
+        for _, raw in ipairs(rawFor(item)) do
+            if rest <= 0.001 then break end
+            local src, ratio = raw[1], raw[2]
+            local avail = ratio and ratio > 0 and getOwn(stockFn, stockTbl, src) or 0
+            if avail > 0 then
+                if ratio < 1 then
+                    local per = math.max(1, math.floor(1 / ratio + 0.5))
+                    local units = math.min(math.floor(avail), math.ceil(rest / per - 0.001))
+                    if units > 0 then
+                        stockTbl[src] = avail - units
+                        local made = units * per
+                        local take = math.min(rest, made)
+                        got, rest = got + take, rest - take
+                        if made > take then
+                            stockTbl[item] = getOwn(stockFn, stockTbl, item) + (made - take)
+                        end
+                    end
+                else
+                    local made = math.min(rest, math.floor(avail / ratio + 0.0001))
+                    if made >= 1 then
+                        local usedSrc = math.min(avail, made * ratio)
+                        stockTbl[src] = avail - usedSrc
+                        got, rest = got + made, rest - made
+                    elseif rest < 1 and avail >= rest * ratio then
+                        stockTbl[src] = avail - rest * ratio
+                        got, rest = got + rest, 0
+                    end
+                end
+            end
+        end
+    end
+    return got
+end
+
 -- Future use of the intermediates of a finished pass: events[item] = { { from, to, amount }, ... }.
 -- The amount of a step is spread evenly over its skill points.
 function Forecast.Demand(events)
@@ -150,9 +223,7 @@ function Forecast.Book(candidates, how, effort)
         end
 
         local function own(item)
-            if not how.Stock then return 0 end
-            stock[item] = stock[item] or math.max(0, math.floor(how.Stock(item) or 0))
-            return stock[item]
+            return Forecast.AvailStock(how.Stock, stock, how.RawFor, item)
         end
         local function pooled(item)
             local sum = 0
@@ -234,8 +305,7 @@ function Forecast.Book(candidates, how, effort)
                 table.insert(step.used, { item = item, count = fromPlan })
             end
             local rest = amount - fromPlan
-            local fromOwn = math.min(own(item), rest)
-            if fromOwn > 0 then stock[item] = stock[item] - fromOwn end
+            local fromOwn = Forecast.TakeStock(how.Stock, stock, how.RawFor, item, rest)
             rest = rest - fromOwn
             local cost = fromPlan * book.Sell(item)
             if makers[item] then

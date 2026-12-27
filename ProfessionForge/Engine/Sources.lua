@@ -228,6 +228,43 @@ local function ensureNpcIndex(side)
     return byNpc, byZone
 end
 
+-- Minimum skill required to learn `recipe` from any obtainable source, and true when taught automatically or by a
+-- non-specialized trainer (so any character with that profession skill can learn and cast it without hunting a pattern).
+local minSkills, trainerFlags
+function Sources.MinSkill(recipe)
+    if not minSkills then
+        minSkills, trainerFlags = {}, {}
+        for id, list in pairs(data.sources) do
+            local best, trainer = nil, false
+            for _, src in ipairs(list) do
+                local kind, arg = src[1], src[2]
+                local sk
+                if kind == "auto" then
+                    sk, trainer = 1, true
+                elseif kind == "trainer" then
+                    sk = math.max(1, src[4] or 1)
+                    if not src[6] then trainer = true end
+                elseif kind == "item" then
+                    local pat = data.patterns[arg]
+                    if pat then sk = math.max(1, pat.skill or 1) end
+                elseif kind == "quest" then
+                    local q = data.quests[arg]
+                    if q then sk = math.max(1, q.skill or 1) end
+                elseif kind == "gossip" then
+                    sk = math.max(1, arg and arg.skill or 1)
+                elseif kind == "discovery" then
+                    sk = math.max(1, (PF.Engine.Recipes.Thresholds(id)))
+                end
+                if sk and (not best or sk < best) then best = sk end
+            end
+            if best then
+                minSkills[id], trainerFlags[id] = best, trainer
+            end
+        end
+    end
+    return minSkills[recipe], trainerFlags[recipe] or false
+end
+
 function Sources.NpcSources(npcID, side)
     if not npcID or not side then return nil end
     local byNpc = ensureNpcIndex(side)

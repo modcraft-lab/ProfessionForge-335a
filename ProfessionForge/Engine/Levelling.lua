@@ -146,8 +146,7 @@ local function craft(ctx, r, id, reagents, crafts)
     local function spend(item, amount)
         local fromCarry = math.min(r.carry[item] or 0, amount)
         if fromCarry > 0 then r.carry[item] = r.carry[item] - fromCarry end
-        local fromOwn = math.min(Choice.OwnStock(ctx, r, item), amount - fromCarry)
-        if fromOwn > 0 then r.stock[item] = r.stock[item] - fromOwn end
+        local fromOwn = Forecast.TakeStock(ctx.how.Stock, r.stock, ctx.how.RawFor, item, amount - fromCarry)
         local rest = amount - fromCarry - fromOwn
         local _, _, maker = ctx.book.Unit(item, r.skill)
         if rest <= 0 or not maker or making[item] then return end

@@ -51,43 +51,112 @@ function Gather.PrimarySkill(item)
     return nil, nil
 end
 
--- Small units that anyone can join into a bigger one by using them: { small item, how many }. Verified in Spell.dbc.
-local JOINED = {
-    [22451] = { 22572, 10 }, [22452] = { 22573, 10 }, [21884] = { 22574, 10 }, [21886] = { 22575, 10 }, -- Primals
-    [22457] = { 22576, 10 }, [22456] = { 22577, 10 }, [21885] = { 22578, 10 },
-    [35623] = { 37700, 10 }, [35624] = { 37701, 10 }, [36860] = { 37702, 10 }, [35627] = { 37703, 10 }, -- Eternals
-    [35625] = { 37704, 10 }, [35622] = { 37705, 10 },
-    [10939] = { 10938, 3 }, [11082] = { 10998, 3 }, [11135] = { 11134, 3 }, [11175] = { 11174, 3 }, -- greater essences
-    [16203] = { 16202, 3 }, [22446] = { 22447, 3 }, [34055] = { 34056, 3 },
-    [34052] = { 34053, 3 }, -- Dream Shard
-}
-
-function Gather.JoinedFrom(item)
-    local joined = JOINED[item]
-    if joined then return joined[1], joined[2] end
+-- Bag-usable right-click trade-good conversions (join & split, no profession or cooldown needed, generated from Spell.dbc):
+-- { { srcItem, srcCount, outCount }, ... }.
+local EMPTY = {}
+function Gather.BagConversions(item)
+    return PF.Data.conversions and PF.Data.conversions[item] or EMPTY
 end
 
--- Raw goods that a profession breaks down into this item: { [profession] = { { source, average yield of 5 }, ... } }.
+-- First bag conversion for `item`: returns (sourceItem, sourceUnitsPerOneTarget), covering both N->1 joins and 1->N splits.
+function Gather.JoinedFrom(item)
+    local c = Gather.BagConversions(item)[1]
+    if c then return c[1], c[2] / c[3] end
+end
+
+-- Single-reagent, non-cooldown, non-remote profession recipes that produce reagent `item`:
+-- { { recipe, line, skill, trainer, src, need, made, minMade }, ... }, lowest required skill first.
+local recipeConvs
+function Gather.RecipeConversions(item)
+    if not recipeConvs then
+        recipeConvs = {}
+        local Sources = PF.Engine.Sources
+        local isReagent = {}
+        for _, id in ipairs(Recipes.ReagentItems()) do isReagent[id] = true end
+        for id in pairs(PF.Data.recipes) do
+            local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
+            if product and isReagent[product] and not Recipes.Cooldown(id) and (Recipes.Focus(id) or 0) <= 4 then
+                local _, toolItems = Recipes.Tools(id)
+                if #toolItems == 0 then
+                    local nextReag = Recipes.Reagents(id)
+                    local src, need = nextReag()
+                    if src and src ~= product and not nextReag() then
+                        local skill, trainer = Sources.MinSkill(id)
+                        if skill then
+                            local minMade, maxMade = Recipes.Made(id)
+                            recipeConvs[product] = recipeConvs[product] or {}
+                            table.insert(recipeConvs[product], {
+                                recipe = id, line = Recipes.Profession(id),
+                                skill = skill, trainer = trainer,
+                                src = src, need = need,
+                                made = (minMade + maxMade) / 2, minMade = minMade,
+                            })
+                        end
+                    end
+                end
+            end
+        end
+        for _, list in pairs(recipeConvs) do
+            table.sort(list, function(a, b)
+                if a.skill ~= b.skill then return a.skill < b.skill end
+                return a.recipe < b.recipe
+            end)
+        end
+    end
+    return recipeConvs[item] or EMPTY
+end
+
+-- Every raw/convertible source item ID referenced in PF.Data.conversions and PF.Data.gather (for cross-character Storage).
+local extraTracked
+function Gather.ConvertibleItems()
+    if not extraTracked then
+        local seen = {}
+        extraTracked = {}
+        local function add(id)
+            if id and not seen[id] then
+                seen[id] = true
+                table.insert(extraTracked, id)
+            end
+        end
+        for target, list in pairs(PF.Data.conversions or {}) do
+            add(target)
+            for _, c in ipairs(list) do add(c[1]) end
+        end
+        for target, g in pairs(PF.Data.gather or {}) do
+            add(target)
+            for _, key in ipairs({ "mill", "prosp", "shatter", "swap" }) do
+                for _, entry in ipairs(g[key] or {}) do add(entry[1]) end
+            end
+        end
+        table.sort(extraTracked)
+    end
+    return extraTracked
+end
+
+-- Raw goods that a profession breaks down into this item: { [profession] = { { source, average yield of 5, reqSkill }, ... } }.
 function Gather.Sources(item)
     local g = Gather.Info(item)
     return { [773] = g and g.mill, [755] = g and g.prosp }
 end
 
--- Picks the best raw herb (Milling) or ore (Prospecting) source for `list = { { srcItem, avgYieldPer5 }, ... }`.
+-- Picks the best raw herb (Milling) or ore (Prospecting) source for `list = { { srcItem, avgYieldPer5, reqSkill }, ... }`.
+-- Optional `maxSkill` restricts choices to sources at or below the character's/alt's skill.
 -- When `priceFn` returns positive auction prices, chooses the lowest effective cost per resulting pigment/gem.
-function Gather.BestProcess(list, priceFn)
+function Gather.BestProcess(list, priceFn, maxSkill)
     if not list or #list == 0 then return nil end
     local best, bestCost
     for _, entry in ipairs(list) do
-        local src, yield = entry[1], entry[2]
-        local p = priceFn and priceFn(src)
-        local unitCost = (p and p > 0 and yield and yield > 0) and (p * 5 / yield) or nil
-        if unitCost then
-            if not bestCost or unitCost < bestCost then
-                best, bestCost = { src = src, yield = yield, unitCost = math.floor(unitCost + 0.5), srcPrice = p }, unitCost
+        local src, yield, req = entry[1], entry[2], entry[3] or 1
+        if not maxSkill or req <= maxSkill then
+            local p = priceFn and priceFn(src)
+            local unitCost = (p and p > 0 and yield and yield > 0) and (p * 5 / yield) or nil
+            if unitCost then
+                if not bestCost or unitCost < bestCost then
+                    best, bestCost = { src = src, yield = yield, reqSkill = req, unitCost = math.floor(unitCost + 0.5), srcPrice = p }, unitCost
+                end
+            elseif not best then
+                best = { src = src, yield = yield, reqSkill = req }
             end
-        elseif not best then
-            best = { src = src, yield = yield }
         end
     end
     return best

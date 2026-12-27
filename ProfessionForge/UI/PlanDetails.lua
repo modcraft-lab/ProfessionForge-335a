@@ -86,6 +86,9 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         UI.Toggle(row.track, true)
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
         local label = UI.ItemName(entry.item)
+        if entry.conv and entry.conv > 0 then
+            label = label .. UI.Paint(" (~" .. entry.conv .. ")", C.craft)
+        end
         if entry.altItems and #entry.altItems > 0 then
             label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
         end
@@ -194,8 +197,15 @@ function UI.PaintPlanDetailRow(row, step, covered, aheadColor)
         local near = p.bags + p.bank
         local localAll = near + p.others
         local all = localAll + p.remote
-        row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
-        row.count:SetTextColor(unpack(near >= step.need and C.enough or localAll >= step.need and C.others or all >= step.need and C.remote or C.short))
+        local conv = all < step.need and PF.Game.Bags.ConvertibleStock(step.item, true) or nil
+        if conv and conv.total > 0 then
+            local add = math.min(conv.total, step.need - all)
+            row.count:SetText(all .. " (+" .. add .. ") / " .. step.need)
+            row.count:SetTextColor(unpack(all + conv.total >= step.need and C.craft or C.short))
+        else
+            row.count:SetText(math.min(all, step.need) .. " / " .. step.need)
+            row.count:SetTextColor(unpack(near >= step.need and C.enough or localAll >= step.need and C.others or all >= step.need and C.remote or C.short))
+        end
     elseif step.altRecipe then
         UI.SetIcon(row.icon, Recipes.Icon(step.altRecipe))
         local rName = Locales.Name("recipes", step.altRecipe)

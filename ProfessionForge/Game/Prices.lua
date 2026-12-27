@@ -4,7 +4,6 @@ PF.Game.Prices = {}
 local Prices = PF.Game.Prices
 
 local GUESS = 4      -- without auction data an item with a SellPrice costs this many times what a merchant pays
-local SMELT_LEAD = 25 -- a smelting recipe is learned about this many points before it turns yellow
 local AH_CUT = 0.95  -- the auction house keeps 5 % of every sale
 local READ_SLICE = 300 -- items read from a price addon in one frame
 local QUALITY, CLASS, ITEM_LEVEL, SELL = 2, 3, 6, 8 -- fields of PF.Data.items
@@ -276,60 +275,86 @@ local function rawPrice(item)
     return price and auction and math.min(price, auction) or price or auction
 end
 
-local function smelts(id)
-    return Gather.Prof(Recipes.Profession(id)) ~= nil and not Recipes.Cooldown(id)
+-- Highest skill available across this character (and reachable alts when altsCount is on) for `prof`, or 0.
+local function bestProfSkill(prof)
+    if PF.Core.Option("altsCount") then
+        local who = PF.Game.Storage.WhoHasProfession(prof, 1)[1]
+        return who and who.skill or 0
+    end
+    return (PF.Game.Storage.OwnSkill(prof)) or 0
 end
 
 -- Is there a character who can do the work: the planned profession itself, this character or an alt.
 local function can(line, prof, skill)
-    return prof == line or #PF.Game.Storage.WhoHasProfession(prof, skill) > 0
+    return prof == line or bestProfSkill(prof) >= (skill or 1)
 end
 
--- Raw goods that become an item by joining, milling, prospecting or smelting, when somebody can do it:
--- { { source, how many for one unit }, ... }. Only for goods that need nothing else.
+local function canConvertRecipe(c, line)
+    if c.line == line then return false end
+    return canCraft(c.recipe) or (c.trainer and bestProfSkill(c.line) >= c.skill)
+end
+
+-- Raw goods that become an item by bag joining/splitting, milling, prospecting or single-reagent profession conversion,
+-- when somebody can do it: { { source, how many for one unit }, ... }. Only for goods that need nothing else.
 function Prices.RawFor(item, line)
-    local out = {}
-    local small, count = Gather.JoinedFrom(item)
-    if small then table.insert(out, { small, count }) end
-    for prof, list in pairs(Gather.Sources(item)) do
-        if can(line, prof, 1) then
-            for _, source in ipairs(list) do table.insert(out, { source[1], 5 / source[2] }) end
+    local out, seen = {}, {}
+    local function add(src, ratio)
+        if src and ratio and ratio > 0 and not seen[src] then
+            seen[src] = true
+            table.insert(out, { src, ratio })
         end
     end
-    local smelt = Recipes.Maker(item, smelts, true)
-    if smelt and Recipes.Profession(smelt) ~= line and can(line, Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD) then
-        local reagents = Recipes.Reagents(smelt)
-        local ore, need = reagents()
-        if not reagents() then table.insert(out, { ore, need / made(smelt) }) end
+    for _, c in ipairs(Gather.BagConversions(item)) do
+        add(c[1], c[2] / c[3])
+    end
+    for prof, list in pairs(Gather.Sources(item)) do
+        for _, source in ipairs(list) do
+            if can(line, prof, source[3] or 1) then add(source[1], 5 / source[2]) end
+        end
+    end
+    for _, c in ipairs(Gather.RecipeConversions(item)) do
+        if canConvertRecipe(c, line) then add(c.src, c.need / c.made) end
     end
     return out
 end
 
--- The cheapest way to get an item out of raw goods with a known price: joining smaller units, milling herbs,
--- prospecting ore or smelting. The second return is true when the character, an alt or the planned profession can do it.
+-- The cheapest way to get an item out of raw goods with a known price: bag joining/splitting, milling herbs,
+-- prospecting ore or single-reagent non-cooldown conversion. Second return is true when this character, an alt
+-- or the planned profession can actually perform the conversion at the required skill.
 local function processed(item, line)
     local best, bestSure
     local function offer(cost, sure)
         if not cost or cost <= 0 or bestSure and not sure then return end
         if not best or sure and not bestSure or cost < best then best, bestSure = cost, sure end
     end
-    local small, count = Gather.JoinedFrom(item)
-    if small then
-        local price = rawPrice(small)
-        offer(price and price * count, true)
+    for _, c in ipairs(Gather.BagConversions(item)) do
+        local price = rawPrice(c[1])
+        offer(price and price * c[2] / c[3], true)
     end
     for prof, list in pairs(Gather.Sources(item)) do
-        local source = Gather.BestProcess(list, rawPrice)
-        if source and source.unitCost then offer(source.unitCost, can(line, prof, 1)) end
-    end
-    local smelt = Recipes.Maker(item, smelts, true)
-    if smelt and Recipes.Profession(smelt) ~= line then
-        local cost = 0
-        for ore, need in Recipes.Reagents(smelt) do
-            local price = rawPrice(ore)
-            cost = cost and price and cost + price * need
+        if prof == line then
+            local source = Gather.BestProcess(list, rawPrice)
+            if source and source.unitCost then offer(source.unitCost, true) end
+        else
+            local skill = bestProfSkill(prof)
+            if skill > 0 then
+                local source = Gather.BestProcess(list, rawPrice, skill)
+                if source and source.unitCost then offer(source.unitCost, true) end
+            end
+            local fallback = Gather.BestProcess(list, rawPrice)
+            if fallback and fallback.unitCost then offer(fallback.unitCost, false) end
         end
-        offer(cost and cost / made(smelt), can(line, Recipes.Profession(smelt), (Recipes.Thresholds(smelt)) - SMELT_LEAD))
+    end
+    for _, c in ipairs(Gather.RecipeConversions(item)) do
+        if c.line ~= line then
+            local price = rawPrice(c.src)
+            local unit = price and price * c.need / c.made
+            if canConvertRecipe(c, line) then
+                offer(unit, true)
+            elseif c.trainer then
+                offer(unit, false)
+            end
+        end
     end
     return best, bestSure
 end

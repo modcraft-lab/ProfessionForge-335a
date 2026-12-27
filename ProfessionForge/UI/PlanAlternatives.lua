@@ -104,8 +104,15 @@ function UI.ShowAlternativeTooltip(row, step)
         local near = p.bags + p.bank
         local localAll = near + p.others
         local all = localAll + p.remote
-        local r, g, b = unpack(near >= need and C.enough or localAll >= need and C.others or all >= need and C.remote or C.short)
-        GameTooltip:AddDoubleLine(UI.ItemName(item), math.min(all, need) .. " / " .. need, 1, 1, 1, r, g, b)
+        local conv = all < need and PF.Game.Bags.ConvertibleStock(item, true) or nil
+        if conv and conv.total > 0 then
+            local add = math.min(conv.total, need - all)
+            local r, g, b = unpack(all + conv.total >= need and C.craft or C.short)
+            GameTooltip:AddDoubleLine(UI.ItemName(item), all .. " (+" .. add .. ") / " .. need, 1, 1, 1, r, g, b)
+        else
+            local r, g, b = unpack(near >= need and C.enough or localAll >= need and C.others or all >= need and C.remote or C.short)
+            GameTooltip:AddDoubleLine(UI.ItemName(item), math.min(all, need) .. " / " .. need, 1, 1, 1, r, g, b)
+        end
     end
     GameTooltip:Show()
 end

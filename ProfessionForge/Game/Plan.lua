@@ -62,10 +62,17 @@ local function stockStamp(line)
     if not Core.Option("planUseStock") then return "" end
     local cached = stockStampCache[line]
     if cached and cached.epoch == bagsEpoch then return cached.value end
-    local parts = {}
+    local parts, seen = {}, {}
+    local function add(id)
+        if id and not seen[id] then
+            seen[id] = true
+            local n = Bags.CountWithBank(id)
+            if n > 0 then table.insert(parts, id .. "=" .. n) end
+        end
+    end
     for _, item in ipairs(uniqueReagents(line)) do
-        local n = Bags.CountWithBank(item)
-        if n > 0 then table.insert(parts, item .. "=" .. n) end
+        add(item)
+        for _, raw in ipairs(Prices.RawFor(item, line)) do add(raw[1]) end
     end
     local value = table.concat(parts, ",")
     stockStampCache[line] = { epoch = bagsEpoch, value = value }
@@ -290,11 +297,13 @@ function Plan.Checklist(line, stage)
         local missing = math.max(0, shortBags - take)
         local have = p.bags + p.bank + p.others + p.remote
         local ready = have >= count
+        local conv = not ready and Bags.ConvertibleStock(item, true) or nil
         if ready then readyCount = readyCount + 1 end
         table.insert(items, {
             item = item, need = count,
             bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
             have = have, missing = missing, take = take,
+            conv = (conv and conv.total > 0) and conv.total or nil,
             sold = Bags.Sold(item) ~= nil,
             ready = ready, tool = toolNeed[item] ~= nil,
             altItems = subs[item],
@@ -444,10 +453,11 @@ function Plan.AltSummary(line, altId, from, to)
     local bagsCan, nearCan, localCan, allCan
     for item, count in Recipes.Reagents(altId) do
         local p = Bags.PhysicalAmounts(item)
-        local b = math.floor(p.bags / count)
-        local n = math.floor((p.bags + p.bank) / count)
-        local l = math.floor((p.bags + p.bank + p.others) / count)
-        local a = math.floor((p.bags + p.bank + p.others + p.remote) / count)
+        local c = Bags.ConvertibleStock(item, true)
+        local b = math.floor((p.bags + c.bags) / count)
+        local n = math.floor((p.bags + p.bank + c.near) / count)
+        local l = math.floor((p.bags + p.bank + p.others + c.localAll) / count)
+        local a = math.floor((p.bags + p.bank + p.others + p.remote + c.total) / count)
         bagsCan = bagsCan and math.min(bagsCan, b) or b
         nearCan = nearCan and math.min(nearCan, n) or n
         localCan = localCan and math.min(localCan, l) or l

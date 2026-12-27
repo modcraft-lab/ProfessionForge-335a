@@ -141,10 +141,10 @@ function Recipes.ReagentItems()
     return reagentItems
 end
 
--- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first
--- (or nil when strict is true and none passes accept).
+-- Every recipe that makes an item, lowest yellow threshold first (shared list: do not mutate).
 local makers
-function Recipes.Maker(item, accept, strict)
+local EMPTY_MAKERS = {}
+function Recipes.Makers(item)
     if not makers then
         makers = {}
         for id, r in pairs(data) do
@@ -161,8 +161,14 @@ function Recipes.Maker(item, accept, strict)
             end)
         end
     end
-    local list = makers[item]
-    if not list then return end
+    return makers[item] or EMPTY_MAKERS
+end
+
+-- The recipe that makes an item: the first one that accept(recipe) likes, otherwise the one learned first
+-- (or nil when strict is true and none passes accept).
+function Recipes.Maker(item, accept, strict)
+    local list = Recipes.Makers(item)
+    if #list == 0 then return end
     for _, id in ipairs(accept and list or {}) do
         if accept(id) then return id end
     end

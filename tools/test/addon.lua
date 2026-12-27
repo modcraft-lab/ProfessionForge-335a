@@ -5173,5 +5173,138 @@ test("a series started by hand reserves the reagents of its remaining crafts", f
     calls()
 end)
 
+test("bidirectional reagent conversions, profession splits, exact skill gates and Dalaran hints", function()
+    local Gather, Forecast = PF.Engine.Gather, PF.Engine.Forecast
+    local Bags, Prices, Storage = PF.Game.Bags, PF.Game.Prices, PF.Game.Storage
+    local realm = ProfessionForgeDB.characters[GetRealmName()]
+    local playerRecord = realm[UnitName("player")]
+    local faction, now = UnitFactionGroup("player"), time()
+    local savedProfs = {}
+    for name, rec in pairs(realm) do savedProfs[name], rec.professions = rec.professions, {} end
+
+    -- 1. Previously missing convertible source items exist in Data/Items, have bilingual names, and are tracked by Storage.
+    for _, id in ipairs({ 22575, 22576, 34053, 44856 }) do
+        assert(PF.Data.items[id], "item present in Data/Items: " .. id)
+        local nm = Locales.Name("items", id)
+        assert(nm and nm ~= "" and nm:sub(1, 1) ~= "#", "localized name present for " .. id)
+    end
+    startQueue({ [22575] = 25 })
+    Client.slots[0] = { { 22575, 25 } }
+    Client.Fire("BAG_UPDATE", 0)
+    Client.Wait(0.3)
+    Client.Wait(0.5)
+    equal(playerRecord.items[22575], 25, "Storage records Mote of Life even though no recipe uses it directly")
+    Client.slots[0] = nil
+
+    -- 2. DBC conversion symmetry & WotLK 3.3.5a rules across Primals, Eternals, Essences, Shards and Leather Scraps.
+    for _, mote in ipairs({ 22572, 22573, 22574, 22575, 22576, 22577, 22578 }) do
+        equal(#Gather.BagConversions(mote), 0, "no Outland Primal splits in bags: " .. mote)
+    end
+    for _, nonSplittableMote in ipairs({ 22572, 22575, 22576, 22577, 22578 }) do
+        equal(#Gather.RecipeConversions(nonSplittableMote), 0, "Primal cannot be split by any profession: " .. nonSplittableMote)
+    end
+    equal(Gather.RecipeConversions(22573)[1].recipe, 35750, "Earth Shatter splits Primal Earth")
+    equal(Gather.RecipeConversions(22573)[1].skill, 300, "Earth Shatter requires exact Mining 300")
+    equal(Gather.RecipeConversions(22574)[1].recipe, 35751, "Fire Sunder splits Primal Fire")
+    equal(Gather.RecipeConversions(22574)[1].skill, 300, "Fire Sunder requires exact Mining 300")
+    local eSrc, eRatio = Gather.JoinedFrom(35622)
+    local cSrc, cRatio = Gather.JoinedFrom(37705)
+    equal(eSrc, 37705); equal(eRatio, 10, "10 Crystallized Water -> 1 Eternal Water")
+    equal(cSrc, 35622); equal(cRatio, 0.1, "1 Eternal Water -> 10 Crystallized Water")
+    equal(#Gather.BagConversions(34053), 0, "Dream Shard does not split into Small Dream Shards")
+    equal(#Gather.BagConversions(33568), 1, "Borean Leather Scraps combine in bags for anyone")
+    equal(#Gather.BagConversions(2318), 0, "Ruined Leather Scraps require Leatherworking")
+    equal(#Gather.BagConversions(21887), 0, "Knothide Leather Scraps require Leatherworking")
+
+    -- 3. Craft tab: bag combine on alt (Mote of Life -> Primal Life) & bag split in bank (Eternal -> Crystallized), Queue-safe.
+    if playerRecord then playerRecord.professions = {} end
+    startQueue({ [21845] = 4, [21881] = 2 }) -- Primal Mooncloth Belt (26760): needs 4x 21845, 2x 21881, 8x Primal Life (21886)
+    realm.MoteAlt = { faction = faction, localAccount = true, items = { [22575] = 85 }, mail = {}, professions = {}, seen = now }
+    Storage.Invalidate()
+    local beltSrc = Bags.Sources(26760)
+    equal(beltSrc.bags, 0, "not directly craftable without combining")
+    equal(beltSrc.craft, 1, "85 Mote of Life on alt yields +1 craft From raw")
+    equal(Bags.Now(26760), 0, "Max stays 0 so Queue never tries to cast a bag item")
+    local beltBreak = Bags.Breakdown(26760)
+    equal(beltBreak.conversions[1].kind, "join", "breakdown identifies bag join")
+    equal(beltBreak.conversions[1].src, 22575, "breakdown names Mote of Life")
+    local holders = PF.UI.RecipeHolderLines(26760, 4, beltBreak.rawItems)
+    assert(#holders == 1 and holders[1].text:find("MoteAlt", 1, true), "holder line credits MoteAlt for Mote of Life")
+
+    -- Bag split in bank: Shatter Rounds (72952) needs 2x Crystallized Earth (37701); 1x Eternal Earth (35624) in bank -> +5 crafts.
+    startQueue({})
+    Client.bank[35624] = 1
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+    equal(Bags.Sources(72952).craft, 5, "1 Eternal Earth in bank splits into 10 Crystallized Earth -> +5 crafts")
+    equal(Bags.Now(72952), 0, "bank Eternal split does not inflate immediate Max")
+    wipe(Client.bank)
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+
+    -- 4. Profession-gated split: Elemental Blasting Powder (30303) needs 1x Mote of Fire + 2x Mote of Earth.
+    -- Miner 299 must NOT unlock Earth Shatter / Fire Sunder; Miner 300 MUST unlock +10 crafts.
+    startQueue({ [21884] = 1, [22452] = 2 })
+    realm.MoteAlt = { faction = faction, localAccount = true, items = {}, mail = {}, professions = { [186] = { 299, 375 } }, seen = now }
+    Storage.Invalidate()
+    equal(Bags.Sources(30303).craft, 0, "Mining 299 cannot cast Earth Shatter or Fire Sunder")
+    equal(#Bags.ConvertibleStock(22574, false).locked, 1, "reports locked Mining 300 requirement on Primal Fire")
+
+    realm.MoteAlt.professions[186] = { 300, 375 }
+    Storage.Invalidate()
+    equal(Bags.Sources(30303).craft, 10, "Mining 300 alt unlocks 10 crafts from 1 Primal Fire + 2 Primal Earth")
+    equal(Bags.Now(30303), 0, "alt-gated split never enters immediate DoTradeSkill Max")
+    local powderSteps = PF.UI.DescribeCraftSteps(Bags.Breakdown(30303))
+    assert(#powderSteps >= 1 and powderSteps[1]:find("MoteAlt", 1, true), "breakdown names Miner alt")
+
+    -- 5. Exact Prospecting skill gate, bidirectional AH pricing without cycles, and Dalaran swap tooltip-only hint.
+    if playerRecord then playerRecord.professions = {} end
+    realm.MoteAlt.professions = { [755] = { 350, 450 } } -- JC 350: can prospect Cobalt (350), NOT Saronite (400) / Titanium (450)
+    Storage.Invalidate()
+    equal(#Prices.RawFor(36918, 164), 0, "JC 350 alt cannot prospect Saronite/Titanium for Scarlet Ruby")
+    realm.MoteAlt.professions[755] = { 400, 450 }
+    Storage.Invalidate()
+    assert(#Prices.RawFor(36918, 164) > 0, "JC 400 alt unlocks Saronite prospecting for Scarlet Ruby")
+
+    _G.TSMAPI = { GetItemValue = function(_, link, src)
+        if src ~= "DBMarket" then return end
+        local id = tonumber(link:match("%d+"))
+        if id == 35622 then return 100000 end -- Eternal Water: 10g
+        if id == 37705 then return 20000 end  -- Crystallized Water: 2g (splitting Eternal costs 1g!)
+        if id == 43126 then return 20000 end  -- Ink of the Sea: 2g
+        if id == 39774 then return 90000 end  -- Midnight Ink: 9g
+    end }
+    local ewPrice, ewKind = Prices.Item(35622)
+    local cwPrice, cwKind = Prices.Item(37705)
+    equal(ewPrice, 100000); equal(ewKind, "auction", "Eternal Water keeps 10g AH price")
+    equal(cwPrice, 10000); equal(cwKind, "craft", "Crystallized Water priced at 1g via Eternal split without cycle")
+
+    local midPrice, midKind = Prices.Item(39774)
+    equal(midPrice, 90000); equal(midKind, "auction", "Dalaran Ink Trader swap does not override market plan prices")
+    PF.UI.ShowReagentTooltip(UIParent, 39774)
+    local foundSwap = false
+    for _, line in ipairs(Client.tooltip.lines or {}) do
+        if type(line) == "string" and line:find(PF.UI.ItemName(43126), 1, true) then foundSwap = true end
+    end
+    assert(foundSwap, "Reagent tooltip displays Dalaran Ink of the Sea exchange hint")
+    _G.TSMAPI = nil
+
+    -- 6. Forecast.TakeStock splits whole units cleanly under Use stock and carries surplus without double-counting.
+    local rawFor = function(item) return Prices.RawFor(item, 202) end
+    local pool = {}
+    local stockFn = function(id) return id == 35624 and 2 or 0 end -- 2x Eternal Earth (= 20 Crystallized Earth)
+    equal(Forecast.TakeStock(stockFn, pool, rawFor, 37701, 6), 6, "splits 1 Eternal Earth to satisfy 6 Crystallized")
+    equal(pool[35624], 1, "1 Eternal Earth left untouched")
+    equal(pool[37701], 4, "4 surplus Crystallized Earth retained for later steps")
+    equal(Forecast.TakeStock(stockFn, pool, rawFor, 37701, 14), 14, "remaining 4 surplus + 1 Eternal = 14 Crystallized")
+    equal(Forecast.TakeStock(stockFn, pool, rawFor, 37701, 1), 0, "exhausted stock yields 0 without double-counting")
+
+    realm.MoteAlt = nil
+    for name, profs in pairs(savedProfs) do if realm[name] then realm[name].professions = profs end end
+    startQueue({})
+    Storage.Invalidate()
+    PF.Game.Plan.Forget()
+end)
+
 function ListTests() return table.concat(order, "\n") end
 function RunTest(name) tests[name]() end

@@ -40,11 +40,19 @@ function skinSkillForLevel(lvl) {
   return lvl * 5;
 }
 
-export function readGathering(itemIds, gatherIcons, gatherRanks, miningRanks, goodsIds = new Set()) {
+export function readGathering(itemIds, gatherIcons, gatherRanks, miningRanks, goodsIds = new Set(), recipes = []) {
   const wanted = new Set(itemIds);
+  const reagentIds = new Set(recipes.flatMap((r) => r.reagents.map(([id]) => id)));
   const en = openLocale('enUS'), places = openPlaces();
   const lockDbc = new Dbc(en.read('DBFilesClient\\Lock.dbc'));
-  const skinnableIds = new Set(readTable('item_template', ['entry', 'class', 'subclass'])
+  const spellDbc = new Dbc(en.read('DBFilesClient\\Spell.dbc')), spellRow = spellDbc.index();
+  const iecDbc = new Dbc(en.read('DBFilesClient\\ItemExtendedCost.dbc')), iecRow = iecDbc.index();
+  const allItemRows = readTable('item_template', [
+    'entry', 'class', 'subclass', 'bonding', 'RequiredSkill', 'RequiredSkillRank',
+    'spellid_1', 'spelltrigger_1', 'spellcharges_1', 'spellcooldown_1', 'spellcategorycooldown_1',
+  ]);
+  const itemById = new Map(allItemRows.map((r) => [r.entry, r]));
+  const skinnableIds = new Set(allItemRows
     .filter((r) => r.class === 7 && (r.subclass === 6 || r.subclass === 11))
     .map((r) => r.entry));
 
@@ -259,16 +267,17 @@ export function readGathering(itemIds, gatherIcons, gatherRanks, miningRanks, go
     for (const z of zones) usedPlaces.add(z[0]);
   }
 
-  // 4. Milling & Prospecting (exact expected yield per 5 herbs/ores).
+  // 4. Milling & Prospecting (exact expected yield per 5 herbs/ores + required skill rank from item_template).
   const addProcess = (table, key) => {
     const bySrc = new Map();
     for (const r of readTable(table, LOOT)) { (bySrc.get(r.Entry) ?? bySrc.set(r.Entry, []).get(r.Entry)).push(r); }
     const byOut = new Map();
     for (const [src, rows] of bySrc) {
+      const reqSkill = Math.max(1, itemById.get(src)?.RequiredSkillRank || 1);
       for (const [prod, avg] of expectedYield(rows)) {
         if (avg < 0.02) continue;
         const list = byOut.get(prod) ?? [];
-        list.push([src, Math.round(avg * 100) / 100]);
+        list.push([src, Math.round(avg * 100) / 100, reqSkill]);
         byOut.set(prod, list);
       }
     }
@@ -281,6 +290,90 @@ export function readGathering(itemIds, gatherIcons, gatherRanks, miningRanks, go
   };
   addProcess('milling_loot_template', 'mill');
   addProcess('prospecting_loot_template', 'prosp');
+
+  // 4b. Variable-output single-reagent breakdown spells without cooldown (e.g. Enchanting Abyssal Shatter).
+  const spLootByEntry = new Map();
+  for (const r of readTable('spell_loot_template', LOOT)) {
+    (spLootByEntry.get(r.Entry) ?? spLootByEntry.set(r.Entry, []).get(r.Entry)).push(r);
+  }
+  for (const r of recipes) {
+    if (r.item || r.enchant || r.cooldown || r.reagents.length !== 1) continue;
+    const rows = spLootByEntry.get(r.id);
+    if (!rows) continue;
+    const [srcId, srcCnt] = r.reagents[0];
+    for (const [prod, avg] of expectedYield(rows)) {
+      if (avg < 0.02 || !reagentIds.has(prod)) continue;
+      const list = ensure(prod).shatter ?? [];
+      list.push([srcId, Math.round((avg / srcCnt) * 100) / 100, r.id]);
+      ensure(prod).shatter = list;
+      extraItems.add(srcId);
+    }
+  }
+
+  // 4c. Bag-usable right-click trade-good conversions (join & split, no skill/cooldown required) from Spell.dbc.
+  const conversions = new Map(); // targetItemID -> [ [srcItemID, srcCount, outCount], ... ]
+  for (const it of allItemRows) {
+    if (it.class !== 7 || it.bonding === 1 || it.RequiredSkill !== 0) continue;
+    if (!it.spellid_1 || it.spelltrigger_1 !== 0 || it.spellcharges_1 !== -1) continue;
+    if (it.spellcooldown_1 > 0 || it.spellcategorycooldown_1 > 0) continue;
+    const s = spellRow.get(it.spellid_1);
+    if (s === undefined || Math.max(spellDbc.uint(s, 29), spellDbc.uint(s, 30)) > 0) continue;
+    const slots = [0, 1, 2].filter((k) => spellDbc.uint(s, 71 + k) === 24 || spellDbc.uint(s, 71 + k) === 157);
+    if (slots.length !== 1) continue;
+    const k = slots[0], outItem = spellDbc.uint(s, 107 + k);
+    if (!outItem || outItem === it.entry || !reagentIds.has(outItem)) continue;
+    const min = Math.max(1, spellDbc.int(s, 80 + k) + 1), max = Math.max(1, spellDbc.int(s, 80 + k) + spellDbc.uint(s, 74 + k));
+    if (min !== max) continue;
+    let extra = 0, singleSource = true;
+    for (let idx = 0; idx < 8; idx++) {
+      const rid = spellDbc.int(s, 52 + idx);
+      if (rid > 0) {
+        if (rid !== it.entry) { singleSource = false; break; }
+        extra += spellDbc.uint(s, 60 + idx);
+      }
+    }
+    if (!singleSource) continue;
+    const list = conversions.get(outItem) ?? [];
+    list.push([it.entry, 1 + extra, min]);
+    conversions.set(outItem, list);
+    extraItems.add(it.entry);
+  }
+  for (const list of conversions.values()) list.sort((a, b) => a[0] - b[0]);
+
+  // 4d. Trade-good vendor exchanges (npc_vendor + ItemExtendedCost.dbc, non-BoP trade goods only).
+  const seenSwap = new Set();
+  for (const v of readTable('npc_vendor', ['entry', 'item', 'ExtendedCost'])) {
+    if (!v.ExtendedCost || !iecRow.has(v.ExtendedCost) || !reagentIds.has(v.item)) continue;
+    const sp = spawnsByNpc.get(v.entry);
+    if (!sp || !sp.length) continue;
+    const row = iecRow.get(v.ExtendedCost);
+    if (iecDbc.uint(row, 1) || iecDbc.uint(row, 2)) continue;
+    const reqs = [];
+    for (let k = 0; k < 5; k++) {
+      const rid = iecDbc.uint(row, 4 + k), rcnt = iecDbc.uint(row, 9 + k);
+      if (rid > 0 && rcnt > 0) reqs.push([rid, rcnt]);
+    }
+    if (reqs.length !== 1) continue;
+    const [srcId, srcCnt] = reqs[0];
+    const srcIt = itemById.get(srcId);
+    if (!srcIt || srcIt.class !== 7 || srcIt.bonding === 1) continue;
+    const key = `${v.item}:${srcId}:${srcCnt}`;
+    if (seenSwap.has(key)) continue;
+    seenSwap.add(key);
+    let zone = 0;
+    for (const s of sp) {
+      if (places.mapType(s.map) !== 0) continue;
+      const z = places.zoneAt(s.map, s.position_x, s.position_y, s.position_z);
+      if (z) { zone = z.zone; usedPlaces.add(zone); break; }
+    }
+    const list = ensure(v.item).swap ?? [];
+    list.push(zone ? [srcId, srcCnt, zone] : [srcId, srcCnt]);
+    ensure(v.item).swap = list;
+    extraItems.add(srcId);
+  }
+  for (const g of gather.values()) {
+    if (g.swap) g.swap.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  }
 
   // 5. Build 1-450 gathering levelling progressions for Mining (186), Herbalism (182), Skinning (393), Fishing (356).
   function buildNodeStages(kind, ranges) {
@@ -404,5 +497,5 @@ export function readGathering(itemIds, gatherIcons, gatherRanks, miningRanks, go
 
   en.close();
   places.close();
-  return { gather, gatherProfs, names, extraItems };
+  return { gather, conversions, gatherProfs, names, extraItems };
 }

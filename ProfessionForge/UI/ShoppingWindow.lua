@@ -156,6 +156,9 @@ local function create()
         local offer = window.offers[entry.item]
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
         local label = UI.ItemName(entry.item)
+        if entry.conv and entry.conv > 0 then
+            label = label .. UI.Paint(" (~" .. entry.conv .. ")", C.craft)
+        end
         if entry.altItems and #entry.altItems > 0 then
             label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
         end

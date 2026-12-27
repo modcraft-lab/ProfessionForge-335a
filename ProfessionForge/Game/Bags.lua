@@ -1,5 +1,6 @@
 local _, PF = ...
 local Core, Recipes, Craftable, Queue = PF.Core, PF.Engine.Recipes, PF.Engine.Craftable, PF.Engine.Queue
+local Gather = PF.Engine.Gather
 local TradeSkill, Storage = PF.Game.TradeSkill, PF.Game.Storage
 PF.Game.Bags = {}
 local Bags = PF.Game.Bags
@@ -76,9 +77,109 @@ function Bags.Amounts(item)
     }
 end
 
+-- Best character (own first, then highest-skill alt when altsCount is enabled) who has `line` at >= `minSkill`.
+-- When `skipOwn` is true (the current character's recipes for `line` are already scanned), skips `own` so an
+-- explicitly unlearned recipe on this character is never assumed available.
+local function bestProfHolder(line, minSkill, skipOwn)
+    local alts = Core.Option("altsCount")
+    for _, who in ipairs(Storage.WhoHasProfession(line, minSkill)) do
+        if who.own then
+            if not skipOwn then return who end
+        elseif alts then
+            return who
+        end
+    end
+    return nil
+end
+
+-- Executable 1-source conversions into `item` outside own learned TradeSkill recipes:
+-- bag joins/splits (anyone) + auto/trainer single-reagent conversions an alt (or unopened own profession) can perform.
+function Bags.ConversionsFor(item)
+    local out, seenSrc = {}, {}
+    for _, c in ipairs(Gather.BagConversions(item)) do
+        seenSrc[c[1]] = true
+        table.insert(out, {
+            kind = c[2] > c[3] and "join" or "split",
+            src = c[1], need = c[2], made = c[3],
+        })
+    end
+    for _, c in ipairs(Gather.RecipeConversions(item)) do
+        if not seenSrc[c.src] and not TradeSkill.Knows(c.recipe) and c.trainer then
+            local who = bestProfHolder(c.line, c.skill, TradeSkill.State(c.line) ~= nil)
+            if who then
+                seenSrc[c.src] = true
+                table.insert(out, {
+                    kind = "prof", src = c.src, need = c.need, made = c.minMade,
+                    recipe = c.recipe, line = c.line, skill = c.skill,
+                    who = who.name, whoOwn = who.own,
+                })
+            end
+        end
+    end
+    return out
+end
+
+-- Stock of raw/whole items currently owned across bags, bank, alts and synced accounts that can be converted into `item`.
+-- When `physical` is true, ignores queue reservations (for Levelling); otherwise uses free stock (for Craft).
+-- Also reports `locked` entries when the player holds convertible items whose required profession/skill nobody has yet.
+function Bags.ConvertibleStock(item, physical)
+    local entries, locked, seenSrc = {}, {}, {}
+    local bagsY, nearY, localY, allY = 0, 0, 0, 0
+    local function inspect(entry, isLocked)
+        if seenSrc[entry.src] then return end
+        local am = physical and Bags.PhysicalAmounts(entry.src) or Bags.Amounts(entry.src)
+        local near = am.bags + am.bank
+        local loc = near + am.others
+        local total = loc + am.remote
+        if total <= 0 then return end
+        seenSrc[entry.src] = true
+        local runs = math.floor(total / entry.need)
+        local yield = runs * entry.made
+        entry.haveSrc, entry.yield, entry.amounts = total, yield, am
+        if isLocked then
+            if yield > 0 then table.insert(locked, entry) end
+            return
+        end
+        table.insert(entries, entry)
+        bagsY = bagsY + math.floor(am.bags / entry.need) * entry.made
+        nearY = nearY + math.floor(near / entry.need) * entry.made
+        localY = localY + math.floor(loc / entry.need) * entry.made
+        allY = allY + yield
+    end
+    for _, c in ipairs(Gather.BagConversions(item)) do
+        inspect({ kind = c[2] > c[3] and "join" or "split", src = c[1], need = c[2], made = c[3] }, false)
+    end
+    for _, c in ipairs(Gather.RecipeConversions(item)) do
+        if TradeSkill.Knows(c.recipe) then
+            inspect({
+                kind = "own", src = c.src, need = c.need, made = c.minMade,
+                recipe = c.recipe, line = c.line, skill = c.skill, whoOwn = true,
+            }, false)
+        else
+            local who = c.trainer and bestProfHolder(c.line, c.skill, TradeSkill.State(c.line) ~= nil) or nil
+            if who then
+                inspect({
+                    kind = "prof", src = c.src, need = c.need, made = c.minMade,
+                    recipe = c.recipe, line = c.line, skill = c.skill,
+                    who = who.name, whoOwn = who.own,
+                }, false)
+            elseif c.trainer then
+                inspect({
+                    kind = "locked", src = c.src, need = c.need, made = c.minMade,
+                    recipe = c.recipe, line = c.line, skill = c.skill,
+                }, true)
+            end
+        end
+    end
+    return {
+        total = allY, bags = bagsY, near = nearY, localAll = localY,
+        entries = entries, locked = locked,
+    }
+end
+
 -- How many times a recipe can be made from the free stock in bags, and how many more every further place adds.
 -- vendor: more when the rest is bought from merchants, math.huge when they sell everything.
--- craft: more when missing reagents are crafted first by the character's own recipes.
+-- craft: more when missing reagents are crafted, joined/split in bags, or converted by an accessible profession first.
 local function more(than, before) return than == before and 0 or than - before end -- endless minus endless is not a number
 function Bags.Sources(recipe)
     local s = free()
@@ -87,7 +188,7 @@ function Bags.Sources(recipe)
     local localAll = Craftable.Direct(recipe, s.localAll)
     local all = Craftable.Direct(recipe, s.all)
     local bought = Craftable.Direct(recipe, s.merchants)
-    local deep = Core.Option("craftReagents") and Craftable.Deep(recipe, s.merchants, TradeSkill.Knows) or bought
+    local deep = Core.Option("craftReagents") and Craftable.Deep(recipe, s.merchants, TradeSkill.Knows, Bags.ConversionsFor) or bought
     local physical = now == 0 and next(s.reserved) and Craftable.Direct(recipe, Bags.Count) or now
     return {
         bags = now, bank = bank - now, others = localAll - bank, remote = all - localAll,
@@ -114,13 +215,13 @@ local function orderedPlaces(flags, includeBags, includeVendor)
     return out
 end
 
--- Detailed explanation of what vendor items must be bought, what intermediates must be crafted first,
+-- Detailed explanation of what vendor items must be bought, what intermediates or conversions must be done first,
 -- and which storage places (Bank / Others / Acc.) hold the remaining or raw materials.
 -- Called only for the hovered tooltip and selected recipe card (zero cost in list rendering).
 function Bags.Breakdown(recipe)
     local s, sources = free(), Bags.Sources(recipe)
-    local buy, vendorFlags, craftRecipes, craftFlags, rawItems = {}, {}, {}, {}, {}
-    local buySeen, craftSeen, rawSeen = {}, {}, {}
+    local buy, vendorFlags, craftRecipes, conversions, craftFlags, rawItems = {}, {}, {}, {}, {}, {}
+    local buySeen, craftSeen, convSeen, rawSeen = {}, {}, {}, {}
 
     if sources.vendor > 0 then
         local bought = Craftable.Direct(recipe, s.merchants)
@@ -143,21 +244,40 @@ function Bags.Breakdown(recipe)
     if sources.craft > 0 then
         local steps = {}
         local target = math.min(sources.total, 999)
-        Craftable.Spend(recipe, target, Craftable.Stock(s.merchants), TradeSkill.Knows, steps)
+        Craftable.Spend(recipe, target, Craftable.Stock(s.merchants), TradeSkill.Knows, steps, nil, Bags.ConversionsFor)
         local produced, rawNeed = {}, {}
         for _, step in ipairs(steps) do
-            if not craftSeen[step.recipe] then
-                craftSeen[step.recipe] = true
-                table.insert(craftRecipes, step.recipe)
+            if step.recipe then
+                if not craftSeen[step.recipe] then
+                    craftSeen[step.recipe] = true
+                    table.insert(craftRecipes, step.recipe)
+                end
+                local prod = Recipes.Product(step.recipe)
+                if prod then produced[prod] = true end
+            elseif step.conv then
+                local c = step.conv
+                local key = c.kind .. ":" .. c.src .. ":" .. step.target
+                if not convSeen[key] then
+                    convSeen[key] = true
+                    table.insert(conversions, {
+                        kind = c.kind, src = c.src, target = step.target,
+                        need = c.need, made = c.made,
+                        recipe = c.recipe, line = c.line, skill = c.skill,
+                        who = c.who, whoOwn = c.whoOwn,
+                    })
+                end
+                produced[step.target] = true
             end
-            local prod = Recipes.Product(step.recipe)
-            if prod then produced[prod] = true end
         end
         local function addNeed(reag, amount)
             if not produced[reag] then rawNeed[reag] = (rawNeed[reag] or 0) + amount end
         end
         for _, step in ipairs(steps) do
-            for reag, need in Recipes.Reagents(step.recipe) do addNeed(reag, need * step.count) end
+            if step.recipe then
+                for reag, need in Recipes.Reagents(step.recipe) do addNeed(reag, need * step.count) end
+            elseif step.conv then
+                addNeed(step.conv.src, step.conv.need * step.count)
+            end
         end
         local extra = math.min(sources.craft, 999)
         for reag, need in Recipes.Reagents(recipe) do addNeed(reag, need * extra) end
@@ -185,6 +305,7 @@ function Bags.Breakdown(recipe)
         buy = buy,
         vendorPlaces = orderedPlaces(vendorFlags, false, false),
         craftRecipes = craftRecipes,
+        conversions = conversions,
         craftPlaces = orderedPlaces(craftFlags, false, true),
         rawItems = rawItems,
     }
