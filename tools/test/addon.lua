@@ -564,44 +564,58 @@ test("the longest recipes fit above the buttons", function()
         end
     end
 
-    -- RecipeDetails clips info + reagents + holders inside a ScrollFrame above the hint and craft status:
-    -- on 5-reagent recipes with many alts, all holders stay intact, the scrollbar activates, and mouse wheel scrolls cleanly.
+    -- RecipeDetails uses compact muted-label metadata lines and line-by-line fitting for holders:
+    -- 3 alts + hint fit cleanly on Armored Titanium Goggles (56480); 8 alts truncate cleanly with a full hover tooltip.
     local ENG, GOGGLES = 202, 56480 -- Armored Titanium Goggles (5 reagents, tools + anvil + req lvl 72)
     local realm = ProfessionForgeDB.characters.Realm
     local savedTrade = Client.trade
     local engKey = "spell" .. PF.Data.professions[ENG][1]
     local savedEng = Client.learned[engKey]
-    local manyAlts = { "AltA", "AltB", "AltC", "AltD", "AltE", "AltF", "AltG", "AltH" }
     local gItems = {}
     for item in Recipes.Reagents(GOGGLES) do table.insert(gItems, item) end
-    for i, who in ipairs(manyAlts) do
-        realm[who] = {
-            faction = Client.side, remote = i > 4,
-            items = { [gItems[(i - 1) % #gItems + 1]] = 10 + i, [gItems[i % #gItems + 1]] = 20 + i },
-            mail = {}, professions = {}, seen = time(),
-        }
+    local function setAlts(names)
+        for i, who in ipairs(names) do
+            realm[who] = {
+                faction = Client.side, remote = i > 4,
+                items = { [gItems[(i - 1) % #gItems + 1]] = 10 + i, [gItems[i % #gItems + 1]] = 20 + i },
+                mail = {}, professions = {}, seen = time(),
+            }
+        end
+        PF.Game.Storage.Invalidate()
     end
     Client.learned[engKey] = "Engineering"
     Client.trade = { line = ENG, rank = 445, max = 450, recipes = { GOGGLES } }
     Client.Fire("TRADE_SKILL_SHOW")
-    PF.Game.Storage.Invalidate()
+
+    local fewAlts = { "AltA", "AltB", "AltC" }
+    setAlts(fewAlts)
     PF.UI.OpenProfession(ENG, GOGGLES)
-    local detailsView
+    local holders, hint, hoverBox
     for _, f in ipairs(Client.frames) do
-        if f.holders and f.hint and f.scroll and f.scrollBar then detailsView = f; break end
+        if f.holders and f.hint and f.reagents then holders, hint = f.holders, f.hint end
     end
-    assert(detailsView and detailsView.holders.shown, "holders block is visible inside RecipeDetails scroll area")
-    assert(detailsView.holders.text:find("AltH", 1, true), "all 8 alts remain listed without truncation")
-    assert(detailsView.scrollBar.shown, "scrollbar appears when info + reagents + holders exceed viewport height")
-    local _, sBottom = Client.Rect(detailsView.scroll)
+    for _, f in ipairs(Client.frames) do
+        if f.points and f.points.TOPLEFT and f.points.TOPLEFT[1] == holders and f.scripts and f.scripts.OnEnter then
+            hoverBox = f
+        end
+    end
+    assert(holders and holders.shown and holders.text:find("AltC", 1, true), "3 alts fit cleanly on 5-reagent recipe")
+    assert(hint and hint.text ~= "", "click-reagent hint also fits below 3 alts")
+    local _, hBottom = Client.Rect(holders)
+    local _, _, _, hintTop = Client.Rect(hint)
+    assert(hBottom >= hintTop, "3 alts never overlap click-reagent hint")
+
+    local manyAlts = { "AltA", "AltB", "AltC", "AltD", "AltE", "AltF", "AltG", "AltH" }
+    setAlts(manyAlts)
+    PF.UI.OpenProfession(ENG, GOGGLES)
+    local _, hBottomMany = Client.Rect(holders)
     local _, _, _, sliderTop = Client.Rect(slider)
-    assert(sBottom >= sliderTop + 14, "ScrollFrame clips strictly above craft status and slider: " .. sBottom .. " vs " .. sliderTop)
-    if detailsView.hint.text ~= "" then
-        local _, _, _, hintTop = Client.Rect(detailsView.hint)
-        assert(sBottom >= hintTop, "ScrollFrame stays strictly above click-reagent hint")
+    assert(hBottomMany >= sliderTop + 14, "8 alts stay strictly above craft status and slider")
+    if hoverBox and hoverBox.shown then
+        hoverBox.scripts.OnEnter(hoverBox)
+        local tip = table.concat(Client.tooltip.lines or {}, "\n")
+        assert(tip:find("AltH", 1, true), "hovering truncated holders reveals all 8 alts in tooltip")
     end
-    detailsView.scroll.scripts.OnMouseWheel(detailsView.scroll, -1)
-    assert(detailsView.scroll:GetVerticalScroll() > 0, "mouse wheel scrolls RecipeDetails down")
     for _, who in ipairs(manyAlts) do realm[who] = nil end
     Client.learned[engKey] = savedEng
     Client.trade = savedTrade
