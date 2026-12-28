@@ -520,7 +520,7 @@ test("the mail and other characters", function()
     local function slot(line, i) return tostring(line.cells[i].text) end
     local reagent
     for _, f in ipairs(Client.frames) do if f.item == COPPER_BAR and f.shown and rawget(f, "cells") then reagent = f end end
-    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3) .. " " .. slot(reagent, 4), "1 3 10 8 -")
+    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3) .. " " .. slot(reagent, 4) .. " " .. slot(reagent, 5), "1 3 10 8 - 100")
 
     slash("forget Nobody")
     assert(not Storage.Forget("Hero"), "not the character that is played")
@@ -5398,14 +5398,15 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     assert(titanTip:find(PF.L["Total: +%d"]:format(46), 1, true), "From raw header shows consolidated +46 total")
     assert(smeltPos and xmutePos and smeltPos < xmutePos, "Rendered tooltip lists own Smelt before alt Transmute")
     assert(titanTip:find(PF.UI.ItemName(36913) .. " x49", 1, true), "Material line shows Saronite Bar x49 separately")
-    -- ReagentTable shows human-readable "(+46 from raw)" instead of cryptic "(~46)" on Titansteel Bar (55208).
+    -- ReagentTable shows convertible stock in its dedicated Raw column (cells[5]) while keeping the reagent name clean.
     local rt = PF.UI.ReagentTable(UIParent, function() end)
     rt:Set(55208, 1, Bags.Sources(55208))
-    local foundRawLabel = false
+    local titanRow
     for _, f in ipairs(Client.frames) do
-        if type(f.text) == "string" and f.text:find(PF.L["(+%d from raw)"]:format(46), 1, true) then foundRawLabel = true; break end
+        if f.item == 41163 and rawget(f, "cells") and f.cells[5] then titanRow = f end
     end
-    assert(foundRawLabel, "ReagentTable displays clear (+46 from raw) label")
+    assert(titanRow and tostring(titanRow.cells[5].text) == "46", "ReagentTable displays 46 in dedicated Raw column")
+    assert(not titanRow.name.text:find("46", 1, true), "ReagentTable keeps reagent name clean without 3rd-line suffix")
     wipe(Client.bank)
     Client.Fire("PLAYERBANKSLOTS_CHANGED")
     Client.Wait(0.3)

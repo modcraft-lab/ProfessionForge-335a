@@ -3,22 +3,26 @@ local UI, L, Locales, Recipes, Bags = PF.UI, PF.L, PF.Locales, PF.Engine.Recipes
 local C, G = UI.colors, UI.grid
 
 local MAX_REAGENTS = 8
-local CELL, ROW = 40, 30
-local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3], UI.sources[4] }
+local ROW = 30
+local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3], UI.sources[4], UI.sources[6] }
+local COL_W = { [0] = 36, 34, 30, 38, 28, 34 }
+local COL_TOTAL = 200 -- sum of COL_W[0..5], keeping nameWidth identical while adding the Raw column
 
--- Even columns: the reagent, how many are needed, and how many are in the bags, in the bank and elsewhere.
+-- Even columns: the reagent, how many are needed, and how many are in the bags, bank, elsewhere, or convertible from raw.
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked.
 function UI.ReagentTable(parent, onOpen)
     local grid = CreateFrame("Frame", nil, parent)
     grid:SetWidth(G.inner)
-    local nameWidth = G.inner - CELL * (#PLACES + 1)
+    local nameWidth = G.inner - COL_TOTAL
 
     local function cells(owner, font)
-        local out = {}
+        local out, x = {}, nameWidth
         for i = 0, #PLACES do
+            local w = COL_W[i]
             out[i] = UI.Text(owner, font, C.muted, "CENTER")
-            out[i]:SetWidth(CELL)
-            out[i]:SetPoint("LEFT", nameWidth + i * CELL, 0)
+            out[i]:SetWidth(w)
+            out[i]:SetPoint("LEFT", x, 0)
+            x = x + w
         end
         return out
     end
@@ -48,12 +52,12 @@ function UI.ReagentTable(parent, onOpen)
         row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
         row:GetHighlightTexture():SetVertexColor(1, 0.8, 0.3, 0.10)
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetWidth(22)
-        row.icon:SetHeight(22)
+        row.icon:SetWidth(20)
+        row.icon:SetHeight(20)
         row.icon:SetPoint("LEFT", 2, 0)
-        row.name = UI.Lines(row, nameWidth - 34) -- a long name takes two lines; a set height would cut it instead
+        row.name = UI.Lines(row, nameWidth - 29) -- a long name takes two lines; a set height would cut it instead
         row.name:SetSpacing(0)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
         row.cells = cells(row)
         row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.item) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -73,7 +77,7 @@ function UI.ReagentTable(parent, onOpen)
         foot.name:SetText(L["Enough for"])
         for i, place in ipairs(PLACES) do
             local amount = amounts[place.key]
-            head.cells[i]:SetText(L[place.name])
+            head.cells[i]:SetText(L[place.key == "craft" and "Raw" or place.name])
             head.cells[i]:SetTextColor(unpack(place.color))
             foot.cells[i]:SetText((i == 1 or amount > 0) and UI.SourceAmount(place.key, amount) or "-")
             foot.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
@@ -84,25 +88,33 @@ function UI.ReagentTable(parent, onOpen)
             used = used + 1
             local row, have, sum = rows[used], Bags.Amounts(item), 0
             local color -- of the needed amount: the nearest place that completes it
-            for i, place in ipairs(PLACES) do
+            for i = 1, 4 do
+                local place = PLACES[i]
                 local amount = have[place.key]
                 sum = sum + amount
                 if not color and sum >= need * times then color = place.color end
                 row.cells[i]:SetText(amount > 0 and amount or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
             end
-            local convTotal = 0
-            if not color and not Bags.Sold(item) then
-                local conv = Bags.ConvertibleStock(item, false)
-                convTotal = conv.total
-                if sum + convTotal >= need * times then color = C.craft end
+            local rawAmt = 0
+            if not Bags.Sold(item) then
+                rawAmt = Bags.ConvertibleStock(item, false).total
+                if rawAmt == 0 then
+                    local maker = Recipes.Maker(item, PF.Game.TradeSkill.Knows, true)
+                    if maker then
+                        local ms = Bags.Sources(maker)
+                        local ownMake = ms.bags + ms.bank + ms.others + ms.remote + ms.craft
+                        if ownMake > 0 then rawAmt = ownMake * (Recipes.Made(maker) or 1) end
+                    end
+                end
             end
+            if not color and rawAmt > 0 and sum + rawAmt >= need * times then color = C.craft end
+            row.cells[5]:SetText(rawAmt > 0 and (rawAmt > 999 and (math.floor(rawAmt / 1000) .. "k") or rawAmt) or "-")
+            row.cells[5]:SetTextColor(unpack(rawAmt > 0 and C.craft or C.muted))
             color = color or Bags.Sold(item) and C.vendor or C.short
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
-            local name = UI.ItemName(item)
-            if convTotal > 0 then name = name .. " " .. UI.Paint(L["(+%d from raw)"]:format(convTotal), C.craft) end
-            row.name:SetText(name)
+            row.name:SetText(UI.ItemName(item))
             row.cells[0]:SetText(need * times)
             row.cells[0]:SetTextColor(unpack(color))
             makeable = makeable or Recipes.Maker(item) ~= nil
