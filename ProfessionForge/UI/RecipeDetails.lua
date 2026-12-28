@@ -284,90 +284,95 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     view.status = UI.Text(view, nil, C.muted)
     view.status:SetPoint("TOPLEFT", view.name, "BOTTOMLEFT", 0, -6)
 
-    view.info = UI.Lines(view, G.inner - 8)
-    view.info:SetPoint("TOPLEFT", G.margin + 4, -64)
+    local scroll = CreateFrame("ScrollFrame", nil, view)
+    scroll:SetPoint("TOPLEFT", G.margin, -64)
+    scroll:SetPoint("BOTTOMRIGHT", -G.margin, G.status + G.raise + 36)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetWidth(G.inner)
+    content:SetHeight(1)
+    scroll:SetScrollChild(content)
+
+    local scrollBar = CreateFrame("Slider", nil, view)
+    scrollBar:SetWidth(8)
+    scrollBar:SetOrientation("VERTICAL")
+    scrollBar:SetMinMaxValues(0, 0)
+    scrollBar:SetValueStep(1)
+    scrollBar:SetValue(0)
+    scrollBar:SetThumbTexture("Interface\\Buttons\\WHITE8X8")
+    scrollBar:GetThumbTexture():SetVertexColor(unpack(C.buttonEdge))
+    scrollBar:GetThumbTexture():SetWidth(6)
+    scrollBar:GetThumbTexture():SetHeight(40)
+    scrollBar:SetScript("OnValueChanged", function(_, value)
+        scroll:SetVerticalScroll(math.floor(value + 0.5))
+    end)
+    scrollBar:Hide()
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        if scrollBar:IsShown() then scrollBar:SetValue(scrollBar:GetValue() - delta * 28) end
+    end)
+    view.scroll, view.scrollBar = scroll, scrollBar
+
+    view.info = UI.Lines(content, G.inner - 8)
+    view.info:SetPoint("TOPLEFT", 4, 0)
     view.info:SetSpacing(4)
 
-    view.reagents = UI.ReagentTable(view, onOpen)
+    view.reagents = UI.ReagentTable(content, onOpen)
     view.reagents:SetPoint("TOPLEFT", view.info, "BOTTOMLEFT", -4, -8)
-    view.holders = UI.Lines(view, G.inner - 8, nil, C.others)
+    view.holders = UI.Lines(content, G.inner - 8, nil, C.others)
     view.holders:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 4, -8)
     view.holders:SetSpacing(2)
-    local holdersBox = CreateFrame("Frame", nil, view)
-    holdersBox:SetAllPoints(view.holders)
-    holdersBox:EnableMouse(true)
-    local holderTipHead, holderTipLines, holderTruncated
-    holdersBox:SetScript("OnEnter", function(self)
-        if not holderTruncated or not holderTipLines or #holderTipLines == 0 then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(holderTipHead, unpack(C.title))
-        for _, entry in ipairs(holderTipLines) do
-            local r, g, b = unpack(entry.remote and C.remote or C.others)
-            GameTooltip:AddLine(entry.text, r, g, b, true)
-        end
-        GameTooltip:Show()
-    end)
-    holdersBox:SetScript("OnLeave", hideTooltip)
-    holdersBox:Hide()
+
     view.hint = UI.Text(view, nil, C.muted)
-    view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + G.raise + 34)
+    view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + G.raise + 20)
     local sources, craft
-    local lastInfoTop, lastToLearn, lastMakeable = 64, false, false
-    local function fitBottom()
-        if not recipe or lastToLearn then
-            view.holders:SetText(""); view.holders:Hide(); holdersBox:Hide()
-            view.hint:SetText("")
-            return
-        end
-        local statusH = craft:StatusHeight()
-        local bottomFloor = G.status + G.raise + (statusH > 0 and (statusH + 6) or 4)
+    local lastInfoTop, lastToLearn, lastMakeable, hasHolders = 64, false, false, false
+    local function layoutBody(resetScroll)
+        if not recipe then return end
         local panelH = view:GetHeight()
         if not panelH or panelH < 200 then panelH = 548 end
         local infoH = math.max(14, view.info:GetHeight())
-        local usedTop = lastInfoTop + infoH + 8 + view.reagents:GetHeight() + 8
-        local availH = panelH - usedTop - bottomFloor
-        local hintText = lastMakeable and L["Click a reagent to see how it is made."] or ""
-        view.hint:ClearAllPoints()
-        view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, bottomFloor)
+        local reagentsH = view.reagents:GetHeight()
+        local holdersH = hasHolders and math.max(14, view.holders:GetHeight()) or 0
+        local contentH = infoH + 8 + reagentsH + (holdersH > 0 and (8 + holdersH + 4) or 0)
+        content:SetWidth(G.inner)
+        content:SetHeight(math.max(1, contentH))
+        scroll:UpdateScrollChildRect()
 
-        holderTruncated = false
-        if not holderTipLines or #holderTipLines == 0 or availH < 14 then
-            view.holders:SetText(""); view.holders:Hide(); holdersBox:Hide()
-            view.hint:SetText(availH >= 16 and hintText or "")
-            return
-        end
-        local painted = {}
-        for i, entry in ipairs(holderTipLines) do
-            painted[i] = UI.Paint(entry.text, entry.remote and C.remote or C.others)
-        end
-        local headLine = UI.Paint(holderTipHead, C.title)
-        view.holders:Show()
-        view.holders:SetText(headLine .. "\n" .. table.concat(painted, "\n"))
-        local fullH = view.holders:GetHeight()
-        if fullH <= availH then
-            holdersBox:Hide()
-            view.hint:SetText((availH - fullH) >= 18 and hintText or "")
-            return
-        end
-        view.hint:SetText("")
-        holderTruncated = true
-        for k = #painted - 1, 1, -1 do
-            local slice = { headLine }
-            for i = 1, k do table.insert(slice, painted[i]) end
-            table.insert(slice, UI.Paint(L["and %d more (hover)"]:format(#painted - k), C.muted))
-            view.holders:SetText(table.concat(slice, "\n"))
-            if view.holders:GetHeight() <= availH then
-                holdersBox:Show()
-                return
-            end
-        end
-        view.holders:SetText(headLine .. " " .. UI.Paint(L["%d characters (hover)"]:format(#painted), C.muted))
-        if view.holders:GetHeight() <= availH then
-            holdersBox:Show()
+        local viewH
+        scroll:ClearAllPoints()
+        scrollBar:ClearAllPoints()
+        if lastToLearn then
+            view.hint:SetText("")
+            local maxH = math.max(80, panelH - lastInfoTop - 96)
+            viewH = math.min(contentH, maxH)
+            local whereBottom = math.max(96, panelH - lastInfoTop - viewH)
+            scroll:SetPoint("TOPLEFT", G.margin, -lastInfoTop)
+            scroll:SetPoint("BOTTOMRIGHT", -G.margin, whereBottom)
+            scrollBar:SetPoint("TOPRIGHT", -1, -lastInfoTop)
+            scrollBar:SetPoint("BOTTOMRIGHT", -1, whereBottom)
+            view.where:ClearAllPoints()
+            view.where:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -6)
+            view.where:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
         else
-            holderTruncated = false
-            view.holders:SetText(""); view.holders:Hide(); holdersBox:Hide()
+            local statusH = craft:StatusHeight()
+            local hintBottom = G.status + G.raise + (statusH > 0 and (statusH + 4) or 2)
+            view.hint:ClearAllPoints()
+            view.hint:SetPoint("BOTTOMLEFT", G.margin + 4, hintBottom)
+            view.hint:SetText(lastMakeable and L["Click a reagent to see how it is made."] or "")
+            local scrollBottom = hintBottom + (lastMakeable and 18 or 2)
+            scroll:SetPoint("TOPLEFT", G.margin, -lastInfoTop)
+            scroll:SetPoint("BOTTOMRIGHT", -G.margin, scrollBottom)
+            scrollBar:SetPoint("TOPRIGHT", -1, -lastInfoTop)
+            scrollBar:SetPoint("BOTTOMRIGHT", -1, scrollBottom)
+            viewH = math.max(40, panelH - lastInfoTop - scrollBottom)
         end
+
+        local maxScroll = math.max(0, math.ceil(contentH - viewH))
+        scrollBar:SetMinMaxValues(0, maxScroll)
+        local nextPos = resetScroll and 0 or math.min(scrollBar:GetValue(), maxScroll)
+        scrollBar:SetValue(nextPos)
+        scroll:SetVerticalScroll(math.floor(nextPos + 0.5))
+        UI.Toggle(scrollBar, maxScroll > 0)
     end
     local function showReagents(amount)
         if recipe then return view.reagents:Set(recipe, math.max(1, amount), sources) end
@@ -378,8 +383,12 @@ function UI.RecipeDetails(parent, onOpen, onStar)
 
     -- A recipe still to learn shows where to get it in place of the crafting controls.
     view.where = UI.WhereToLearn(view)
-    view.where:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 0, -6)
+    view.where:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -6)
     view.where:SetPoint("BOTTOMRIGHT", -G.margin, G.margin)
+
+    scroll:SetScript("OnSizeChanged", function()
+        if not UI._moving and recipe then layoutBody(false) end
+    end)
 
     -- Keeps the recipe name clear of the Back button when it sits to the left of the star.
     function view:SetBack(shown)
@@ -387,13 +396,13 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         if recipe then
             local below = 10 + self.name:GetHeight() + (self.status:GetText() ~= "" and 6 + self.status:GetHeight() or 0)
             lastInfoTop = math.max(64, below + 10)
-            self.info:SetPoint("TOPLEFT", G.margin + 4, -lastInfoTop)
-            fitBottom()
+            layoutBody(false)
         end
     end
 
     -- known: true, false, or nil when the profession was never opened.
     function view:SetRecipe(id, known)
+        local changed = id ~= recipe
         recipe, sources = id, PF.Game.Bags.Sources(id)
         UI.SetIcon(self.icon.icon, Recipes.Icon(id))
         self.name:SetText((Locales.Name("recipes", id)))
@@ -406,23 +415,15 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         self.status:SetText(not learned and L["Profession not learned"] or toLearn and L["Not learned"] or "")
         local below = 10 + self.name:GetHeight() + (self.status:GetText() ~= "" and 6 + self.status:GetHeight() or 0)
         lastInfoTop = math.max(64, below + 10)
-        self.info:SetPoint("TOPLEFT", G.margin + 4, -lastInfoTop)
 
-        local skillLine = string.format("%s:  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", L["Skill levels"], Recipes.Thresholds(id))
-        local level = Recipes.RequiredLevel(id) or 0
-        if level > 1 then skillLine = skillLine .. "   |cff8c8c8c·|r  " .. L["Requires level: %d"]:format(level) end
-        local lines = { skillLine }
+        local lines = { string.format("%s:  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", L["Skill levels"], Recipes.Thresholds(id)) }
         local min, max = Recipes.Made(id)
         if max > 1 then table.insert(lines, L["Makes: %s"]:format(min == max and max or min .. "-" .. max)) end
         local focus, tools, cooldown = Recipes.Focus(id), requirements(id), Recipes.Cooldown(id)
-        local focusName = focus and Locales.Name("focuses", focus) or nil
-        if tools ~= "" and focusName then
-            table.insert(lines, L["Requires: %s"]:format(tools .. ", " .. focusName))
-        elseif tools ~= "" then
-            table.insert(lines, L["Requires: %s"]:format(tools))
-        elseif focusName then
-            table.insert(lines, L["Requires: %s"]:format(focusName))
-        end
+        if tools ~= "" then table.insert(lines, L["Requires: %s"]:format(tools)) end
+        if focus then table.insert(lines, L["Requires: %s"]:format((Locales.Name("focuses", focus)))) end
+        local level = Recipes.RequiredLevel(id) or 0
+        if level > 1 then table.insert(lines, L["Requires level: %d"]:format(level)) end
         local cdState = not toLearn and PF.Game.Cooldowns.ForRecipe(id) or nil
         if cdState and not cdState.ready then
             table.insert(lines, UI.Paint(L["On cooldown: %s"]:format(SecondsToTime(cdState.remaining)), C.vendor))
@@ -471,13 +472,23 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         if toLearn then self.where:SetRecipe(id) end
         lastToLearn = toLearn
         lastMakeable = showReagents(toLearn and 1 or craft:Amount())
-        holderTipLines = not toLearn and UI.RecipeHolderLines(id, 12, detail and detail.rawItems) or {}
-        local hasLocal, hasRemote = false, false
-        for _, entry in ipairs(holderTipLines) do
-            if entry.remote then hasRemote = true else hasLocal = true end
+        local holderLines = not toLearn and UI.RecipeHolderLines(id, 12, detail and detail.rawItems) or {}
+        if #holderLines > 0 then
+            local painted, hasLocal, hasRemote = {}, false, false
+            for _, entry in ipairs(holderLines) do
+                if entry.remote then hasRemote = true else hasLocal = true end
+                table.insert(painted, UI.Paint(entry.text, entry.remote and C.remote or C.others))
+            end
+            local head = (hasRemote and not hasLocal) and L["On another account:"] or L["With others:"]
+            self.holders:SetText(UI.Paint(head, C.title) .. "\n" .. table.concat(painted, "\n"))
+            self.holders:Show()
+            hasHolders = true
+        else
+            self.holders:SetText("")
+            self.holders:Hide()
+            hasHolders = false
         end
-        holderTipHead = (hasRemote and not hasLocal) and L["On another account:"] or L["With others:"]
-        fitBottom()
+        layoutBody(changed)
     end
     return view
 end

@@ -564,9 +564,9 @@ test("the longest recipes fit above the buttons", function()
         end
     end
 
-    -- RecipeDetails holders block never overlaps the hint or craft status even on 5-reagent recipes with many alts;
-    -- overflow truncates with a hover tooltip listing every character.
-    local ENG, GOGGLES = 202, 56473 -- Armored Titanium Goggles (5 reagents, tools + anvil + req lvl 72)
+    -- RecipeDetails clips info + reagents + holders inside a ScrollFrame above the hint and craft status:
+    -- on 5-reagent recipes with many alts, all holders stay intact, the scrollbar activates, and mouse wheel scrolls cleanly.
+    local ENG, GOGGLES = 202, 56480 -- Armored Titanium Goggles (5 reagents, tools + anvil + req lvl 72)
     local realm = ProfessionForgeDB.characters.Realm
     local savedTrade = Client.trade
     local engKey = "spell" .. PF.Data.professions[ENG][1]
@@ -586,30 +586,22 @@ test("the longest recipes fit above the buttons", function()
     Client.Fire("TRADE_SKILL_SHOW")
     PF.Game.Storage.Invalidate()
     PF.UI.OpenProfession(ENG, GOGGLES)
-    local holders, hint, hoverBox
+    local detailsView
     for _, f in ipairs(Client.frames) do
-        if f.holders and f.hint and f.reagents then
-            holders, hint = f.holders, f.hint
-        end
+        if f.holders and f.hint and f.scroll and f.scrollBar then detailsView = f; break end
     end
-    for _, f in ipairs(Client.frames) do
-        if f.points and f.points.TOPLEFT and f.points.TOPLEFT[1] == holders and f.scripts and f.scripts.OnEnter then
-            hoverBox = f
-        end
-    end
-    assert(holders and holders.shown, "holders block is visible on 5-reagent recipe")
-    local _, hBottom = Client.Rect(holders)
+    assert(detailsView and detailsView.holders.shown, "holders block is visible inside RecipeDetails scroll area")
+    assert(detailsView.holders.text:find("AltH", 1, true), "all 8 alts remain listed without truncation")
+    assert(detailsView.scrollBar.shown, "scrollbar appears when info + reagents + holders exceed viewport height")
+    local _, sBottom = Client.Rect(detailsView.scroll)
     local _, _, _, sliderTop = Client.Rect(slider)
-    assert(hBottom >= sliderTop + 14, "holders block stays above craft status and slider: " .. hBottom .. " vs " .. sliderTop)
-    if hint and hint.text ~= "" then
-        local _, _, _, hintTop = Client.Rect(hint)
-        assert(hBottom >= hintTop, "holders never overlaps click-reagent hint")
+    assert(sBottom >= sliderTop + 14, "ScrollFrame clips strictly above craft status and slider: " .. sBottom .. " vs " .. sliderTop)
+    if detailsView.hint.text ~= "" then
+        local _, _, _, hintTop = Client.Rect(detailsView.hint)
+        assert(sBottom >= hintTop, "ScrollFrame stays strictly above click-reagent hint")
     end
-    if hoverBox and hoverBox.shown then
-        hoverBox.scripts.OnEnter(hoverBox)
-        local tip = table.concat(Client.tooltip.lines or {}, "\n")
-        assert(tip:find("AltH", 1, true), "hovering truncated holders shows every alt in tooltip")
-    end
+    detailsView.scroll.scripts.OnMouseWheel(detailsView.scroll, -1)
+    assert(detailsView.scroll:GetVerticalScroll() > 0, "mouse wheel scrolls RecipeDetails down")
     for _, who in ipairs(manyAlts) do realm[who] = nil end
     Client.learned[engKey] = savedEng
     Client.trade = savedTrade

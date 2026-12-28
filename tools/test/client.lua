@@ -84,6 +84,17 @@ function Widget:SetAllPoints()
     self:SetPoint("TOPLEFT")
     self:SetPoint("BOTTOMRIGHT")
 end
+function Widget:SetScrollChild(child)
+    self.scrollChild = child
+    child:ClearAllPoints()
+    child:SetPoint("TOPLEFT", self, "TOPLEFT", 0, self.vScroll or 0)
+end
+function Widget:SetVerticalScroll(v)
+    self.vScroll = v or 0
+    if self.scrollChild then self.scrollChild:SetPoint("TOPLEFT", self, "TOPLEFT", 0, self.vScroll) end
+end
+function Widget:GetVerticalScroll() return self.vScroll or 0 end
+function Widget:UpdateScrollChildRect() end
 
 -- Position of a widget on a screen of 1365 x 768: left, bottom, right, top. Text sizes are estimates.
 local function plain(text) return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "  ")) end
