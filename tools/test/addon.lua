@@ -563,6 +563,58 @@ test("the longest recipes fit above the buttons", function()
             end
         end
     end
+
+    -- RecipeDetails holders block never overlaps the hint or craft status even on 5-reagent recipes with many alts;
+    -- overflow truncates with a hover tooltip listing every character.
+    local ENG, GOGGLES = 202, 56473 -- Armored Titanium Goggles (5 reagents, tools + anvil + req lvl 72)
+    local realm = ProfessionForgeDB.characters.Realm
+    local savedTrade = Client.trade
+    local engKey = "spell" .. PF.Data.professions[ENG][1]
+    local savedEng = Client.learned[engKey]
+    local manyAlts = { "AltA", "AltB", "AltC", "AltD", "AltE", "AltF", "AltG", "AltH" }
+    local gItems = {}
+    for item in Recipes.Reagents(GOGGLES) do table.insert(gItems, item) end
+    for i, who in ipairs(manyAlts) do
+        realm[who] = {
+            faction = Client.side, remote = i > 4,
+            items = { [gItems[(i - 1) % #gItems + 1]] = 10 + i, [gItems[i % #gItems + 1]] = 20 + i },
+            mail = {}, professions = {}, seen = time(),
+        }
+    end
+    Client.learned[engKey] = "Engineering"
+    Client.trade = { line = ENG, rank = 445, max = 450, recipes = { GOGGLES } }
+    Client.Fire("TRADE_SKILL_SHOW")
+    PF.Game.Storage.Invalidate()
+    PF.UI.OpenProfession(ENG, GOGGLES)
+    local holders, hint, hoverBox
+    for _, f in ipairs(Client.frames) do
+        if f.holders and f.hint and f.reagents then
+            holders, hint = f.holders, f.hint
+        end
+    end
+    for _, f in ipairs(Client.frames) do
+        if f.points and f.points.TOPLEFT and f.points.TOPLEFT[1] == holders and f.scripts and f.scripts.OnEnter then
+            hoverBox = f
+        end
+    end
+    assert(holders and holders.shown, "holders block is visible on 5-reagent recipe")
+    local _, hBottom = Client.Rect(holders)
+    local _, _, _, sliderTop = Client.Rect(slider)
+    assert(hBottom >= sliderTop + 14, "holders block stays above craft status and slider: " .. hBottom .. " vs " .. sliderTop)
+    if hint and hint.text ~= "" then
+        local _, _, _, hintTop = Client.Rect(hint)
+        assert(hBottom >= hintTop, "holders never overlaps click-reagent hint")
+    end
+    if hoverBox and hoverBox.shown then
+        hoverBox.scripts.OnEnter(hoverBox)
+        local tip = table.concat(Client.tooltip.lines or {}, "\n")
+        assert(tip:find("AltH", 1, true), "hovering truncated holders shows every alt in tooltip")
+    end
+    for _, who in ipairs(manyAlts) do realm[who] = nil end
+    Client.learned[engKey] = savedEng
+    Client.trade = savedTrade
+    Client.Fire("TRADE_SKILL_SHOW")
+    PF.Game.Storage.Invalidate()
 end)
 
 test("one material is not promised twice", function()
