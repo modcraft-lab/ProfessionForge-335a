@@ -46,6 +46,10 @@ function UI.QueuePanel(parent, onOpen)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
         row.name:SetHeight(14)
+        row:SetScript("OnEnter", function(self)
+            if self.value and self.value.recipe then UI.ShowSourcesTooltip(self, self.value.recipe) end
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end, function(row, value)
         row.icon:SetPoint("LEFT", value.wanted and 4 or 20, 0) -- crafted reagents are indented
         UI.SetIcon(row.icon, Recipes.Icon(value.recipe))

@@ -350,10 +350,34 @@ function UI.DescribeCraftSteps(detail)
     return lines
 end
 
--- Tooltip lines for a recipe: what each place adds, plus concrete vendor items, sub-crafts, conversions and storage places.
+local activeRecipeTip
+local function sameRecipeOwner(owner, recipe)
+    local v = owner.value
+    if type(v) == "number" then return v == recipe end
+    if type(v) == "table" and v.recipe then return v.recipe == recipe end
+    return true
+end
+PF.Core.On("ITEM_CACHED", function(id)
+    if activeRecipeTip and activeRecipeTip.product == id and GameTooltip:IsShown()
+        and GameTooltip:GetOwner() == activeRecipeTip.owner and sameRecipeOwner(activeRecipeTip.owner, activeRecipeTip.recipe) then
+        UI.ShowSourcesTooltip(activeRecipeTip.owner, activeRecipeTip.recipe)
+    end
+end)
+
+-- Tooltip for a recipe row: full crafted item/enchant card first, then ProfessionForge craft sources below.
 function UI.ShowSourcesTooltip(owner, recipe)
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    GameTooltip:SetText((Locales.Name("recipes", recipe)))
+    local Recipes = PF.Engine.Recipes
+    local product = not Recipes.IsEnchant(recipe) and Recipes.Product(recipe) or nil
+    activeRecipeTip = { owner = owner, recipe = recipe, product = product }
+    if product then
+        UI._inReagentTooltip = true
+        PF.Core.ShowItemTooltip(owner, product, UI.ItemName(product))
+        UI._inReagentTooltip = false
+    else
+        PF.Core.ShowRecipeTooltip(owner, recipe)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("ProfessionForge", unpack(C.title))
     local amounts = PF.Game.Bags.Sources(recipe)
     local detail = (amounts.vendor > 0 or amounts.craft > 0) and PF.Game.Bags.Breakdown(recipe) or nil
     for _, source in ipairs(UI.sources) do

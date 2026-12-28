@@ -242,8 +242,22 @@ local function addGatherTooltipLines(item, shownSrc, hasAltConv, head)
     end
 end
 
+local activeReagentTip
+local function sameItemOwner(owner, item)
+    if owner.item then return owner.item == item end
+    if type(owner.value) == "table" and owner.value.item then return owner.value.item == item end
+    return true
+end
+PF.Core.On("ITEM_CACHED", function(id)
+    if activeReagentTip and activeReagentTip.item == id and GameTooltip:IsShown()
+        and GameTooltip:GetOwner() == activeReagentTip.owner and sameItemOwner(activeReagentTip.owner, activeReagentTip.item) then
+        UI.ShowReagentTooltip(activeReagentTip.owner, activeReagentTip.item, activeReagentTip.extra)
+    end
+end)
+
 -- The tooltip of an item, and below it a structured ProfessionForge summary: In stock, From raw, and gathering/alt hints.
 function UI.ShowReagentTooltip(owner, item, extra)
+    activeReagentTip = { owner = owner, item = item, extra = extra }
     UI._inReagentTooltip = true
     PF.Core.ShowItemTooltip(owner, item, UI.ItemName(item))
     UI._inReagentTooltip = false

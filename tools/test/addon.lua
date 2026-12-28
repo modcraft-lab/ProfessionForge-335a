@@ -3748,13 +3748,30 @@ test("craftable breakdown: Bank + Vendor + From raw + Acc. clarity", function()
     local cp = table.concat(bd.craftPlaces, ",")
     assert(cp:find("bank", 1, true) and cp:find("remote", 1, true), "surfaces Bank and Acc. for sub-craft raw cloth: " .. cp)
 
-    -- Hover tooltip on recipe shows concrete vendor item, Bank, sub-craft recipe, raw places and Acc. holder.
+    -- Hover tooltip on recipe shows crafted item/enchant card first, auto-refreshes when uncached item arrives,
+    -- and lists concrete vendor item, Bank, sub-craft recipe, raw places and Acc. holder below ProfessionForge header.
+    local bagItem = PF.Engine.Recipes.Product(BAG_REC)
+    Client.cached[bagItem] = nil
     PF.UI.ShowSourcesTooltip(UIParent, BAG_REC)
+    assert(not Client.tooltip.link, "uncached product waits for throttled item query instead of blind hyperlink")
+    Client.cached[bagItem] = PF.UI.ItemName(bagItem)
+    PF.Core.Emit("ITEM_CACHED", bagItem)
+    equal(Client.tooltip.link, "item:" .. bagItem, "recipe tooltip refreshes to full item card once ITEM_CACHED fires")
     local tipText = table.concat(Client.tooltip, " | ") .. " | " .. table.concat(Client.tooltip.lines, " | ")
+    assert(tipText:find("ProfessionForge", 1, true), "separates item card from ProfessionForge sources block")
     assert(tipText:find(PF.UI.ItemName(THREAD), 1, true), "tooltip names Rune Thread: " .. tipText)
     assert(tipText:find(PF.L["Bank"], 1, true), "tooltip mentions Bank: " .. tipText)
     assert(tipText:find(PF.Locales.Name("recipes", BOLT_REC), 1, true), "tooltip names Bolt of Netherweave: " .. tipText)
     assert(tipText:find("RemoteTailor", 1, true), "tooltip names other-account holder of raw cloth: " .. tipText)
+
+    -- Enchanting recipes (no item product) show spell/enchant card via enchant:<id> hyperlink.
+    local ENCH_REC
+    for _, id in ipairs(PF.Engine.Recipes.List(333)) do
+        if PF.Engine.Recipes.IsEnchant(id) then ENCH_REC = id; break end
+    end
+    assert(ENCH_REC, "found an enchanting recipe")
+    PF.UI.ShowSourcesTooltip(UIParent, ENCH_REC)
+    equal(Client.tooltip.link, "enchant:" .. ENCH_REC, "enchant recipe tooltip shows enchant hyperlink card")
 
     -- RecipeDetails shows combined Bank + Vendor status and concrete top lines + clearer legend labels.
     PF.UI.OpenProfession(TAILOR, BAG_REC)
