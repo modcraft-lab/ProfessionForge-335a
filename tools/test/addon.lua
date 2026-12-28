@@ -5398,6 +5398,14 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     assert(titanTip:find(PF.L["Total: +%d"]:format(46), 1, true), "From raw header shows consolidated +46 total")
     assert(smeltPos and xmutePos and smeltPos < xmutePos, "Rendered tooltip lists own Smelt before alt Transmute")
     assert(titanTip:find(PF.UI.ItemName(36913) .. " x49", 1, true), "Material line shows Saronite Bar x49 separately")
+    -- ReagentTable shows human-readable "(+46 from raw)" instead of cryptic "(~46)" on Titansteel Bar (55208).
+    local rt = PF.UI.ReagentTable(UIParent, function() end)
+    rt:Set(55208, 1, Bags.Sources(55208))
+    local foundRawLabel = false
+    for _, f in ipairs(Client.frames) do
+        if type(f.text) == "string" and f.text:find(PF.L["(+%d from raw)"]:format(46), 1, true) then foundRawLabel = true; break end
+    end
+    assert(foundRawLabel, "ReagentTable displays clear (+46 from raw) label")
     wipe(Client.bank)
     Client.Fire("PLAYERBANKSLOTS_CHANGED")
     Client.Wait(0.3)

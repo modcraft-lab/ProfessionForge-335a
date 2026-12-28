@@ -101,7 +101,7 @@ function UI.ReagentTable(parent, onOpen)
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
             local name = UI.ItemName(item)
-            if convTotal > 0 then name = name .. UI.Paint(" (~" .. convTotal .. ")", C.craft) end
+            if convTotal > 0 then name = name .. " " .. UI.Paint(L["(+%d from raw)"]:format(convTotal), C.craft) end
             row.name:SetText(name)
             row.cells[0]:SetText(need * times)
             row.cells[0]:SetTextColor(unpack(color))

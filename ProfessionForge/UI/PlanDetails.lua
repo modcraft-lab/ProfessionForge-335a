@@ -87,7 +87,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
         local label = UI.ItemName(entry.item)
         if entry.conv and entry.conv > 0 then
-            label = label .. UI.Paint(" (~" .. entry.conv .. ")", C.craft)
+            label = label .. " " .. UI.Paint(L["(+%d from raw)"]:format(entry.conv), C.craft)
         end
         if entry.altItems and #entry.altItems > 0 then
             label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
