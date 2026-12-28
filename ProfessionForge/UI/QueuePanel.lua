@@ -33,7 +33,7 @@ function UI.QueuePanel(parent, onOpen)
     -- Clean header: title on the left, Clear button on the right (no duplicate "Queue" tab!).
     local title = UI.Text(panel, "GameFontNormal", C.title)
     title:SetPoint("TOPLEFT", G.margin + 4, -G.margin - 4)
-    local clearBtn = UI.Button(panel, G.third, Queue.Clear)
+    local clearBtn = UI.Button(panel, G.detailThird, Queue.Clear)
     clearBtn:SetPoint("TOPRIGHT", -G.margin, -G.margin)
 
     local list = UI.List(panel, function(row)
@@ -73,7 +73,7 @@ function UI.QueuePanel(parent, onOpen)
     end)
     list:SetPoint("TOPLEFT", G.margin, -36)
     list:SetPoint("BOTTOMRIGHT", -G.margin, 232)
-    local empty = UI.Lines(list, G.inner - 40, nil, C.muted, "CENTER")
+    local empty = UI.Lines(list, G.detailInner - 40, nil, C.muted, "CENTER")
     empty:SetPoint("TOP", 0, -40)
 
     -- Changes of the selected entry: Up, Down, -, the amount, +, Remove.
@@ -90,7 +90,7 @@ function UI.QueuePanel(parent, onOpen)
         qty:ClearFocus() -- counts from the number typed so far
         if selected then Queue.Change(selected, by) end
     end
-    local wide = (G.inner - 2 * SIDE - QTY - 5 * G.space) / 3
+    local wide = (G.detailInner - 2 * SIDE - QTY - 5 * G.space) / 3
     tool("Up", wide, function() Queue.Move(selected, -1) end)
     tool("Down", wide, function() Queue.Move(selected, 1) end)
     tool("-", SIDE, function() step(UI.Step(-1)) end)
@@ -147,15 +147,15 @@ function UI.QueuePanel(parent, onOpen)
     local missingMore = UI.Text(panel, nil, C.muted)
     missingMore:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", G.margin + 4, 182 - MISSING_ROWS * 18)
 
-    local status = UI.Status(panel)
-    local progress = UI.CraftBar(panel, false) -- under the status while the queue crafts
+    local status = UI.Status(panel, nil, G.detailInner - 8)
+    local progress = UI.CraftBar(panel, false, G.detailInner) -- under the status while the queue crafts
     progress:SetPoint("BOTTOMLEFT", G.margin, G.status)
     local secondary = UI.ButtonRow(panel, G.upper, {
         { "Shopping list", function() UI.ToggleShopping() end },
         { "Skip", function() Queue.Move(nextRow.entry, "last") end },
-    })
+    }, G.detailInner)
     -- Named, so a key can press it, see Bindings.xml.
-    local go = UI.Button(panel, G.inner, function()
+    local go = UI.Button(panel, G.detailInner, function()
         local crafting = Queue.IsCrafting()
         qty:ClearFocus() -- a number typed so far counts; a smaller one may already stop the batch
         if crafting then Queue.Stop() else Queue.Next() end

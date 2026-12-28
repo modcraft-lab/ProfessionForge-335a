@@ -4,16 +4,21 @@ local C, G = UI.colors, UI.grid
 
 local MAX_REAGENTS = 8
 local ROW = 30
-local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3], UI.sources[4], UI.sources[6] }
-local COL_W = { [0] = 42, 30, 30, 30, 30, 30 }
-local COL_TOTAL = 192 -- Needed (42) + 5 equal icon columns (5 * 30), giving extra room for reagent names
+local PLACES = UI.sources -- all 6 legend sources: bags, bank, others, remote, vendor, craft
+local COL_W = { [0] = 40, 32, 32, 32, 32, 26, 34 }
+local COL_TOTAL = 228 -- Needed (40) + 6 source columns (188) inside G.detailInner (384), keeping 156 px for names
 
--- Even columns: the reagent, how many are needed, and how many are in the bags, bank, elsewhere, or convertible from raw.
+local function formatCell(n)
+    if n > 999 then return math.floor(n / 1000) .. "k" end
+    return tostring(n)
+end
+
+-- Even columns: the reagent, how many are needed, and all 6 legend sources (bags, bank, others, acc., vendor, raw).
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked.
 function UI.ReagentTable(parent, onOpen)
     local grid = CreateFrame("Frame", nil, parent)
-    grid:SetWidth(G.inner)
-    local nameWidth = G.inner - COL_TOTAL
+    grid:SetWidth(G.detailInner)
+    local nameWidth = G.detailInner - COL_TOTAL
 
     local function cells(owner, font)
         local out, x = {}, nameWidth
@@ -28,7 +33,7 @@ function UI.ReagentTable(parent, onOpen)
     end
     local function line(kind, y)
         local frame = CreateFrame(kind, nil, grid)
-        frame:SetWidth(G.inner)
+        frame:SetWidth(G.detailInner)
         frame:SetHeight(ROW)
         frame:SetPoint("TOPLEFT", 0, y)
         local rule = frame:CreateTexture(nil, "BACKGROUND")
@@ -83,6 +88,14 @@ function UI.ReagentTable(parent, onOpen)
         row.name:SetSpacing(0)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
         row.cells = cells(row)
+        local vendorX = nameWidth + COL_W[0] + COL_W[1] + COL_W[2] + COL_W[3] + COL_W[4] + math.floor((COL_W[5] - 12) / 2)
+        row.vendorIcon = row:CreateTexture(nil, "ARTWORK")
+        row.vendorIcon:SetTexture(UI.sources[5].icon)
+        row.vendorIcon:SetVertexColor(unpack(C.vendor))
+        row.vendorIcon:SetWidth(12)
+        row.vendorIcon:SetHeight(12)
+        row.vendorIcon:SetPoint("LEFT", vendorX, 0)
+        row.vendorIcon:Hide()
         row:SetScript("OnEnter", function(self) UI.ShowReagentTooltip(self, self.item) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:SetScript("OnClick", function(self)
@@ -115,11 +128,15 @@ function UI.ReagentTable(parent, onOpen)
                 local amount = have[place.key]
                 sum = sum + amount
                 if not color and sum >= need * times then color = place.color end
-                row.cells[i]:SetText(amount > 0 and amount or "-")
+                row.cells[i]:SetText(amount > 0 and formatCell(amount) or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
             end
+            local sold = Bags.Sold(item) ~= nil
+            UI.Toggle(row.vendorIcon, sold)
+            row.cells[5]:SetText(sold and "" or "-")
+            row.cells[5]:SetTextColor(unpack(C.muted))
             local rawAmt, rawRange = 0, false
-            if not Bags.Sold(item) then
+            if not sold then
                 local conv = Bags.ConvertibleStock(item, false)
                 rawAmt = conv.total
                 rawRange = (conv.maxTotal or conv.total) > conv.total
@@ -139,16 +156,15 @@ function UI.ReagentTable(parent, onOpen)
             if not color and rawAmt > 0 and sum + rawAmt >= need * times then color = C.craft end
             local rawText = "-"
             if rawAmt > 0 then
-                rawText = rawAmt > 999 and (math.floor(rawAmt / 1000) .. "k") or tostring(rawAmt)
-                if rawRange then rawText = rawText .. "+" end
+                rawText = formatCell(rawAmt) .. (rawRange and "+" or "")
             end
-            row.cells[5]:SetText(rawText)
-            row.cells[5]:SetTextColor(unpack(rawAmt > 0 and C.craft or C.muted))
-            color = color or Bags.Sold(item) and C.vendor or C.short
+            row.cells[6]:SetText(rawText)
+            row.cells[6]:SetTextColor(unpack(rawAmt > 0 and C.craft or C.muted))
+            color = color or sold and C.vendor or C.short
             row.item = item
             UI.SetIcon(row.icon, PF.Data.items[item][1])
             row.name:SetText(UI.ItemName(item))
-            row.cells[0]:SetText(need * times)
+            row.cells[0]:SetText(formatCell(need * times))
             row.cells[0]:SetTextColor(unpack(color))
             makeable = makeable or Recipes.Maker(item) ~= nil
             row:Show()

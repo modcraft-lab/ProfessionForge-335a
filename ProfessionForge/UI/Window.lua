@@ -12,8 +12,9 @@ local EDGE, HEADER, HEIGHT, ICON = 12, 56, 636, 30
 local RAIL_W, RAIL_PAD, RAIL_GAP, RAIL_DIV_GAP, TAB_H = 42, 14, 5, 15, 34
 local CONTENT_X = EDGE + RAIL_W + G.gap -- left vertical profession rail (42 px) + gap (8 px)
 local CONTENT_TOP = HEADER              -- single unified top header (workspace tabs sit directly over column 1)
-local WIDTH = CONTENT_X + 3 * G.column + 2 * G.gap + EDGE -- rail + three equal columns (full width for Plan, Specs, Settings)
-local NARROW = WIDTH - G.column - G.gap                   -- rail + Craft without the queue drawer
+local WIDTH = CONTENT_X + 3 * G.column + 2 * G.gap + EDGE -- full width for Plan, Specs, Settings (1206 px)
+local CRAFT_NARROW = CONTENT_X + G.column + G.gap + G.detail + EDGE -- rail + list + RecipeDetails (400 px)
+local CRAFT_WIDE = CRAFT_NARROW + G.gap + G.detail                  -- rail + list + RecipeDetails + symmetric Queue (400 px)
 local MAX_EXTRA = 320                            -- how much wider the left column can be dragged in Craft
 local MODES = {
     { key = "craft", label = "Craft" },
@@ -29,11 +30,13 @@ local function currentMode()
 end
 
 local function extra() return currentMode() == "craft" and not (window and window.settings and window.settings:IsShown()) and (Core.char.extra or 0) or 0 end
-local function base(wide) return wide and WIDTH or NARROW end
+local function base(wide, isCraft) return isCraft and (wide and CRAFT_WIDE or CRAFT_NARROW) or WIDTH end
 
 -- Everything that depends on the width of the window and left column.
 local function layout(wide, more, dragging)
-    local middle = CONTENT_X + G.column + more + G.gap + G.column / 2
+    local isCraft = currentMode() == "craft" and not (window and window.settings and window.settings:IsShown())
+    local middle = isCraft and (CONTENT_X + G.column + more + G.gap + G.detail / 2)
+        or (CONTENT_X + G.column + G.gap + G.column / 2)
     window.title:ClearAllPoints()
     window.title:SetPoint("TOP", window, "TOPLEFT", middle, -11)
     window.skill:ClearAllPoints()
@@ -42,7 +45,7 @@ local function layout(wide, more, dragging)
     else
         window.skill:SetPoint("TOPRIGHT", -EDGE, -33)
     end
-    window.recipes:SetWidth(2 * G.column + G.gap + more)
+    window.recipes:SetWidth(G.column + G.gap + G.detail + more)
     window.recipes:SetExtra(more, dragging)
     window.splitter:SetPoint("TOPLEFT", CONTENT_X + G.column + more, -CONTENT_TOP)
     window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
@@ -61,20 +64,20 @@ end
 
 local function isFavourites() return Core.char.profession == UI.FAVOURITES end
 
--- Craft uses 2 columns (or 3 with the queue drawer); Levelling, Specializations and Settings use full 3-column width.
+-- Craft uses list (372) + card (400) (+ symmetric 400 px queue); Levelling, Specializations and Settings keep 1206 px.
 local function arrange(settings, dragging)
     local mode = currentMode()
     local isCraft = not settings and mode == "craft"
     local wide = settings or mode ~= "craft" or Core.char.queueShown
     local more = extra()
-    window:SetWidth(base(wide) + more)
+    window:SetWidth(base(wide, isCraft) + more)
     if dragging then
         layout(wide, more, true)
         return wide
     end
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
-    window.skill:SetWidth(wide and G.inner or G.column)
+    window.skill:SetWidth(isCraft and (wide and G.detailInner or G.detail) or G.inner)
     layout(wide, more)
     UI.Toggle(window.splitter, isCraft)
     UI.Toggle(window.title, wide)
@@ -114,7 +117,8 @@ local function refreshHeader()
     window.toggle.label:SetText(count > 0 and L["Queue: %d"]:format(count) or L["Queue"])
     window.toggle.hint = L["Show or hide the queue"]
     window.toggle:SetActive(mode == "craft" and Core.char.queueShown and not settings)
-    UI.FitRow({ window.toggle, window.options, window.standard }, G.column - 22 - G.space)
+    local headerRightW = (not settings and mode == "craft") and G.detail or G.column
+    UI.FitRow({ window.toggle, window.options, window.standard }, headerRightW - 22 - G.space)
 
     for _, m in ipairs(MODES) do
         local b = window.modes[m.key]
@@ -141,7 +145,7 @@ local function refreshHeader()
     end
 end
 
-local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / (WIDTH + extra())) end -- never wider than the screen
+local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / (math.max(WIDTH, CRAFT_WIDE) + extra())) end -- never wider than the screen
 local function applyLook()
     UI.Rescale(window, "position", scale())
     window:SetAlpha(Core.profile.opacity)
@@ -338,7 +342,7 @@ local function create()
     window.recipes = UI.RecipesView(window)
     window.recipes:SetPoint("TOPLEFT", CONTENT_X, -CONTENT_TOP)
     window.recipes:SetPoint("BOTTOMLEFT", CONTENT_X, EDGE)
-    window.recipes:SetWidth(2 * G.column + G.gap)
+    window.recipes:SetWidth(G.column + G.gap + G.detail)
     local function openInCraft(recipe)
         Core.char.tab = "craft"
         window.settings:Hide()
@@ -348,7 +352,7 @@ local function create()
     window.queue = UI.QueuePanel(window, function(recipe) window.recipes:Follow(recipe) end)
     window.queue:SetPoint("TOPRIGHT", -EDGE, -CONTENT_TOP)
     window.queue:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
-    window.queue:SetWidth(G.column)
+    window.queue:SetWidth(G.detail)
 
     -- Workspaces 2, 3, 4: full-width Levelling, Specializations and Settings.
     window.plan = UI.PlanPanel(window, openInCraft, function(line)

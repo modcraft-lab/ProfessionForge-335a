@@ -520,7 +520,7 @@ test("the mail and other characters", function()
     local function slot(line, i) return tostring(line.cells[i].text) end
     local reagent
     for _, f in ipairs(Client.frames) do if f.item == COPPER_BAR and f.shown and rawget(f, "cells") then reagent = f end end
-    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3) .. " " .. slot(reagent, 4) .. " " .. slot(reagent, 5), "1 3 10 8 - 100")
+    equal(slot(reagent, 0) .. " " .. slot(reagent, 1) .. " " .. slot(reagent, 2) .. " " .. slot(reagent, 3) .. " " .. slot(reagent, 4) .. " " .. slot(reagent, 5) .. " " .. slot(reagent, 6), "1 3 10 8 - - 100")
 
     slash("forget Nobody")
     assert(not Storage.Forget("Hero"), "not the character that is played")
@@ -5398,15 +5398,23 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     assert(titanTip:find(PF.L["Total: +%d"]:format(46), 1, true), "From raw header shows consolidated +46 total")
     assert(smeltPos and xmutePos and smeltPos < xmutePos, "Rendered tooltip lists own Smelt before alt Transmute")
     assert(titanTip:find(PF.UI.ItemName(36913) .. " x49", 1, true), "Material line shows Saronite Bar x49 separately")
-    -- ReagentTable shows convertible stock in its dedicated Raw column (cells[5]) while keeping the reagent name clean.
+    -- ReagentTable shows all 6 legend icon columns (including Vendor coin and Raw column cells[6]) while keeping names clean.
     local rt = PF.UI.ReagentTable(UIParent, function() end)
     rt:Set(55208, 1, Bags.Sources(55208))
     local titanRow
     for _, f in ipairs(Client.frames) do
-        if f.item == 41163 and rawget(f, "cells") and f.cells[5] then titanRow = f end
+        if f.item == 41163 and rawget(f, "cells") and f.cells[6] then titanRow = f end
     end
-    assert(titanRow and tostring(titanRow.cells[5].text) == "46", "ReagentTable displays 46 in dedicated Raw column")
+    assert(titanRow and tostring(titanRow.cells[6].text) == "46", "ReagentTable displays 46 in dedicated Raw column")
     assert(not titanRow.name.text:find("46", 1, true), "ReagentTable keeps reagent name clean without 3rd-line suffix")
+
+    -- Vendor-sold reagent shows coin icon in Vendor column (cells[5]) and counts > 999 compact to "1k".
+    rt:Set(30347, 1, Bags.Sources(30347)) -- Adamantite Arrow Maker: Simple Wood (4470) is vendor-sold
+    local woodRow
+    for _, f in ipairs(Client.frames) do
+        if f.item == 4470 and f.vendorIcon then woodRow = f end
+    end
+    assert(woodRow and woodRow.vendorIcon.shown, "ReagentTable shows Vendor coin icon for Simple Wood")
 
     -- Variable-yield recipe: Handful of Cobalt Bolts (56349, 1-3 per craft) shows "1-3" on recipe icon,
     -- "10+" in ReagentTable Raw column on Nitro Boosts (55016), and "+10–30" range in reagent tooltip.
@@ -5424,9 +5432,9 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     rt:Set(55016, 1, Bags.Sources(55016))
     local boltRow
     for _, f in ipairs(Client.frames) do
-        if f.item == 39681 and rawget(f, "cells") and f.cells[5] then boltRow = f end
+        if f.item == 39681 and rawget(f, "cells") and f.cells[6] then boltRow = f end
     end
-    assert(boltRow and tostring(boltRow.cells[5].text) == "10+", "ReagentTable Raw cell marks variable yield as 10+")
+    assert(boltRow and tostring(boltRow.cells[6].text) == "10+", "ReagentTable Raw cell marks variable yield as 10+")
     PF.UI.OpenProfession(202, 56349)
     local iconCount
     for _, f in ipairs(Client.frames) do if f.iconCount then iconCount = f.iconCount; break end end

@@ -58,7 +58,7 @@ local function CraftBar(view, onAmount)
     local less = UI.Button(view, SIDE, function() set(get() + UI.Step(-1)) end)
     less.label:SetText("-")
     less:SetPoint("BOTTOMLEFT", G.margin, G.upper)
-    amount = UI.EditBox(view, G.half - 2 * (SIDE + G.space), follow)
+    amount = UI.EditBox(view, G.detailHalf - 2 * (SIDE + G.space), follow)
     amount:SetNumeric(true)
     amount:SetJustifyH("CENTER")
     amount.panel:SetPoint("LEFT", less, "RIGHT", G.space, 0)
@@ -66,16 +66,16 @@ local function CraftBar(view, onAmount)
     local more = UI.Button(view, SIDE, function() set(get() + UI.Step(1)) end)
     more.label:SetText("+")
     more:SetPoint("LEFT", amount.panel, "RIGHT", G.space, 0)
-    local max = UI.Button(view, G.half, function() set(top) end)
+    local max = UI.Button(view, G.detailHalf, function() set(top) end)
     max:SetPoint("BOTTOMRIGHT", -G.margin, G.upper)
 
-    local toQueue = UI.Button(view, G.half, function()
+    local toQueue = UI.Button(view, G.detailHalf, function()
         amount:ClearFocus()
         set(get())
         Queue.Add(recipe, get())
     end)
     toQueue:SetPoint("BOTTOMLEFT", G.margin, G.lower)
-    create = UI.Button(view, G.half, function()
+    create = UI.Button(view, G.detailHalf, function()
         amount:ClearFocus()
         if Queue.IsCrafting() then
             Queue.Stop()
@@ -92,12 +92,12 @@ local function CraftBar(view, onAmount)
         amount:ClearFocus()
         Queue.Stop()
     end)
-    slider = UI.Slider(view, G.inner, set)
+    slider = UI.Slider(view, G.detailInner, set)
     slider:SetPoint("BOTTOMLEFT", G.margin, G.slider)
     -- While the shown recipe is crafted by hand the progress takes the place of the slider.
-    local progress = UI.CraftBar(view, true)
+    local progress = UI.CraftBar(view, true, G.detailInner)
     progress:SetPoint("BOTTOMLEFT", G.margin, G.slider - 1)
-    local status = UI.Status(view, G.raise)
+    local status = UI.Status(view, G.raise, G.detailInner - 8)
 
     function bar:Amount() return math.max(1, get()) end
     function bar:StatusHeight() return (status:GetText() or "") ~= "" and math.max(14, status:GetHeight()) or 0 end
@@ -278,7 +278,7 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     view.icon:SetScript("OnLeave", hideTooltip)
     view.icon:SetScript("OnClick", function() UI.LinkRecipe(recipe) end)
     -- A long name takes more lines beside the icon; what follows moves down, see SetRecipe.
-    view.name = UI.Lines(view, G.inner - 44 - 10 - 30, "GameFontNormalLarge", C.title)
+    view.name = UI.Lines(view, G.detailInner - 44 - 10 - 30, "GameFontNormalLarge", C.title)
     view.name:SetSpacing(0)
     view.name:SetPoint("TOPLEFT", view.icon, "TOPRIGHT", 10, -2)
     view.star = UI.IconButton(view, 24, function() onStar(recipe) end)
@@ -287,13 +287,13 @@ function UI.RecipeDetails(parent, onOpen, onStar)
     view.status = UI.Text(view, nil, C.muted)
     view.status:SetPoint("TOPLEFT", view.name, "BOTTOMLEFT", 0, -6)
 
-    view.info = UI.Lines(view, G.inner - 8)
+    view.info = UI.Lines(view, G.detailInner - 8)
     view.info:SetPoint("TOPLEFT", G.margin + 4, -64)
     view.info:SetSpacing(3)
 
     view.reagents = UI.ReagentTable(view, onOpen)
     view.reagents:SetPoint("TOPLEFT", view.info, "BOTTOMLEFT", -4, -8)
-    view.holders = UI.Lines(view, G.inner - 8, nil, C.others)
+    view.holders = UI.Lines(view, G.detailInner - 8, nil, C.others)
     view.holders:SetPoint("TOPLEFT", view.reagents, "BOTTOMLEFT", 4, -8)
     view.holders:SetSpacing(2)
     local holdersBox = CreateFrame("Frame", nil, view)
@@ -390,7 +390,7 @@ function UI.RecipeDetails(parent, onOpen, onStar)
 
     -- Keeps the recipe name clear of the Back button when it sits to the left of the star.
     function view:SetBack(shown)
-        self.name:SetWidth(G.inner - 44 - 10 - (shown and 104 or 30))
+        self.name:SetWidth(G.detailInner - 44 - 10 - (shown and 104 or 30))
         if recipe then
             local below = 10 + self.name:GetHeight() + (self.status:GetText() ~= "" and 6 + self.status:GetHeight() or 0)
             lastInfoTop = math.max(64, below + 10)
@@ -465,50 +465,37 @@ function UI.RecipeDetails(parent, onOpen, onStar)
                 UI.Paint(mark .. sign .. UI.ShortMoney(math.abs(profit)), pCol),
             }, "   |cff8c8c8c·|r  "))
         end
-        local function compactList(items, limit)
-            local out = {}
-            for i = 1, math.min(#items, limit) do table.insert(out, items[i]) end
-            if #items > limit then table.insert(out, L["and %d more"]:format(#items - limit)) end
-            return table.concat(out, ", ")
-        end
+        -- Only call out transmutations or cooldown-gated intermediate reagents above the table;
+        -- regular stock, vendor goods and non-CD sub-crafts are already shown directly in the 6-icon reagent table.
         local detail = (sources.vendor > 0 or sources.craft > 0) and PF.Game.Bags.Breakdown(id) or nil
-        if sources.vendor > 0 then
-            local buyNames = {}
-            for _, item in ipairs(detail and detail.buy or {}) do table.insert(buyNames, UI.ItemName(item)) end
-            local amt = UI.SourceAmount("vendor", sources.vendor)
-            local head = #buyNames > 0
-                and (L["Buy"] .. " (" .. amt .. "): " .. compactList(buyNames, 2))
-                or (L["More if the rest is bought from merchants"] .. ": " .. amt)
-            local line = (detail and #detail.vendorPlaces > 0)
-                and (UI.Paint(head, C.vendor) .. SEP .. UI.FormatPlaces(detail.vendorPlaces, true))
-                or UI.Paint(head, C.vendor)
-            table.insert(lines, line)
-        end
-        if sources.craft > 0 then
-            local stepNames = {}
-            for _, rid in ipairs(detail and detail.craftRecipes or {}) do
-                table.insert(stepNames, (Locales.Name("recipes", rid)))
+        local cdNotes, seenNote = {}, {}
+        for _, c in ipairs(detail and detail.conversions or {}) do
+            if c.kind == "prof" and c.line == 171 and not seenNote[c.recipe] then
+                seenNote[c.recipe] = true
+                local label = Locales.Name("recipes", c.recipe)
+                if not c.whoOwn and c.who then label = label .. " (" .. c.who .. ")" end
+                local rcd = Recipes.Cooldown(c.recipe)
+                if rcd and rcd >= 3600 then label = label .. " (" .. L["CD: %s"]:format(SecondsToTime(rcd)) .. ")" end
+                table.insert(cdNotes, UI.Paint(label, C.craft))
             end
-            for _, c in ipairs(detail and detail.conversions or {}) do
-                if c.kind == "prof" then
-                    local label = Locales.Name("recipes", c.recipe)
-                    if not c.whoOwn and c.who then label = label .. " (" .. c.who .. ")" end
-                    table.insert(stepNames, label)
-                elseif c.kind == "join" then
-                    table.insert(stepNames, L["combine %s"]:format(UI.ItemName(c.src)))
-                elseif c.kind == "split" then
-                    table.insert(stepNames, L["split %s"]:format(UI.ItemName(c.src)))
+        end
+        for item, need in Recipes.Reagents(id) do
+            local am = PF.Game.Bags.Amounts(item)
+            if am.bags + am.bank + am.others + am.remote < need then
+                local noCd = Recipes.Maker(item, function(rid) return not Recipes.Cooldown(rid) end, true)
+                local cdMaker = not noCd and Recipes.Maker(item)
+                local rcd = cdMaker and Recipes.Cooldown(cdMaker)
+                if rcd and rcd >= 3600 and not seenNote[cdMaker] then
+                    seenNote[cdMaker] = true
+                    local st = PF.Game.Cooldowns.ForRecipe(cdMaker)
+                    local tag = st and (st.ready and UI.Paint(L["Cooldown ready"], C.enough)
+                        or UI.Paint(L["On cooldown: %s"]:format(SecondsToTime(st.remaining)), C.vendor))
+                        or UI.Paint(L["CD: %s"]:format(SecondsToTime(rcd)), C.vendor)
+                    table.insert(cdNotes, UI.Paint(Locales.Name("recipes", cdMaker), C.craft) .. " (" .. tag .. ")")
                 end
             end
-            local amt = UI.SourceAmount("craft", sources.craft)
-            local head = #stepNames > 0
-                and (L["From raw"] .. " (" .. amt .. "): " .. compactList(stepNames, 3))
-                or (L["More if reagents are crafted first"] .. ": " .. amt)
-            local line = (detail and #detail.craftPlaces > 0)
-                and (UI.Paint(head, C.craft) .. SEP .. UI.FormatPlaces(detail.craftPlaces, true))
-                or UI.Paint(head, C.craft)
-            table.insert(lines, line)
         end
+        if #cdNotes > 0 then table.insert(lines, table.concat(cdNotes, SEP)) end
         self.info:SetText(table.concat(lines, "\n"))
 
         craft:SetRecipe(id, sources, detail)

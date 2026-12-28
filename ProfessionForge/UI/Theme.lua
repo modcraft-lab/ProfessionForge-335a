@@ -30,10 +30,13 @@ UI.colors = {
 local C = UI.colors
 
 -- One grid for every column, so fields and buttons line up across the window.
-local G = { column = 372, gap = 8, margin = 8, space = 4 }
-G.inner = G.column - 2 * G.margin     -- width of the contents of a column
-G.half = (G.inner - G.space) / 2      -- two equal buttons in a row
-G.third = (G.inner - 2 * G.space) / 3 -- three equal buttons in a row
+local G = { column = 372, detail = 400, gap = 8, margin = 8, space = 4 }
+G.inner = G.column - 2 * G.margin           -- width of the left column contents
+G.half = (G.inner - G.space) / 2            -- two equal buttons in a row
+G.third = (G.inner - 2 * G.space) / 3       -- three equal buttons in a row
+G.detailInner = G.detail - 2 * G.margin     -- width of RecipeDetails and symmetric QueuePanel contents
+G.detailHalf = (G.detailInner - G.space) / 2
+G.detailThird = (G.detailInner - 2 * G.space) / 3
 G.lower, G.upper = 8, 34              -- heights of the two button rows at the bottom
 G.status = 62                         -- height of the status text above them
 G.slider = 62                         -- height of a slider above them; the status then moves up by G.raise
@@ -67,8 +70,8 @@ end
 
 -- The status text above the bottom buttons. raise: distance for a control between them.
 -- No height: a long text takes more lines upwards instead of being cut.
-function UI.Status(parent, raise)
-    local fs = UI.Lines(parent, G.inner - 8)
+function UI.Status(parent, raise, width)
+    local fs = UI.Lines(parent, width or (G.inner - 8))
     fs:SetPoint("BOTTOMLEFT", G.margin + 4, G.status + (raise or 0))
     return fs
 end
@@ -389,8 +392,8 @@ function UI.Money(copper)
     return table.concat(parts, "  ")
 end
 
-function UI.ButtonRow(parent, y, buttons)
-    local out, width = {}, (G.inner - (#buttons - 1) * G.space) / #buttons
+function UI.ButtonRow(parent, y, buttons, innerWidth)
+    local out, width = {}, ((innerWidth or G.inner) - (#buttons - 1) * G.space) / #buttons
     for i, button in ipairs(buttons) do
         local b = UI.Button(parent, width, button[2])
         b:SetPoint(y < 0 and "TOPLEFT" or "BOTTOMLEFT", G.margin + (i - 1) * (width + G.space), y)

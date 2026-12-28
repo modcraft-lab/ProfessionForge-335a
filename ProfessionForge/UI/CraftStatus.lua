@@ -53,8 +53,9 @@ local function tick()
     end
 end
 
-function UI.CraftBar(parent, byHand)
-    local bar = UI.Bar(parent, G.inner, BAR_H)
+function UI.CraftBar(parent, byHand, width)
+    local barW = width or G.inner
+    local bar = UI.Bar(parent, barW, BAR_H)
     bar.byHand = byHand
     bar:SetMinMaxValues(0, 1)
     bar.fill:SetStatusBarColor(0.66, 0.48, 0.16)
@@ -136,7 +137,7 @@ function UI.CraftBar(parent, byHand)
         if total ~= lastTotal then
             lastTotal = total
             local count = multi and total <= MAX_TICKS + 1 and total - 1 or 0
-            local innerW = G.inner - 2
+            local innerW = barW - 2
             for i = 1, MAX_TICKS do
                 if i <= count then
                     local t = ticks[i]
@@ -171,7 +172,7 @@ function UI.CraftBar(parent, byHand)
         self:SetValue(share)
         itemFill:SetValue(part)
         local sparkPos = total > 1 and part or share
-        self.spark:SetPoint("CENTER", overlay, "LEFT", sparkPos * (G.inner - 2), 0)
+        self.spark:SetPoint("CENTER", overlay, "LEFT", sparkPos * (barW - 2), 0)
         UI.Toggle(self.spark, sparkPos > 0 and sparkPos < 1)
         local countText = L["%d of %d"]:format(math.min(done + 1, total), total)
         if countText ~= lastCountText then
