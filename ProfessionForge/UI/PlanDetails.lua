@@ -85,12 +85,8 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         UI.Toggle(row.icon, true)
         UI.Toggle(row.track, true)
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        local label = UI.ItemName(entry.item)
-        if entry.altItems and #entry.altItems > 0 then
-            label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
-        end
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.name:SetText(label)
+        row.name:SetText(UI.ItemName(entry.item))
         row.name:SetTextColor(unpack(entry.ready and not entry.isAlt and C.muted or C.text))
         local used = row.cells:Set(entry, 6)
         row.name:SetPoint("RIGHT", -used - 4, 0)

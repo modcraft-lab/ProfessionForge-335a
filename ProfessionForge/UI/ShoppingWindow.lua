@@ -155,12 +155,8 @@ local function create()
         UI.Toggle(row.icon, true)
         local offer = window.offers[entry.item]
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
-        local label = UI.ItemName(entry.item)
-        if entry.altItems and #entry.altItems > 0 then
-            label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
-        end
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-        row.name:SetText(label)
+        row.name:SetText(UI.ItemName(entry.item))
         row.name:SetTextColor(unpack(C.text))
         entry.offerCost = offer and offer.cost or nil
         local used = row.cells:Set(entry, 6, next(window.offers) ~= nil)
