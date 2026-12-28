@@ -5,8 +5,8 @@ local C, G = UI.colors, UI.grid
 local MAX_REAGENTS = 8
 local ROW = 30
 local PLACES = UI.sources -- all 6 legend sources: bags, bank, others, remote, vendor, craft
-local COL_W = { [0] = 40, 32, 32, 32, 32, 26, 34 }
-local COL_TOTAL = 228 -- Needed (40) + 6 source columns (188) inside G.detailInner (384), keeping 156 px for names
+local COL_W = { [0] = 44, 31, 31, 31, 31, 26, 34 }
+local COL_TOTAL = 228 -- Needed (44, fits enUS "Needed" & ruRU "Нужно") + 6 source columns (184) inside 384 px
 
 local function formatCell(n)
     if n > 999 then return math.floor(n / 1000) .. "k" end
