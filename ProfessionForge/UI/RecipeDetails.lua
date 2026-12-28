@@ -465,30 +465,45 @@ function UI.RecipeDetails(parent, onOpen, onStar)
                 UI.Paint(mark .. sign .. UI.ShortMoney(math.abs(profit)), pCol),
             }, "   |cff8c8c8c·|r  "))
         end
+        local function compactList(items, limit)
+            local out = {}
+            for i = 1, math.min(#items, limit) do table.insert(out, items[i]) end
+            if #items > limit then table.insert(out, L["and %d more"]:format(#items - limit)) end
+            return table.concat(out, ", ")
+        end
         local detail = (sources.vendor > 0 or sources.craft > 0) and PF.Game.Bags.Breakdown(id) or nil
         if sources.vendor > 0 then
-            local buyText = detail and #detail.buy > 0 and UI.ItemName(detail.buy[1]) .. (#detail.buy > 1 and ", ..." or "")
-            local line = buyText and (L["Buy at vendor: %s"]:format(buyText) .. " (" .. UI.SourceAmount("vendor", sources.vendor) .. ")")
-                or (L["More if the rest is bought from merchants"] .. ": " .. UI.SourceAmount("vendor", sources.vendor))
-            if detail and #detail.vendorPlaces > 0 then
-                line = UI.Paint(line, C.vendor) .. SEP .. UI.FormatPlaces(detail.vendorPlaces, true)
-            else
-                line = UI.Paint(line, C.vendor)
-            end
+            local buyNames = {}
+            for _, item in ipairs(detail and detail.buy or {}) do table.insert(buyNames, UI.ItemName(item)) end
+            local amt = UI.SourceAmount("vendor", sources.vendor)
+            local head = #buyNames > 0
+                and (L["Buy"] .. " (" .. amt .. "): " .. compactList(buyNames, 2))
+                or (L["More if the rest is bought from merchants"] .. ": " .. amt)
+            local line = (detail and #detail.vendorPlaces > 0)
+                and (UI.Paint(head, C.vendor) .. SEP .. UI.FormatPlaces(detail.vendorPlaces, true))
+                or UI.Paint(head, C.vendor)
             table.insert(lines, line)
         end
         if sources.craft > 0 then
-            local head
-            local convs = detail and detail.conversions or {}
-            if detail and #detail.craftRecipes == 0 and #convs > 0 and convs[1].kind == "prof" then
-                local c = convs[1]
-                local who = c.whoOwn and Locales.Name("professions", c.line) or c.who
-                head = Locales.Name("recipes", c.recipe) .. " (" .. who .. ", " .. UI.SourceAmount("craft", sources.craft) .. ")"
-            else
-                local steps = detail and UI.DescribeCraftSteps(detail) or {}
-                head = #steps > 0 and (steps[1] .. (#steps > 1 and ", ..." or "") .. " (" .. UI.SourceAmount("craft", sources.craft) .. ")")
-                    or (L["More if reagents are crafted first"] .. ": " .. UI.SourceAmount("craft", sources.craft))
+            local stepNames = {}
+            for _, rid in ipairs(detail and detail.craftRecipes or {}) do
+                table.insert(stepNames, (Locales.Name("recipes", rid)))
             end
+            for _, c in ipairs(detail and detail.conversions or {}) do
+                if c.kind == "prof" then
+                    local label = Locales.Name("recipes", c.recipe)
+                    if not c.whoOwn and c.who then label = label .. " (" .. c.who .. ")" end
+                    table.insert(stepNames, label)
+                elseif c.kind == "join" then
+                    table.insert(stepNames, L["combine %s"]:format(UI.ItemName(c.src)))
+                elseif c.kind == "split" then
+                    table.insert(stepNames, L["split %s"]:format(UI.ItemName(c.src)))
+                end
+            end
+            local amt = UI.SourceAmount("craft", sources.craft)
+            local head = #stepNames > 0
+                and (L["From raw"] .. " (" .. amt .. "): " .. compactList(stepNames, 3))
+                or (L["More if reagents are crafted first"] .. ": " .. amt)
             local line = (detail and #detail.craftPlaces > 0)
                 and (UI.Paint(head, C.craft) .. SEP .. UI.FormatPlaces(detail.craftPlaces, true))
                 or UI.Paint(head, C.craft)
