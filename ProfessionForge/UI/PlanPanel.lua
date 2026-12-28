@@ -235,7 +235,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     matList:SetPoint("BOTTOMRIGHT", -G.margin, 32)
     local matEmpty = UI.Lines(matList, 480, nil, C.muted, "CENTER")
     matEmpty:SetPoint("TOP", 0, -60)
-    local matLegend = UI.PlaceLegend(rightPane, G.margin + 8, 10, 516, { "bags", "bank", "others", "remote", "vendor" })
+    local matLegend = UI.SourceLegend(rightPane, G.margin + 8, 10, 516)
 
     layoutPanes = function(dragging)
         local totalW = math.max(MIN_ROUTE + G.gap + MIN_MAT, math.floor((view:GetWidth() or 1132) + 0.5))

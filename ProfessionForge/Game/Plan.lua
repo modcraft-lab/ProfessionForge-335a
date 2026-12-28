@@ -297,14 +297,15 @@ function Plan.Checklist(line, stage)
         local missing = math.max(0, shortBags - take)
         local have = p.bags + p.bank + p.others + p.remote
         local ready = have >= count
-        local conv = not ready and Bags.ConvertibleStock(item, true) or nil
+        local sold = Bags.Sold(item) ~= nil
+        local conv = not sold and Bags.ConvertibleStock(item, true) or nil
         if ready then readyCount = readyCount + 1 end
         table.insert(items, {
             item = item, need = count,
             bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
             have = have, missing = missing, take = take,
             conv = (conv and conv.total > 0) and conv.total or nil,
-            sold = Bags.Sold(item) ~= nil,
+            sold = sold,
             ready = ready, tool = toolNeed[item] ~= nil,
             altItems = subs[item],
         })
@@ -339,11 +340,14 @@ function Plan.StepAltMaterials(line, step)
             local take = math.min(p.bank, shortBags)
             local missing = math.max(0, shortBags - take)
             local have = p.bags + p.bank + p.others + p.remote
+            local sold = Bags.Sold(sig) ~= nil
+            local conv = not sold and Bags.ConvertibleStock(sig, true) or nil
             table.insert(out, {
                 item = sig, need = need,
                 bags = p.bags, bank = p.bank, others = p.others, remote = p.remote,
                 have = have, missing = missing, take = take,
-                sold = Bags.Sold(sig) ~= nil, ready = have >= need,
+                conv = (conv and conv.total > 0) and conv.total or nil,
+                sold = sold, ready = have >= need,
                 isAlt = true, altRecipe = altId, altFrom = step.from, altTo = step.to,
             })
         end

@@ -468,6 +468,11 @@ test("reagents that merchants sell", function()
     local cells = PF.UI.MaterialCells(testRow)
     local usedW = cells:Set({ missing = 3, sold = true }, 6)
     assert(usedW > 20, "MaterialCells renders unified vendor coin badge for merchant item")
+    -- Plan checklist row shows all owned sources (including Bags, Bank, Others, Acc. and From raw).
+    local planRow = CreateFrame("Frame", nil, UIParent)
+    local planCells = PF.UI.MaterialCells(planRow)
+    local wideW = planCells:Set({ need = 30, have = 25, bags = 12, bank = 8, others = 5, conv = 10 }, 6)
+    assert(wideW >= 6 + 54 + 16 + 4 + 4 * 40, "MaterialCells renders Bags, Bank, Others and From raw badges on checklist rows")
     Client.bags, Client.bank = bags, bank
 end)
 

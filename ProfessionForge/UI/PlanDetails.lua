@@ -20,7 +20,7 @@ local function paintMaterialBar(row, rowW, force)
     row._barW, row._barEntry = width, entry
     local x, left, need = 28, entry.need or 0, entry.need or 0
     local maxX = 28 + width
-    for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0, entry.remote or 0 }) do
+    for i, count in ipairs({ entry.bags or 0, entry.bank or 0, entry.others or 0, entry.remote or 0, entry.conv or 0 }) do
         local part = math.min(count, left)
         left = left - part
         local w = (need > 0 and width > 0) and math.floor(part / need * width + 0.5) or 0
@@ -47,7 +47,7 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         row.track:SetPoint("BOTTOMLEFT", 28, 2)
         row.track:SetPoint("BOTTOMRIGHT", -6, 2)
         row.parts = {}
-        for i, key in ipairs({ "enough", "bank", "others", "remote" }) do
+        for i, key in ipairs({ "enough", "bank", "others", "remote", "craft" }) do
             local part = row:CreateTexture(nil, "ARTWORK")
             part:SetTexture(FLAT)
             part:SetVertexColor(unpack(C[key]))
@@ -86,9 +86,6 @@ function UI.MaterialsChecklist(parent, isStepReagent, onOpen, onPickAlt)
         UI.Toggle(row.track, true)
         UI.SetIcon(row.icon, PF.Data.items[entry.item][1])
         local label = UI.ItemName(entry.item)
-        if entry.conv and entry.conv > 0 then
-            label = label .. " " .. UI.Paint(L["(+%d from raw)"]:format(entry.conv), C.craft)
-        end
         if entry.altItems and #entry.altItems > 0 then
             label = label .. UI.Paint(" (+" .. #entry.altItems .. ")", C.title)
         end

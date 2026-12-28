@@ -200,7 +200,12 @@ function UI.AltStockCells(row)
     return cells
 end
 
-local OFFER_W, RATIO_W, SHORT_W, CHECK_W, BADGE_STEP = 62, 54, 34, 16, 44
+local OFFER_W, RATIO_W, SHORT_W, CHECK_W, BADGE_STEP = 62, 54, 34, 16, 40
+
+local function formatBadge(n)
+    if n > 999 then return math.floor(n / 1000) .. "k" end
+    return tostring(n)
+end
 
 -- Unified icon-based material readiness cells on fixed tabular right-side columns (Plan checklist, Shopping, Queue, Specs).
 -- Every ratio, ready checkmark, merchant price and source icon aligns vertically across rows without horizontal shifts.
@@ -214,7 +219,7 @@ function UI.MaterialCells(row)
     check:SetHeight(13)
 
     local badges = {}
-    for _, key in ipairs({ "vendor", "remote", "others", "bank", "bags" }) do
+    for _, key in ipairs({ "craft", "vendor", "remote", "others", "bank", "bags" }) do
         local src = SOURCE_BY_KEY[key]
         local ic = icon(row, src)
         local tx = UI.Text(row, nil, src.color, "RIGHT")
@@ -275,24 +280,28 @@ function UI.MaterialCells(row)
             x = x + SHORT_W + 4
         end
 
-        -- 3. Unified source icons in fixed tabular slots: Vendor coin, other Account, same-account Others, Bank (+ Bags on alt rows).
+        -- 3. Unified source icons in legend order (left-to-right: Bags, Bank, Others, Acc., Vendor, From raw).
+        -- Checklist/spec rows (`need` or `isAlt`) show every owned source including Bags and Bank; shortage rows show what to fetch.
+        local allSources = (need ~= nil or info.isAlt)
+        local vendorNeed = need and math.max(0, need - have) or missing
         local show = {
-            vendor = (not info.isAlt and missing > 0 and info.sold) and missing or 0,
-            remote = ((info.isAlt or missing > 0) and (info.remote or 0) > 0)
-                and (not info.isAlt and math.min(info.remote, missing) or info.remote) or 0,
-            others = ((info.isAlt or missing > 0) and (info.others or 0) > 0)
-                and (not info.isAlt and math.min(info.others, missing) or info.others) or 0,
-            bank = (info.take or 0) > 0 and info.take or 0,
-            bags = (info.isAlt and (info.bags or 0) > 0) and info.bags or 0,
+            craft = (info.conv or 0) > 0 and info.conv or 0,
+            vendor = (not info.isAlt and info.sold and vendorNeed > 0) and vendorNeed or 0,
+            remote = allSources and (info.remote or 0)
+                or ((missing > 0 and (info.remote or 0) > 0) and math.min(info.remote, missing) or 0),
+            others = allSources and (info.others or 0)
+                or ((missing > 0 and (info.others or 0) > 0) and math.min(info.others, missing) or 0),
+            bank = allSources and (info.bank or info.take or 0) or ((info.take or 0) > 0 and info.take or 0),
+            bags = allSources and (info.bags or 0) or 0,
         }
         local usedBadges = 0
-        for _, key in ipairs({ "vendor", "remote", "others", "bank", "bags" }) do
+        for _, key in ipairs({ "craft", "vendor", "remote", "others", "bank", "bags" }) do
             local b, n = badges[key], show[key] or 0
             UI.Toggle(b.icon, n > 0)
             UI.Toggle(b.text, n > 0)
             if n > 0 then
                 placeRight(b.icon, x + usedBadges * BADGE_STEP)
-                b.text:SetText(n)
+                b.text:SetText(formatBadge(n))
                 usedBadges = usedBadges + 1
             end
         end
