@@ -1074,8 +1074,8 @@ test("the queue panel follows the situation", function()
         total = total + b.width
         assert(b.width >= b.label:GetStringWidth() + 12, "the label fits")
     end
-    assert(math.abs(total - (372 - 22 - 3 * 4)) < 0.01, total)
-    local wide, narrow = 1206, 826
+    assert(math.abs(total - (PF.UI.grid.detail - 22 - 3 * 4)) < 0.01, total)
+    local wide, narrow, full = 1262, 854, 1206
     equal(window:GetWidth(), narrow, "no queue, no panel")
     local left, top = window:GetLeft(), window:GetTop()
     Queue.Add(BRONZE_TUBE, 2)
@@ -1109,7 +1109,7 @@ test("the queue panel follows the situation", function()
     equal(window:GetWidth(), narrow)
 
     press("Settings")
-    equal(window:GetWidth(), wide, "the settings need the room")
+    equal(window:GetWidth(), full, "the settings need the room")
     press("Settings")
     equal(window:GetWidth(), narrow)
 
@@ -1689,7 +1689,7 @@ test("the left column can be made wider, long names take more lines", function()
     equal(chips["Can make"].width, chips["Favourites"].width)
     assert(math.abs(Client.Rect(chips["Gives skill"]) - Client.Rect(chips["Can make"]) - chips["Can make"].width - 4) < 0.01, "the chip grid")
     press("Queue")
-    equal(window:GetWidth(), 1206 + 100, "the queue adds its column to the wider window")
+    equal(window:GetWidth(), 1262 + 100, "the queue adds its column to the wider window")
     press("Queue")
     drag(1000)
     equal(char.extra, 320, "not wider than this")
@@ -4075,7 +4075,7 @@ test("amounts: another recipe while crafting by hand, and typing a number in the
         assert(b.width >= b.label:GetStringWidth() + 8, "the label fits: " .. key)
         right = math.max(right, b:GetLeft() + b.width - window.queue:GetLeft())
     end
-    assert(math.abs(right - PF.UI.grid.margin - PF.UI.grid.inner) < 0.01, "the row ends with the column: " .. right)
+    assert(math.abs(right - PF.UI.grid.margin - PF.UI.grid.detailInner) < 0.01, "the row ends with the column: " .. right)
     press("Clear")
     press("Queue") -- the panel closed with the last entry
     equal(qty:GetText(), "", "no entry, no number")

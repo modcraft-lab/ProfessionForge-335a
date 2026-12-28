@@ -31,6 +31,17 @@ end
 
 local function extra() return currentMode() == "craft" and not (window and window.settings and window.settings:IsShown()) and (Core.char.extra or 0) or 0 end
 local function base(wide, isCraft) return isCraft and (wide and CRAFT_WIDE or CRAFT_NARROW) or WIDTH end
+local function currentWidth()
+    local settings = window and window.settings and window.settings:IsShown()
+    local mode = currentMode()
+    local isCraft = not settings and mode == "craft"
+    local wide = settings or mode ~= "craft" or Core.char.queueShown
+    return base(wide, isCraft) + extra()
+end
+local function scale(width)
+    local w = width or (window and window.settings and currentWidth() or math.max(WIDTH, CRAFT_WIDE))
+    return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / w) -- never wider than the screen
+end
 
 -- Everything that depends on the width of the window and left column.
 local function layout(wide, more, dragging)
@@ -70,11 +81,13 @@ local function arrange(settings, dragging)
     local isCraft = not settings and mode == "craft"
     local wide = settings or mode ~= "craft" or Core.char.queueShown
     local more = extra()
-    window:SetWidth(base(wide, isCraft) + more)
+    local w = base(wide, isCraft) + more
+    window:SetWidth(w)
     if dragging then
         layout(wide, more, true)
         return wide
     end
+    UI.Rescale(window, "position", scale(w))
     window.close:ClearAllPoints()
     window.close:SetPoint("TOPRIGHT", -EDGE, wide and -19 or -8)
     window.skill:SetWidth(isCraft and (wide and G.detailInner or G.detail) or G.inner)
@@ -145,7 +158,6 @@ local function refreshHeader()
     end
 end
 
-local function scale() return math.min(Core.profile.scale, UIParent:GetWidth() * 0.98 / (math.max(WIDTH, CRAFT_WIDE) + extra())) end -- never wider than the screen
 local function applyLook()
     UI.Rescale(window, "position", scale())
     window:SetAlpha(Core.profile.opacity)

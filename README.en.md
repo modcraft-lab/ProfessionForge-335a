@@ -1,6 +1,6 @@
 # ProfessionForge (3.3.5a)
 
-[![Version](https://img.shields.io/badge/Version-1.1.0-D49B35.svg?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.2.0-D49B35.svg?style=for-the-badge)](CHANGELOG.md)
 [![WoW](https://img.shields.io/badge/WoW-3.3.5a_%2812340%29-1E6FA8.svg?style=for-the-badge)](https://www.warmane.com/)
 [![Interface](https://img.shields.io/badge/Interface-30300-2D8A4E.svg?style=for-the-badge)](#installation)
 [![Locales](https://img.shields.io/badge/Locales-enUS_%7C_enGB_%7C_ruRU-C4932E.svg?style=for-the-badge)](#localization--warmane-safety)
@@ -11,7 +11,7 @@
 
 Standalone professions addon for **WoW: Wrath of the Lich King 3.3.5a (build 12340)** targeting **Warmane (Lordaeron / Icecrown)** on `enUS` and `ruRU` clients (compatible with **ElvUI**). Replaces `Skillet` and `Ackis Recipe List`, adds 1–450 crafting & gathering leveling, specializations, cooldown reminders, world map recipe pins, and in-game cross-account sync — with zero `Ace` or external library dependencies.
 
-Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556 recipes**, **5,927 items**, **1,271 NPCs**, **59 objects**, **127 quests**, **16 specializations (34 quests)**, **122 zones & instances** (`72` outdoor `WorldMapArea.dbc` maps), **57 factions**, **14 tool categories**, and **5 holidays** in `enUS` and `ruRU`. Generated reproducibly from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** commit.
+Bundles data for all **14 professions** (`11` crafting + `3` gathering): **3,556 recipes**, **5,931 items**, **1,271 NPCs**, **59 objects**, **127 quests**, **16 specializations (34 quests)**, **122 zones & instances** (`72` outdoor `WorldMapArea.dbc` maps), **57 factions**, **14 tool categories**, **36 bag conversions**, and **5 holidays** in `enUS` and `ruRU`. Generated reproducibly from stock 3.3.5a client MPQ/DBC files and a SHA-256 pinned **AzerothCore WotLK** commit.
 
 ## Quick Links: Guides & TSM Import Presets
 
@@ -80,12 +80,12 @@ Written from scratch for `Interface 30300` (Lua 5.1) alongside **[DungeonJourney
 ## Highlights
 
 - **Craft window:** vertical rail for all 14 professions + `★`, replaces `TradeSkillFrame` (with a `Standard window` switch), recipe/reagent search, sorting, scope & quality filters, `+++`/`++`/`+` difficulty marks, resizable list column.
-- **6 reagent sources:** Bags, Bank, Others (same-account alts & mail), **Acc.** (synced other accounts), Vendor (buy missing vendor goods), and From raw (craft intermediates first). Tooltips and the Craft card name what to buy/craft and where the remaining materials sit.
+- **6 reagent sources & universal conversions:** Bags, Bank, Others (same-account alts & mail), **Acc.** (synced other accounts), Vendor (coin marker for merchant goods), and From raw (bag joins/splits + single-reagent profession conversions at exact skill gates with `min–max` proc ranges). All 6 legend icons appear directly in the reagent table and Levelling checklist; hovering recipes shows full item/enchant tooltips, and reagent tooltips display consolidated `In stock`, `From raw`, and profitable Dalaran vendor swaps.
 - **Multi-profession queue & shopping:** shared per-character queue with reagent reservation, automatic intermediate crafts, 60 FPS dual-layer castbar, combat-safe `Stop` button, and a shopping list for bank (with profession bags), merchants, and AH.
 - **1–450 Leveling (crafting & gathering):** `1–450` ruler with 6 rank stage cards, **`By market (TSM)`**, **`Wowhead`** (interchangeable recipe groups), **`+ Fishing`** (0g Cooking), and **`Use stock`**, clickable per-step alternatives (`+N alt.`), draggable column splitter, 4-color materials checklist, 1–450 leveling for Herbalism/Skinning/Fishing, Mining gap veins, plus Milling/Prospecting & alt tooltips.
 - **Missing recipes, World Map pins & vendors:** 3,493 sourced recipes checking specializations, `questDone`, NPC reputation, and holidays; autonomous pins on 72 outdoor maps (hidden on underground floors and once a pattern is in your bags); badges on `MerchantFrame` / `ClassTrainerFrame` / NPC tooltips; optional `[DJ]` link to `DungeonJourney`.
 - **Specializations & cooldowns:** 5 professions / 16 branches / 34 quests with Blacksmithing tree and switch rules; cooldown tracker (`/pf cd`, 39 transmutes grouped into one timer, rail ready indicator).
-- **Cross-account sync:** in-game sync of bags, mail, professions, and auction prices over `SendAddonMessage` (mutual whitelist, in-place friends/guild picker, combat pause, chain relay).
+- **Cross-account sync:** instant bag-change sync plus mail, professions, and full AH scan sync over `SendAddonMessage` that writes directly into **TSM 4** on other accounts (grouped by account with all its characters, in-place friends/guild picker, combat pause, chain relay).
 
 ---
 
