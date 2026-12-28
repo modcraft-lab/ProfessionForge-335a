@@ -8,12 +8,18 @@ local CELL -- width of one cell: the widest amount ("999+", "+999", "+99k"), its
 
 -- The places reagents come from, the nearest first. Each has the same color and icon everywhere in the window.
 UI.sources = {
-    { key = "bags", icon = MEDIA .. "Bags", color = C.enough, name = "Bags" },
-    { key = "bank", icon = MEDIA .. "Bank", color = C.bank, name = "Bank" },
-    { key = "others", icon = MEDIA .. "Others", color = C.others, name = "Others" },
-    { key = "remote", icon = MEDIA .. "Account", color = C.remote, name = "Acc." },
-    { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "Vendor" },
-    { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "From raw" },
+    { key = "bags", icon = MEDIA .. "Bags", color = C.enough, name = "Bags",
+        hint = "Ready to craft right now from your bags" },
+    { key = "bank", icon = MEDIA .. "Bank", color = C.bank, name = "Bank",
+        hint = "More crafts using reagents from your bank" },
+    { key = "others", icon = MEDIA .. "Others", color = C.others, name = "Others",
+        hint = "More crafts using mail and other characters on this account" },
+    { key = "remote", icon = MEDIA .. "Account", color = C.remote, name = "Acc.",
+        hint = "More crafts using characters synced from other accounts" },
+    { key = "vendor", icon = MEDIA .. "Vendor", color = C.vendor, name = "Vendor",
+        hint = "More crafts if you buy missing vendor goods (thread, vials, flux)" },
+    { key = "craft", icon = MEDIA .. "Craft", color = C.craft, name = "From raw",
+        hint = "More crafts if intermediate reagents are crafted first (cloth into bolts, ore into bars)" },
 }
 local LONG = {
     bags = "From the bags",
@@ -22,14 +28,6 @@ local LONG = {
     remote = "More from another account",
     vendor = "More if the rest is bought from merchants",
     craft = "More if reagents are crafted first",
-}
-local LEGEND_HINT = {
-    bags = "Ready to craft right now from your bags",
-    bank = "More crafts using reagents from your bank",
-    others = "More crafts using mail and other characters on this account",
-    remote = "More crafts using characters synced from other accounts",
-    vendor = "More crafts if you buy missing vendor goods (thread, vials, flux)",
-    craft = "More crafts if intermediate reagents are crafted first (cloth into bolts, ore into bars)",
 }
 
 -- "12" for what is ready now, "+4" for what another place adds.
@@ -103,7 +101,7 @@ function UI.PlaceLegend(parent, x, y, width, keys)
         hit:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText(L[source.name], unpack(source.color))
-            GameTooltip:AddLine(L[LEGEND_HINT[source.key]], 1, 1, 1, true)
+            GameTooltip:AddLine(L[source.hint], 1, 1, 1, true)
             GameTooltip:Show()
         end)
         hit:SetScript("OnLeave", function() GameTooltip:Hide() end)

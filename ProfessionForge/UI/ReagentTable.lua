@@ -5,8 +5,8 @@ local C, G = UI.colors, UI.grid
 local MAX_REAGENTS = 8
 local ROW = 30
 local PLACES = { UI.sources[1], UI.sources[2], UI.sources[3], UI.sources[4], UI.sources[6] }
-local COL_W = { [0] = 36, 34, 30, 38, 28, 34 }
-local COL_TOTAL = 200 -- sum of COL_W[0..5], keeping nameWidth identical while adding the Raw column
+local COL_W = { [0] = 42, 30, 30, 30, 30, 30 }
+local COL_TOTAL = 192 -- Needed (42) + 5 equal icon columns (5 * 30), giving extra room for reagent names
 
 -- Even columns: the reagent, how many are needed, and how many are in the bags, bank, elsewhere, or convertible from raw.
 -- onOpen(recipe) is called when a reagent with its own recipe is clicked.
@@ -45,6 +45,30 @@ function UI.ReagentTable(parent, onOpen)
     head.name:SetPoint("LEFT", 4, 0)
     foot.name:SetPoint("LEFT", 4, 0)
     head.cells, foot.cells = cells(head), cells(foot)
+    -- Source column headers use the same colored legend icons (with hover tooltips) instead of truncated text.
+    local hx = nameWidth + COL_W[0]
+    for i, place in ipairs(PLACES) do
+        local w = COL_W[i]
+        local hit = CreateFrame("Frame", nil, head)
+        hit:SetWidth(w)
+        hit:SetHeight(ROW)
+        hit:SetPoint("LEFT", hx, 0)
+        hit:EnableMouse(true)
+        local mark = hit:CreateTexture(nil, "ARTWORK")
+        mark:SetTexture(place.icon)
+        mark:SetVertexColor(unpack(place.color))
+        mark:SetWidth(13)
+        mark:SetHeight(13)
+        mark:SetPoint("CENTER", 0, 0)
+        hit:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L[place.name], unpack(place.color))
+            if place.hint then GameTooltip:AddLine(L[place.hint], 1, 1, 1, true) end
+            GameTooltip:Show()
+        end)
+        hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        hx = hx + w
+    end
 
     local rows = {}
     for i = 1, MAX_REAGENTS do
@@ -77,8 +101,6 @@ function UI.ReagentTable(parent, onOpen)
         foot.name:SetText(L["Enough for"])
         for i, place in ipairs(PLACES) do
             local amount = amounts[place.key]
-            head.cells[i]:SetText(L[place.key == "craft" and "Raw" or place.name])
-            head.cells[i]:SetTextColor(unpack(place.color))
             foot.cells[i]:SetText((i == 1 or amount > 0) and UI.SourceAmount(place.key, amount) or "-")
             foot.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
         end

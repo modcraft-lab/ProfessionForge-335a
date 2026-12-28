@@ -479,7 +479,6 @@ PF.Locales.strings.ruRU = {
     ["Combine or split reagents in your bags"] = "Объедините или разделите реагенты в сумках",
     ["Raw in %s — combine or split in bags"] = "Сырьё (%s) — объедините или разделите в сумках",
     ["In stock"] = "В наличии",
-    ["Raw"] = "Сырьё",
     ["(+%d from raw)"] = "(+%d из сырья)",
     ["Total: %d"] = "Всего: %d",
     ["Total: +%d"] = "Всего: +%d",
