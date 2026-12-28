@@ -96,20 +96,31 @@ function UI.ReagentTable(parent, onOpen)
                 row.cells[i]:SetText(amount > 0 and amount or "-")
                 row.cells[i]:SetTextColor(unpack(amount > 0 and place.color or C.muted))
             end
-            local rawAmt = 0
+            local rawAmt, rawRange = 0, false
             if not Bags.Sold(item) then
-                rawAmt = Bags.ConvertibleStock(item, false).total
+                local conv = Bags.ConvertibleStock(item, false)
+                rawAmt = conv.total
+                rawRange = (conv.maxTotal or conv.total) > conv.total
                 if rawAmt == 0 then
                     local maker = Recipes.Maker(item, PF.Game.TradeSkill.Knows, true)
                     if maker then
                         local ms = Bags.Sources(maker)
                         local ownMake = ms.bags + ms.bank + ms.others + ms.remote + ms.craft
-                        if ownMake > 0 then rawAmt = ownMake * (Recipes.Made(maker) or 1) end
+                        if ownMake > 0 then
+                            local minM, maxM = Recipes.Made(maker)
+                            rawAmt = ownMake * (minM or 1)
+                            rawRange = (maxM or minM or 1) > (minM or 1)
+                        end
                     end
                 end
             end
             if not color and rawAmt > 0 and sum + rawAmt >= need * times then color = C.craft end
-            row.cells[5]:SetText(rawAmt > 0 and (rawAmt > 999 and (math.floor(rawAmt / 1000) .. "k") or rawAmt) or "-")
+            local rawText = "-"
+            if rawAmt > 0 then
+                rawText = rawAmt > 999 and (math.floor(rawAmt / 1000) .. "k") or tostring(rawAmt)
+                if rawRange then rawText = rawText .. "+" end
+            end
+            row.cells[5]:SetText(rawText)
             row.cells[5]:SetTextColor(unpack(rawAmt > 0 and C.craft or C.muted))
             color = color or Bags.Sold(item) and C.vendor or C.short
             row.item = item
@@ -332,21 +343,23 @@ function UI.ShowReagentTooltip(owner, item, extra)
     if #rows > 0 then
         head()
         if readyCount > 1 then
-            GameTooltip:AddDoubleLine(L["From raw"], L["Total: +%d"]:format(conv.total), C.title[1], C.title[2], C.title[3], C.craft[1], C.craft[2], C.craft[3])
+            local totalText = L["Total: +%d"]:format(conv.total) .. ((conv.maxTotal or conv.total) > conv.total and "+" or "")
+            GameTooltip:AddDoubleLine(L["From raw"], totalText, C.title[1], C.title[2], C.title[3], C.craft[1], C.craft[2], C.craft[3])
         else
             GameTooltip:AddLine(L["From raw"], unpack(C.title))
         end
         for _, e in ipairs(rows) do
             shownSrc[e.src] = true
             local action, right, col
+            local yieldText = (e.maxYield and e.maxYield > e.yield) and (e.yield .. "–" .. e.maxYield) or tostring(e.yield)
             if e.kind == "locked" then
                 action = L["%s (needs %s %d)"]:format(Locales.Name("recipes", e.recipe), Locales.Name("professions", e.line), e.skill)
-                right, col = "(+" .. e.yield .. ")", C.muted
+                right, col = "(+" .. yieldText .. ")", C.muted
             elseif e.yield == 0 then
                 action, right, col = L["Combine in bags"], e.haveSrc .. " / " .. e.need, C.muted
             else
                 col = (e.kind == "join" or e.kind == "split") and ((e.amounts.bags + e.amounts.bank >= e.need) and C.enough or C.craft) or C.craft
-                right = "+" .. e.yield
+                right = "+" .. yieldText
                 if e.kind == "join" then action = L["Combine in bags"]
                 elseif e.kind == "split" then action = L["Split in bags"]
                 elseif e.whoOwn then action = Locales.Name("recipes", e.recipe)

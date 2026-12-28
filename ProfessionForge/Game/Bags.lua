@@ -124,7 +124,7 @@ end
 -- Also reports `locked` entries when the player holds convertible items whose required profession/skill nobody has yet.
 function Bags.ConvertibleStock(item, physical)
     local entries, locked, seenSrc = {}, {}, {}
-    local bagsY, nearY, localY, allY = 0, 0, 0, 0
+    local bagsY, nearY, localY, allY, allMaxY = 0, 0, 0, 0, 0
     local function inspect(entry, isLocked)
         if seenSrc[entry.src] then return end
         local am = physical and Bags.PhysicalAmounts(entry.src) or Bags.Amounts(entry.src)
@@ -135,7 +135,8 @@ function Bags.ConvertibleStock(item, physical)
         seenSrc[entry.src] = true
         local runs = math.floor(total / entry.need)
         local yield = runs * entry.made
-        entry.haveSrc, entry.yield, entry.amounts = total, yield, am
+        local maxYield = runs * (entry.maxMade or entry.made)
+        entry.haveSrc, entry.yield, entry.maxYield, entry.amounts = total, yield, maxYield, am
         if isLocked then
             if yield > 0 then table.insert(locked, entry) end
             return
@@ -145,27 +146,28 @@ function Bags.ConvertibleStock(item, physical)
         nearY = nearY + math.floor(near / entry.need) * entry.made
         localY = localY + math.floor(loc / entry.need) * entry.made
         allY = allY + yield
+        allMaxY = allMaxY + maxYield
     end
     for _, c in ipairs(Gather.BagConversions(item)) do
-        inspect({ kind = c[2] > c[3] and "join" or "split", src = c[1], need = c[2], made = c[3] }, false)
+        inspect({ kind = c[2] > c[3] and "join" or "split", src = c[1], need = c[2], made = c[3], maxMade = c[3] }, false)
     end
     for _, c in ipairs(Gather.RecipeConversions(item)) do
         if TradeSkill.Knows(c.recipe) then
             inspect({
-                kind = "own", src = c.src, need = c.need, made = c.minMade,
+                kind = "own", src = c.src, need = c.need, made = c.minMade, maxMade = c.maxMade,
                 recipe = c.recipe, line = c.line, skill = c.skill, whoOwn = true,
             }, false)
         else
             local who = c.trainer and bestProfHolder(c.line, c.skill, TradeSkill.State(c.line) ~= nil) or nil
             if who then
                 inspect({
-                    kind = "prof", src = c.src, need = c.need, made = c.minMade,
+                    kind = "prof", src = c.src, need = c.need, made = c.minMade, maxMade = c.maxMade,
                     recipe = c.recipe, line = c.line, skill = c.skill,
                     who = who.name, whoOwn = who.own,
                 }, false)
             elseif c.trainer then
                 inspect({
-                    kind = "locked", src = c.src, need = c.need, made = c.minMade,
+                    kind = "locked", src = c.src, need = c.need, made = c.minMade, maxMade = c.maxMade,
                     recipe = c.recipe, line = c.line, skill = c.skill,
                 }, true)
             end
@@ -184,7 +186,7 @@ function Bags.ConvertibleStock(item, physical)
         return a.src < b.src
     end)
     return {
-        total = allY, bags = bagsY, near = nearY, localAll = localY,
+        total = allY, maxTotal = allMaxY, bags = bagsY, near = nearY, localAll = localY,
         entries = entries, locked = locked,
     }
 end

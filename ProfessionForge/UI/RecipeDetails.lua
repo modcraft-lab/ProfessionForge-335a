@@ -264,6 +264,9 @@ function UI.RecipeDetails(parent, onOpen, onStar)
 
     view.icon = UI.IconButton(view, 44)
     view.icon:SetPoint("TOPLEFT", G.margin, -G.margin)
+    view.iconCount = view.icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    view.iconCount:SetJustifyH("RIGHT")
+    view.iconCount:SetPoint("BOTTOMRIGHT", -3, 3)
     view.icon:SetScript("OnEnter", function(self)
         local product = not Recipes.IsEnchant(recipe) and Recipes.Product(recipe)
         if product then
@@ -415,8 +418,10 @@ function UI.RecipeDetails(parent, onOpen, onStar)
         local SEP = "  |cff8c8c8c·|r  "
         local meta = { UI.Paint(L["Skill levels"] .. ":", C.muted) .. string.format("  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r", Recipes.Thresholds(id)) }
         local min, max = Recipes.Made(id)
+        local madeText = max > 1 and (min == max and tostring(max) or (min .. "-" .. max)) or ""
+        self.iconCount:SetText(madeText)
         if max > 1 then
-            table.insert(meta, UI.Paint(L["Makes:"], C.muted) .. " " .. UI.Paint(min == max and max or (min .. "-" .. max), C.text))
+            table.insert(meta, UI.Paint(L["Makes:"], C.muted) .. " " .. UI.Paint(madeText, C.text))
         end
         local level = Recipes.RequiredLevel(id) or 0
         if level > 1 then

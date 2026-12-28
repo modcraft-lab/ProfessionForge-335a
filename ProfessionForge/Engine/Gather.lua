@@ -65,7 +65,7 @@ function Gather.JoinedFrom(item)
 end
 
 -- Single-reagent, non-cooldown, non-remote profession recipes that produce reagent `item`:
--- { { recipe, line, skill, trainer, src, need, made, minMade }, ... }, lowest required skill first.
+-- { { recipe, line, skill, trainer, src, need, made, minMade, maxMade }, ... }, lowest required skill first.
 local recipeConvs
 function Gather.RecipeConversions(item)
     if not recipeConvs then
@@ -89,7 +89,7 @@ function Gather.RecipeConversions(item)
                                 recipe = id, line = Recipes.Profession(id),
                                 skill = skill, trainer = trainer,
                                 src = src, need = need,
-                                made = (minMade + maxMade) / 2, minMade = minMade,
+                                made = (minMade + maxMade) / 2, minMade = minMade, maxMade = maxMade,
                             })
                         end
                     end

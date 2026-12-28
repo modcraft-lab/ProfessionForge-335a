@@ -5407,6 +5407,30 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     end
     assert(titanRow and tostring(titanRow.cells[5].text) == "46", "ReagentTable displays 46 in dedicated Raw column")
     assert(not titanRow.name.text:find("46", 1, true), "ReagentTable keeps reagent name clean without 3rd-line suffix")
+
+    -- Variable-yield recipe: Handful of Cobalt Bolts (56349, 1-3 per craft) shows "1-3" on recipe icon,
+    -- "10+" in ReagentTable Raw column on Nitro Boosts (55016), and "+10–30" range in reagent tooltip.
+    ProfessionForgeCharDB.trades[202] = { rank = 450, max = 450, known = { [56349] = true, [55016] = true } }
+    Client.bank[36916] = 20 -- 20 Cobalt Bars = 10 crafts = 10..30 Handful of Cobalt Bolts (39681)
+    Client.Fire("PLAYERBANKSLOTS_CHANGED")
+    Client.Wait(0.3)
+    Storage.Invalidate()
+    local boltConv = Bags.ConvertibleStock(39681, false)
+    equal(boltConv.total, 10, "guaranteed min bolts from 20 Cobalt Bars is 10")
+    equal(boltConv.maxTotal, 30, "max proc bolts from 20 Cobalt Bars is 30")
+    PF.UI.ShowReagentTooltip(UIParent, 39681)
+    local boltTip = table.concat(Client.tooltip.lines or {}, "\n")
+    assert(boltTip:find("+10–30", 1, true), "reagent tooltip displays min–max proc range +10–30")
+    rt:Set(55016, 1, Bags.Sources(55016))
+    local boltRow
+    for _, f in ipairs(Client.frames) do
+        if f.item == 39681 and rawget(f, "cells") and f.cells[5] then boltRow = f end
+    end
+    assert(boltRow and tostring(boltRow.cells[5].text) == "10+", "ReagentTable Raw cell marks variable yield as 10+")
+    PF.UI.OpenProfession(202, 56349)
+    local iconCount
+    for _, f in ipairs(Client.frames) do if f.iconCount then iconCount = f.iconCount; break end end
+    assert(iconCount and iconCount.text == "1-3", "recipe icon displays Blizzard-style 1-3 count badge")
     wipe(Client.bank)
     Client.Fire("PLAYERBANKSLOTS_CHANGED")
     Client.Wait(0.3)
