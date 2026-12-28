@@ -63,6 +63,15 @@ export function readRecipes() {
   }));
   const skill = table('SkillLine'), skillRow = skill.enUS.index();
   const allProfIds = [...Object.keys(PROFESSIONS), ...Object.keys(GATHER_PROFESSIONS)].map(Number);
+  const RU_SHORT_FOCUSES = {
+    1: 'Наковальня', 3: 'Горн', 4: 'Очаг', 543: 'Черная кузня', 623: 'Черная наковальня',
+    663: 'Алхимическая лаборатория', 883: 'Лунный колодец', 1362: 'Наковальня Ледяного грохота',
+    1423: 'Алтарь Теней', 1613: 'Призрачный очаг',
+  };
+  const focuses = named(table('SpellFocusObject'), new Set(all.map((r) => r.focus).filter(Boolean)), 1);
+  for (const [id, text] of Object.entries(RU_SHORT_FOCUSES)) {
+    if (focuses.ruRU[id]) focuses.ruRU[id] = text;
+  }
   const result = {
     recipes: all, rejected, words,
     gatherIcons: Object.fromEntries(Object.entries({ ...GATHER_PROFESSIONS, 186: 2575 }).map(([id, sp]) => [id, { spell: sp, icon: iconName(spell.uint(row.get(sp), F.icon)) }])),
@@ -71,7 +80,7 @@ export function readRecipes() {
       recipes: named(spells, all.map((r) => r.id), F.name),
       professions: named(skill, allProfIds, 3),
       tools: named(table('TotemCategory'), new Set(all.flatMap((r) => r.tools)), 1),
-      focuses: named(table('SpellFocusObject'), new Set(all.map((r) => r.focus).filter(Boolean)), 1),
+      focuses,
     },
     displayIcon: (id) => (displayRow.has(id) ? displays.string(displayRow.get(id), 5) : ''),
   };
