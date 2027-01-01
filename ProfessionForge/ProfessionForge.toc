@@ -20,8 +20,13 @@ Data\Recipes.lua
 Data\Items.lua
 Data\Sources.lua
 Data\Specs.lua
+Data\Disenchant.lua
+Data\Market.lua
 Data\Gather.lua
 Engine\Recipes.lua
+Engine\Disenchant.lua
+Engine\Market.lua
+Engine\Profit.lua
 Engine\Craftable.lua
 Engine\Queue.lua
 Engine\Sources.lua
@@ -31,6 +36,7 @@ Engine\Choice.lua
 Engine\Alternatives.lua
 Engine\Levelling.lua
 Engine\Gather.lua
+Engine\Shuffles.lua
 Engine\Specs.lua
 Game\TradeSkill.lua
 Game\Storage.lua
@@ -39,6 +45,7 @@ Game\Queue.lua
 Game\Shopping.lua
 Game\Character.lua
 Game\Prices.lua
+Game\PriceHistory.lua
 Game\Learning.lua
 Game\Plan.lua
 Game\Audit.lua
@@ -46,6 +53,7 @@ Game\SyncCodec.lua
 Game\PriceSync.lua
 Game\Sync.lua
 Game\Cooldowns.lua
+Game\Market.lua
 Game\DungeonLink.lua
 Game\VendorHints.lua
 UI\Theme.lua
@@ -63,8 +71,11 @@ UI\GatherView.lua
 UI\PlanDetails.lua
 UI\PlanPanel.lua
 UI\SpecsPanel.lua
+UI\MarketDetails.lua
+UI\MarketPanel.lua
 UI\ShoppingWindow.lua
 UI\VendorBadges.lua
 UI\MapPins.lua
 UI\SettingsView.lua
 UI\Window.lua
+UI\Slash.lua

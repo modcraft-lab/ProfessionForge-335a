@@ -216,6 +216,57 @@ local scenes = {
     end,
     shopping = function() press("Shopping list") end,
 }
+local function setupMarket()
+    local now = time()
+    _G.TSM_AuctionDB_GetRealmData = function()
+        return {
+            ["i:36919"] = { mb = 1800000, mkt = 1950000, mv = 1900000, na = 14, ts = now - 600 },
+            ["i:36918"] = { mb = 220000, mkt = 240000, mv = 230000, na = 22, ts = now - 600 },
+            ["i:36921"] = { mb = 180000, mkt = 200000, mv = 190000, na = 18, ts = now - 600 },
+            ["i:36924"] = { mb = 160000, mkt = 175000, mv = 170000, na = 16, ts = now - 600 },
+            ["i:36927"] = { mb = 190000, mkt = 210000, mv = 200000, na = 15, ts = now - 600 },
+            ["i:36930"] = { mb = 170000, mkt = 185000, mv = 180000, na = 15, ts = now - 600 },
+            ["i:36933"] = { mb = 150000, mkt = 165000, mv = 160000, na = 15, ts = now - 600 },
+            ["i:42225"] = { mb = 900000, mkt = 950000, mv = 920000, na = 12, ts = now - 600 },
+            ["i:36932"] = { mb = 30000, mkt = 35000, mv = 32000, na = 40, ts = now - 600 },
+            ["i:36929"] = { mb = 30000, mkt = 35000, mv = 32000, na = 40, ts = now - 600 },
+            ["i:36923"] = { mb = 30000, mkt = 35000, mv = 32000, na = 40, ts = now - 600 },
+            ["i:36860"] = { mb = 190000, mkt = 210000, mv = 200000, na = 30, ts = now - 600 },
+            ["i:43102"] = { mb = 320000, mkt = 350000, mv = 330000, na = 18, ts = now - 600 },
+            ["i:36912"] = { mb = 14000, mkt = 15500, mv = 15000, na = 120, ts = now - 600 },
+            ["i:33470"] = { mb = 5500, mkt = 6000, mv = 5800, na = 180, ts = now - 600 },
+            ["i:34054"] = { mb = 22000, mkt = 24000, mv = 23000, na = 140, ts = now - 600 },
+            ["i:34055"] = { mb = 145000, mkt = 155000, mv = 150000, na = 60, ts = now - 600 },
+            ["i:34056"] = { mb = 48000, mkt = 52000, mv = 50000, na = 45, ts = now - 600 },
+            ["i:34052"] = { mb = 42000, mkt = 46000, mv = 44000, na = 50, ts = now - 600 },
+            ["i:34053"] = { mb = 14000, mkt = 15000, mv = 14500, na = 30, ts = now - 600 },
+            ["i:34057"] = { mb = 250000, mkt = 270000, mv = 260000, na = 40, ts = now - 600 },
+            ["i:46377"] = { mb = 240000, mkt = 260000, mv = 250000, na = 35, ts = now - 600 },
+            ["i:36901"] = { mb = 11000, mkt = 12000, mv = 11500, na = 90, ts = now - 600 },
+            ["i:36905"] = { mb = 18000, mkt = 19000, mv = 18500, na = 80, ts = now - 600 },
+            ["i:36906"] = { mb = 19000, mkt = 20000, mv = 19500, na = 70, ts = now - 600 },
+            ["i:36908"] = { mb = 110000, mkt = 120000, mv = 115000, na = 45, ts = now - 600 },
+        }
+    end
+    ProfessionForgeDB.characters.Realm.AlchAlt = {
+        faction = "Horde", localAccount = true, seen = now,
+        items = {}, mail = {}, professions = { [171] = { 450, 450 } },
+        specs = { [28672] = true }, cooldowns = {}, known = { [66659] = true, [53901] = true },
+    }
+    ProfessionForgeDB.characters.Realm.TailorAlt = {
+        faction = "Horde", localAccount = true, seen = now,
+        items = {}, mail = {}, professions = { [197] = { 450, 450 }, [333] = { 450, 450 } },
+        specs = { [26798] = true }, cooldowns = {}, known = { [56005] = true },
+    }
+    local selfRec = ProfessionForgeDB.characters.Realm[UnitName("player")]
+    if selfRec then selfRec.professions[755] = { 450, 450 } end
+    PF.Game.Prices.ForgetScan()
+    PF.Game.PriceHistory.Record(true)
+    PF.Game.Market.Invalidate()
+end
+scenes.market_cd = function() setupMarket(); PF.UI.OpenMarket("cd") end
+scenes.market_shuffle = function() setupMarket(); PF.UI.OpenMarket("shuffle") end
+scenes.market_craft = function() setupMarket(); PF.UI.OpenMarket("craft") end
 function Scene(name)
     scenes[name]()
     return Client.Draw()

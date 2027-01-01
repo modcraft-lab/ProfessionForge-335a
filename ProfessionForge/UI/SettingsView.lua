@@ -33,6 +33,7 @@ local RIGHT_SWITCHES = {
     { "autoBuy", "Buy from merchants without a click" },
     { "vendorHints", "Mark unlearned recipes at vendors and trainers" },
     { "mapPins", "Show unlearned recipe pins on the world map" },
+    { "marketTab", "Show Market & Profit tab" },
 }
 local NUMBERS = { { "level", "Character level" }, { "skill", "Skill" }, { "none", "Nothing" } }
 local LANGUAGES = { { "auto", "As in the game" }, { "enUS", "English" }, { "ruRU", "Russian" } }

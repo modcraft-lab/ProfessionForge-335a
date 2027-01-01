@@ -43,6 +43,11 @@ local function armNext(soonest)
     end)
 end
 
+local function syncStorage()
+    local Storage = PF.Game.Storage
+    if Storage and Storage.SaveOwnCooldowns then Storage.SaveOwnCooldowns(store()) end
+end
+
 checkAndArm = function()
     local db = store()
     if not db then return end
@@ -71,7 +76,10 @@ checkAndArm = function()
         end)
         if Core.Option("cooldownAlert") then Core.Emit("COOLDOWNS_READY", readyList) end
     end
-    if changed then Core.Emit("COOLDOWNS_CHANGED") end
+    if changed then
+        syncStorage()
+        Core.Emit("COOLDOWNS_CHANGED")
+    end
 end
 
 local function record(recipe, line, remaining, group)
@@ -127,7 +135,10 @@ local function scanOpen()
         end
     end
     checkAndArm()
-    if changed then Core.Emit("COOLDOWNS_CHANGED") end
+    if changed then
+        syncStorage()
+        Core.Emit("COOLDOWNS_CHANGED")
+    end
 end
 
 -- Returns { { key, recipe, line, group, readyAt, remaining, ready }, ... } for one profession (or all when line is nil).
@@ -187,11 +198,13 @@ Core.OnEvent("UNIT_SPELLCAST_SUCCEEDED", function(unit, spellName)
     local cd = Recipes.Cooldown(id)
     if cd and cd >= 3600 then
         if record(id, Recipes.Profession(id), cd, Recipes.CooldownGroup(id)) then
+            syncStorage()
             checkAndArm()
             Core.Emit("COOLDOWNS_CHANGED")
         end
     end
 end)
+Core.On("READY", syncStorage)
 Core.OnEvent("PLAYER_ENTERING_WORLD", function() Core.Debounce("cdLogin", 3, checkAndArm) end)
 Core.OnEvent("ZONE_CHANGED_NEW_AREA", checkAndArm)
 Core.OnEvent("PLAYER_REGEN_ENABLED", checkAndArm)

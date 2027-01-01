@@ -219,6 +219,68 @@ function Storage.LearnAccounts(sender, chars)
     return news
 end
 
+local MAX_FUTURE = 600 -- reject timestamps more than 10 min in the future (broken peer clock)
+
+-- All same-realm, same-faction characters for Market / Profit / Shuffle engines (own -> local alts -> synced accounts).
+function Storage.MarketCharacters()
+    local out = {}
+    if not own then return out end
+    local playerName = UnitName("player")
+    for name, record in pairs(reachable()) do
+        local isOwn = record == own
+        local known = record.known
+        if isOwn and Core.char and Core.char.trades then
+            known = {}
+            for _, trade in pairs(Core.char.trades) do
+                for rid in pairs(trade.known or {}) do known[rid] = true end
+            end
+        end
+        table.insert(out, {
+            name = name, own = isOwn or name == playerName, remote = isRemote(name, record),
+            professions = record.professions or {}, specs = record.specs or {},
+            cooldowns = record.cooldowns or {}, known = known,
+        })
+    end
+    table.sort(out, function(a, b)
+        if a.own ~= b.own then return a.own end
+        if a.remote ~= b.remote then return not a.remote end
+        return a.name < b.name
+    end)
+    return out
+end
+
+-- Saves the current character's tracked long cooldowns into Storage so alts and Market tab can see them.
+function Storage.SaveOwnCooldowns(cdTable)
+    if not own then return end
+    own.cooldowns = own.cooldowns or {}
+    local fresh, changed = {}, false
+    for key, e in pairs(cdTable or {}) do
+        if type(e) == "table" and e.recipe and e.line then
+            fresh[key] = { recipe = e.recipe, line = e.line, group = e.group, readyAt = e.readyAt or 0, duration = e.duration or 0 }
+            local p = own.cooldowns[key]
+            if not p or p.recipe ~= e.recipe or p.readyAt ~= (e.readyAt or 0) then changed = true end
+        end
+    end
+    if not changed then
+        for key in pairs(own.cooldowns) do if not fresh[key] then changed = true; break end end
+    end
+    if not changed then return end
+    own.cooldowns, own.metaSeen = fresh, time()
+    Core.Emit("STORAGE_CHANGED")
+end
+
+-- Merges specs and cooldowns of a synced other-account character from Sync packet "K".
+function Storage.MergeRemoteMeta(name, faction, metaSeen, specs, cooldowns)
+    if not own or not name or name == "" or name == UnitName("player") or faction ~= own.faction then return false end
+    local cur = Core.account.characters[GetRealmName()][name]
+    if not cur or cur.localAccount or metaSeen > time() + MAX_FUTURE or metaSeen <= (cur.metaSeen or 0) then return false end
+    cur.specs = type(specs) == "table" and specs or {}
+    cur.cooldowns = type(cooldowns) == "table" and cooldowns or {}
+    cur.metaSeen = metaSeen
+    Core.Emit("STORAGE_CHANGED")
+    return true
+end
+
 -- All same-realm, same-faction character records (used by Game/Sync for digest and mesh relay).
 function Storage.RealmCharacters()
     return reachable()
@@ -254,8 +316,6 @@ function Storage.Accounts(peers, isOnline)
     end)
     return out
 end
-
-local MAX_FUTURE = 600 -- reject timestamps more than 10 min in the future (broken peer clock)
 
 -- Merges a remote character snapshot received via Game/Sync. Never overwrites the active character or own-account alts.
 function Storage.MergeRemote(name, remote)
@@ -388,6 +448,37 @@ local function rememberProfessions()
     end
 end
 
+-- Records learned profession specializations (16 specs from PF.Data.specs) for Market proc & CD calculations.
+local function rememberSpecs()
+    if not own or not PF.Data.specs then return end
+    own.specs = own.specs or {}
+    local fresh, changed = {}, false
+    for _, list in pairs(PF.Data.specs) do
+        for _, sp in ipairs(list) do
+            if IsSpellKnown(sp.id) then
+                fresh[sp.id] = true
+                if not own.specs[sp.id] then changed = true end
+            end
+        end
+    end
+    if not changed then
+        for id in pairs(own.specs) do if not fresh[id] then changed = true; break end end
+    end
+    if not changed then return end
+    own.specs, own.metaSeen = fresh, time()
+    Core.Emit("STORAGE_CHANGED")
+end
+
+-- Mirrors this character's locally known crafting recipes into Storage (same account only; never sent over Sync chat).
+local function rememberKnown()
+    if not own or not Core.char or not Core.char.trades then return end
+    local fresh, count = {}, 0
+    for _, trade in pairs(Core.char.trades) do
+        for rid in pairs(trade.known or {}) do fresh[rid], count = true, count + 1 end
+    end
+    if count > 0 then own.known = fresh end
+end
+
 -- Full scan checks all reagents and recipe items (used once at login/bank or when bag slots are unavailable).
 -- Incremental scan only checks reagents currently in bags plus previously recorded items (~50-100 items, ~15x faster).
 local function rememberItems(full)
@@ -438,10 +529,7 @@ end
 
 local function scheduleSave(full)
     if full then dirtyFull = true end
-    if InCombatLockdown() then
-        dirty = true
-        return
-    end
+    if InCombatLockdown() then dirty = true; return end
     Core.Debounce("storage", 0.3, function()
         if InCombatLockdown() then dirty = true; return end
         rememberItems(dirtyFull)
@@ -470,37 +558,26 @@ Core.On("READY", function()
     realms[realm] = realms[realm] or {}
     realms[realm][name] = realms[realm][name] or { items = {}, mail = {}, professions = {} }
     own = realms[realm][name]
-    own.localAccount, own.remote = true, nil
-    own.professions = own.professions or {}
-    own.faction = UnitFactionGroup("player")
-    -- Self-healing Poka-yoke: if this character was ever accidentally listed in syncPeers of its own account, remove it.
+    own.localAccount, own.remote, own.professions, own.faction = true, nil, own.professions or {}, UnitFactionGroup("player")
     local peers = Core.account.syncPeers and Core.account.syncPeers[realm]
     if peers and peers[fold(name)] then peers[fold(name)] = nil end
-    rememberProfessions()
+    rememberProfessions(); rememberSpecs(); rememberKnown()
 end)
 Core.On("OPTION_CHANGED", function() localCache, remoteCache = nil, nil end)
 Core.On("SYNC_CHANGED", function() localCache, remoteCache = nil, nil end)
 Core.On("BAGS_CHANGED", function() scheduleSave(false) end)
-Core.On("TRADE_OPENED", rememberProfessions)
-Core.On("TRADE_CHANGED", rememberProfessions)
+Core.On("TRADE_OPENED", function() rememberProfessions(); rememberKnown() end)
+Core.On("TRADE_CHANGED", function() rememberProfessions(); rememberKnown() end)
 Core.OnEvent("SKILL_LINES_CHANGED", rememberProfessions)
+Core.OnEvent("SPELLS_CHANGED", function() Core.Debounce("storageSpecs", 0.5, rememberSpecs) end)
 Core.OnEvent("BANKFRAME_OPENED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYERBANKSLOTS_CHANGED", function() scheduleSave(true) end)
 Core.OnEvent("PLAYER_REGEN_ENABLED", function() if dirty then rememberItems(dirtyFull) end end)
--- Never scan items during PLAYER_LOGOUT: WoW 3.3.5a tears down bags/bank before firing it,
--- so GetItemCount returns 0 for every item and would overwrite own.items with an empty table.
-Core.OnEvent("PLAYER_LOGOUT", function()
-    if own then rememberProfessions() end
-end)
+Core.OnEvent("PLAYER_LOGOUT", function() if own then rememberProfessions() end end)
 Core.OnEvent("PLAYER_ENTERING_WORLD", function()
-    if own then
-        own.faction = UnitFactionGroup("player")
-        rememberProfessions()
-        scheduleSave(true)
-    end
+    if own then own.faction = UnitFactionGroup("player"); rememberProfessions(); rememberSpecs(); scheduleSave(true) end
 end)
 
--- Outside an open mailbox the client reports no letters.
 local mailbox = false
 Core.OnEvent("MAIL_SHOW", function() mailbox = true end)
 Core.OnEvent("MAIL_CLOSED", function() mailbox = false end)

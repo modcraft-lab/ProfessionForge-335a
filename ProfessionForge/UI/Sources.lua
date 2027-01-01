@@ -424,5 +424,17 @@ function UI.ShowSourcesTooltip(owner, recipe)
     if amounts.total == 0 then
         GameTooltip:AddLine(L[amounts.reserved and "Reagents are reserved for crafting" or "Not enough reagents"], unpack(C.short))
     end
+    if product and PF.Game.Prices and PF.Game.Prices.DisenchantValue then
+        local deNet, _, deGuessed, deBreak, deSkill = PF.Game.Prices.DisenchantValue(product)
+        if deNet and deNet > 0 then
+            local mats = {}
+            for i = 1, math.min(#(deBreak or {}), 2) do table.insert(mats, UI.ItemName(deBreak[i].item)) end
+            local mark = deGuessed and "~" or ""
+            local left = L["Disenchant (%d)"]:format(deSkill or 1)
+                .. (#mats > 0 and (": " .. table.concat(mats, ", ")) or "")
+            local r, g, b = unpack(deGuessed and C.muted or C.bank)
+            GameTooltip:AddDoubleLine(left, mark .. UI.ShortMoney(deNet), r, g, b, r, g, b)
+        end
+    end
     GameTooltip:Show()
 end

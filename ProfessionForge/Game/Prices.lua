@@ -1,5 +1,5 @@
 local _, PF = ...
-local Recipes, Gather = PF.Engine.Recipes, PF.Engine.Gather
+local Recipes, Gather, Disenchant, EngineMarket = PF.Engine.Recipes, PF.Engine.Gather, PF.Engine.Disenchant, PF.Engine.Market
 PF.Game.Prices = {}
 local Prices = PF.Game.Prices
 
@@ -23,7 +23,7 @@ local function syncBucket()
 end
 
 local function hasLocalPriceAddon()
-    return _G["TSM_API"] ~= nil or _G["TSMAPI"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
+    return _G["TSM_API"] ~= nil or _G["TSMAPI"] ~= nil or _G["TSM_AuctionDB_GetRealmData"] ~= nil or _G["Atr_GetAuctionBuyout"] ~= nil
 end
 
 local function tsm4Price(item, source)
@@ -53,7 +53,12 @@ local function tsm4Data()
 end
 
 -- After a scan or received prices the newest scan is looked up again.
-function Prices.ForgetScan() scanCacheAt, scanData = 0, nil end
+local deCache = {}
+function Prices.ForgetScan()
+    scanCacheAt, scanData = 0, nil
+    wipe(deCache)
+end
+PF.Core.On("PRICES_CHANGED", function() wipe(deCache) end)
 
 local function localScanTime()
     local _, ts4 = tsm4Data()
@@ -160,7 +165,7 @@ function Prices.ScanAge()
         local label = bucket.from and ("Sync (" .. bucket.from .. ")") or "Sync"
         return math.max(0, time() - bucket.scanTime), label
     end
-    if _G["TSM_API"] or _G["TSMAPI"] then
+    if _G["TSM_API"] or _G["TSMAPI"] or _G["TSM_AuctionDB_GetRealmData"] then
         if localTs then return math.max(0, time() - localTs), "TSM" end
         return nil, "TSM"
     end
@@ -405,6 +410,131 @@ function Prices.Craft(id)
     local product = not Recipes.IsEnchant(id) and Recipes.Product(id)
     local cost, guessed = Prices.Reagents(id)
     return cost - (product and Prices.MerchantPays(product) * made(id) or 0), guessed
+end
+
+-- Structured auction market snapshot for one item: { mb, mkt, mv, na, ts, source } or nil.
+function Prices.MarketInfo(item)
+    if not item or not PF.Core.Option("auctionPrices") then return nil end
+    local bucket = syncBucket()
+    local entry = bucket and bucket.items[item]
+    local syncTs = entry and (type(entry) == "table" and entry[3] or bucket.scanTime) or 0
+    local data = tsm4Data()
+    local rec = data and data["i:" .. item]
+    local localTs = type(rec) == "table" and (rec.ts or 0) or (localScanTime() or 0)
+
+    -- Prefer whichever scan of this item is newer: synced cross-account or local TSM/Auctionator.
+    if syncTs > 0 and syncTs > localTs and entry then
+        local mkt = type(entry) == "table" and entry[1] or entry
+        local mb = type(entry) == "table" and entry[2] or mkt
+        if (mb and mb > 0) or (mkt and mkt > 0) then
+            return { mb = mb, mkt = mkt, mv = mkt, na = nil, ts = syncTs, source = "sync" }
+        end
+    end
+    if type(rec) == "table" and ((rec.mb and rec.mb > 0) or (rec.mkt and rec.mkt > 0) or (rec.mv and rec.mv > 0)) then
+        local mkt = (rec.mkt and rec.mkt > 0) and rec.mkt or tsm4Price(item, "DBMarket") or rec.mv
+        return {
+            mb = (rec.mb and rec.mb > 0) and rec.mb or nil,
+            mkt = (mkt and mkt > 0) and mkt or nil,
+            mv = (rec.mv and rec.mv > 0) and rec.mv or nil,
+            na = rec.na,
+            ts = rec.ts or localTs,
+            source = "tsm4",
+        }
+    end
+    if _G["TSM_API"] then
+        local mb = tsm4Price(item, "DBMinBuyout")
+        local mkt = tsm4Price(item, "DBMarket") or tsm4Price(item, "DBHistorical")
+        if mb or mkt then
+            return { mb = mb, mkt = mkt, mv = mkt, na = nil, ts = localTs, source = "tsm4" }
+        end
+    end
+    local tsm = _G["TSMAPI"]
+    if tsm and tsm.GetItemValue then
+        local id = "item:" .. item
+        local mb = read(tsm.GetItemValue, tsm, id, "DBMinBuyout")
+        local mkt = read(tsm.GetItemValue, tsm, id, "DBMarket") or read(tsm.GetItemValue, tsm, id, "DBHistorical")
+        if mb or mkt then
+            return { mb = mb, mkt = mkt, mv = mkt, na = nil, ts = localTs, source = "tsm2" }
+        end
+    end
+    local auctionator = _G["Atr_GetAuctionBuyout"]
+    local _, link = GetItemInfo(item)
+    if auctionator and link then
+        local mb = read(auctionator, link)
+        if mb then return { mb = mb, mkt = nil, mv = mb, na = nil, ts = localTs, source = "auctionator" } end
+    end
+    if entry then
+        local mkt = type(entry) == "table" and entry[1] or entry
+        local mb = type(entry) == "table" and entry[2] or mkt
+        if (mb and mb > 0) or (mkt and mkt > 0) then
+            return { mb = mb, mkt = mkt, mv = mkt, na = nil, ts = syncTs, source = "sync" }
+        end
+    end
+    return nil
+end
+
+-- Optional personal sales data from TradeSkillMaster_Accounting (30-day window), wrapped in pcall.
+-- Returns { sold30d, avgSell } or nil when TSM_Accounting is absent or has no records for `item`.
+function Prices.SalesInfo(item)
+    if not item or not PF.Core.Option("auctionPrices") then return nil end
+    local minTime = time() - 30 * 86400
+    local tsm4 = _G["TSMAddon"]
+    local tx = type(tsm4) == "table" and tsm4.Accounting and tsm4.Accounting.Transactions
+    if type(tx) == "table" and type(tx.GetSaleStats) == "function" then
+        local ok, qty, avg = pcall(tx.GetSaleStats, "i:" .. item, minTime)
+        if ok and type(qty) == "number" and qty > 0 then
+            return { sold30d = qty, avgSell = type(avg) == "number" and avg > 0 and math.floor(avg + 0.5) or nil }
+        end
+    end
+    if _G["TSM_API"] then
+        local avg = tsm4Price(item, "avgSell")
+        local qty = tsm4Price(item, "numSold")
+        if (qty and qty > 0) or (avg and avg > 0) then
+            return { sold30d = qty or 0, avgSell = avg and math.floor(avg + 0.5) or nil }
+        end
+    end
+    local tsm = _G["TSMAPI"]
+    if tsm and tsm.GetItemValue then
+        local id = "item:" .. item
+        local avg = read(tsm.GetItemValue, tsm, id, "AvgSell")
+        local qty = read(tsm.GetItemValue, tsm, id, "NumSold")
+        if (qty and qty > 0) or (avg and avg > 0) then
+            return { sold30d = qty or 0, avgSell = avg }
+        end
+    end
+    return nil
+end
+
+-- Expected net disenchant value (after 5% AH cut) of `item`, cached until PRICES_CHANGED.
+-- Returns netCopper, grossCopper, guessed, breakdown, reqSkill (or nil when not disenchantable).
+function Prices.DisenchantValue(item)
+    if not item or not Disenchant.Can(item) then return nil end
+    local cached = deCache[item]
+    if cached == false then return nil end
+    if cached then return cached.net, cached.gross, cached.guessed, cached.breakdown, cached.reqSkill end
+    local now = time()
+    local net, gross, guessed, breakdown, reqSkill = Disenchant.ExpectedValue(item, function(matId)
+        local info = Prices.MarketInfo(matId)
+        local sale = EngineMarket.SellPrice(matId, info, EngineMarket.Tier(matId), now)
+        if sale and sale.gross > 0 then return sale.gross, false end
+        local p, kind = Prices.Item(matId)
+        return p or 0, kind == "guess"
+    end, AH_CUT)
+    if not net then
+        deCache[item] = false
+        return nil
+    end
+    deCache[item] = { net = net, gross = gross, guessed = guessed, breakdown = breakdown, reqSkill = reqSkill }
+    return net, gross, guessed, breakdown, reqSkill
+end
+
+-- Levelling recovery value when planUseDE is active: max(vendorSell, real net disenchant value).
+function Prices.LevellingRecovery(item)
+    local vendor = Prices.MerchantPays(item)
+    if not Prices.HasAuctionData() then return vendor end
+    local deNet, _, deGuessed = Prices.DisenchantValue(item)
+    if deNet and not deGuessed and deNet > vendor then return deNet end
+    return vendor
 end
 
 -- Net money one craft earns when its products sell at the auction (after the 5 % auction cut), negative for a loss;

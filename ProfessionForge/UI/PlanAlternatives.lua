@@ -64,7 +64,7 @@ local function addWorth(worth, base)
     end
     addMoney(L["Reagents to buy"], worth.buy)
     addMoney(L["Price of the recipe"], worth.learn)
-    addMoney(L["Products to a merchant"], worth.sale, C.enough)
+    addMoney(PF.Core.Option("planUseDE") and L["Products (vendor / DE)"] or L["Products to a merchant"], worth.sale, C.enough)
     GameTooltip:AddDoubleLine(worth.net >= 0 and L["Still to pay"] or L["Gain"], UI.CompactMoney(math.abs(worth.net)),
         1, 1, 1, unpack(worth.net >= 0 and C.text or C.enough))
     if base and base ~= worth and not worth.guessed and not base.guessed and worth.last == base.last then

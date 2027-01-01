@@ -20,12 +20,16 @@ local MODES = {
     { key = "craft", label = "Craft" },
     { key = "plan", label = "Levelling" },
     { key = "specs", label = "Specializations" },
+    { key = "market", label = "Market" },
 }
 local window, drag, lastCraftLine
+
+local function showMarketTab() return Core.Option("marketTab") ~= false end
 
 local function currentMode()
     local tab = Core.char and Core.char.tab
     if tab == "plan" or tab == "specs" then return tab end
+    if tab == "market" and showMarketTab() then return tab end
     return "craft"
 end
 
@@ -62,14 +66,39 @@ local function layout(wide, more, dragging)
     window.splitter:SetPoint("BOTTOMLEFT", CONTENT_X + G.column + more, EDGE)
     if dragging then return end
 
-    -- Three strictly equal workspace tabs anchored directly above column 1, flush with the header rule.
-    local tabW = G.column / #MODES
+    -- Workspace tabs anchored directly above column 1, flush with the header rule.
+    -- 3 tabs split G.column evenly; 4 tabs (with Market enabled) size proportionally so Russian/English labels never clip.
     local tabY = -(CONTENT_TOP - 4 - TAB_H)
-    for i, m in ipairs(MODES) do
+    local visible = {}
+    for _, m in ipairs(MODES) do
         local b = window.modes[m.key]
-        b:SetWidth(tabW)
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", CONTENT_X + (i - 1) * tabW, tabY)
+        local show = m.key ~= "market" or showMarketTab()
+        UI.Toggle(b, show)
+        if show then table.insert(visible, b) end
+    end
+    if #visible == 3 then
+        local tabW = G.column / 3
+        for i, b in ipairs(visible) do
+            b:SetWidth(tabW)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", CONTENT_X + (i - 1) * tabW, tabY)
+        end
+    else
+        -- Fit 4 tabs strictly inside G.column (372 px) so they stay aligned with column 1 and clear of window.skill (450 px).
+        local sum = 0
+        for _, b in ipairs(visible) do
+            b._needW = math.max(54, math.ceil((b.label:GetStringWidth() or 40) + 12))
+            sum = sum + b._needW
+        end
+        local extraPer = math.max(0, (G.column - sum) / #visible)
+        local cx = CONTENT_X
+        for _, b in ipairs(visible) do
+            local w = sum <= G.column and (b._needW + extraPer) or (b._needW * G.column / math.max(1, sum))
+            b:SetWidth(w)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", cx, tabY)
+            cx = cx + w
+        end
     end
 end
 
@@ -98,6 +127,7 @@ local function arrange(settings, dragging)
     UI.Toggle(window.queue, isCraft and Core.char.queueShown)
     UI.Toggle(window.plan, not settings and mode == "plan")
     UI.Toggle(window.specs, not settings and mode == "specs")
+    UI.Toggle(window.market, not settings and mode == "market")
     UI.SyncStopOverlays()
     return wide
 end
@@ -175,6 +205,8 @@ local function refresh()
         window.plan:Refresh()
     elseif currentMode() == "specs" then
         window.specs:Refresh(window.recipes:SpecFilter() or false)
+    elseif currentMode() == "market" then
+        window.market:Refresh()
     end
 end
 
@@ -380,11 +412,12 @@ local function create()
     end, function(line)
         UI.OpenProfession(line)
     end)
+    window.market = UI.MarketPanel(window, openInCraft)
     window.settings = UI.SettingsView(window, function()
         applyLook()
         refresh()
     end)
-    for _, panel in ipairs({ window.plan, window.specs, window.settings }) do
+    for _, panel in ipairs({ window.plan, window.specs, window.market, window.settings }) do
         panel:SetPoint("TOPLEFT", CONTENT_X, -CONTENT_TOP)
         panel:SetPoint("BOTTOMRIGHT", -EDGE, EDGE)
         panel:Hide()
@@ -468,6 +501,7 @@ function UI.OpenProfession(line, recipe, showUnknown)
         if currentMode() == "craft" and window.queue:IsShown() then window.queue:Refresh() end
         if currentMode() == "plan" then window.plan:Refresh() end
         if currentMode() == "specs" then window.specs:Refresh(window.recipes:SpecFilter() or false) end
+        if currentMode() == "market" then window.market:Refresh() end
     end
 end
 
@@ -477,6 +511,17 @@ local function toggle()
     else
         UI.OpenProfession(Core.char.profession or next(TradeSkill.Learned()) or next(PF.Data.professions))
     end
+end
+UI.ToggleWindow = toggle
+UI.RefreshWindow = refresh
+function UI.OpenMarket(subTab)
+    if not showMarketTab() then Core.SetOption("marketTab", true) end
+    if not window then create() end
+    Core.char.tab = "market"
+    window.settings:Hide()
+    window:Show()
+    if subTab and window.market then window.market:SetSubTab(subTab) end
+    refresh()
 end
 
 -- The queue drawer follows the situation in Craft mode.
@@ -529,6 +574,17 @@ end
 for _, message in ipairs({ "STORAGE_CHANGED", "ITEM_CACHED", "SYNC_CHANGED", "COOLDOWNS_CHANGED" }) do
     Core.On(message, refreshSoon)
 end
+local function refreshMarketSoon()
+    if window and window:IsShown() and not window.settings:IsShown() and currentMode() == "market" then
+        Core.Debounce("winMarketRefresh", 0.08, function()
+            if window and window:IsShown() and not window.settings:IsShown() and currentMode() == "market" then
+                window.market:Refresh()
+            end
+        end)
+    end
+end
+Core.On("MARKET_CHANGED", refreshMarketSoon)
+Core.On("HISTORY_CHANGED", refreshMarketSoon)
 Core.On("COOLDOWNS_READY", function(list)
     local names = {}
     for _, entry in ipairs(list) do table.insert(names, cooldownLabel(entry)) end
@@ -536,64 +592,3 @@ Core.On("COOLDOWNS_READY", function(list)
         print("ProfessionForge: " .. L["Cooldown ready: %s"]:format(table.concat(names, ", ")))
     end
 end)
-
-local LANGUAGES = { en = "enUS", ru = "ruRU", auto = "auto" }
-SLASH_PROFESSIONFORGE1 = "/pf"
-SLASH_PROFESSIONFORGE2 = "/professionforge"
-SlashCmdList["PROFESSIONFORGE"] = function(command)
-    local lower = command:lower()
-    local language, forget = LANGUAGES[lower], command:match("^forget%s+(%S+)")
-    local syncCmd, syncArg = command:match("^sync%s+(%S+)%s*(.*)$")
-    if language then
-        Core.profile.language = language
-        Locales.SetLanguage(language)
-        refresh()
-    elseif forget then
-        local done = PF.Game.Storage.Forget(forget)
-        print("ProfessionForge: " .. (done and L["%s is forgotten"] or L["%s is not known"]):format(forget))
-    elseif lower == "sync" or (syncCmd and syncCmd:lower() == "list") then
-        local accounts = PF.Game.Sync.Accounts()
-        if #accounts == 0 then print("ProfessionForge: " .. L["No trusted characters"]) end
-        for _, account in ipairs(accounts) do print("ProfessionForge: " .. UI.AccountText(account)) end
-    elseif syncCmd and syncCmd:lower() == "add" and syncArg ~= "" then
-        local ok, reason = PF.Game.Sync.AddPeer(syncArg)
-        local msg = ok and L["%s added to sync"] or reason == "own" and L["%s is your own alt on this account"] or L["Cannot add %s to sync"]
-        print("ProfessionForge: " .. msg:format(syncArg))
-    elseif syncCmd and syncCmd:lower() == "remove" and syncArg ~= "" then
-        local ok = PF.Game.Sync.RemovePeer(syncArg)
-        print("ProfessionForge: " .. (ok and L["%s removed from sync"] or L["%s is not in sync list"]):format(syncArg))
-    elseif syncCmd and syncCmd:lower() == "now" then
-        local n = PF.Game.Sync.Now(true)
-        print("ProfessionForge: " .. L["Sync requested (%d online)"]:format(n))
-    elseif lower == "cd" or lower == "cooldowns" then
-        Cooldowns.CheckNow()
-        local cds = Cooldowns.List()
-        if #cds == 0 then
-            print("ProfessionForge: " .. L["No tracked craft cooldowns yet."])
-        else
-            local parts = {}
-            for _, entry in ipairs(cds) do
-                local state = entry.ready and L["ready"] or SecondsToTime(entry.remaining)
-                table.insert(parts, cooldownLabel(entry) .. " (" .. state .. ")")
-            end
-            print("ProfessionForge: " .. L["Craft cooldowns: %s"]:format(table.concat(parts, ", ")))
-        end
-    elseif lower == "audit on" then
-        PF.Game.Audit.SetActive(true)
-        print("ProfessionForge: " .. L["Audit logging enabled"])
-    elseif lower == "audit off" then
-        PF.Game.Audit.SetActive(false)
-        print("ProfessionForge: " .. L["Audit logging disabled"])
-    elseif lower == "audit clear" then
-        PF.Game.Audit.Clear()
-        print("ProfessionForge: " .. L["Audit log cleared"])
-    elseif lower == "audit" then
-        PF.Game.Audit.ScanNow()
-        local s = PF.Game.Audit.Summary()
-        print("ProfessionForge: " .. L["Audit: recipes %d (%d diffs), trainers %d (%d with ranks), goods %d (%d diffs); skill-ups %d/%d (+%d)"]:format(
-            s.recipesChecked, s.recipes, s.trainersChecked, s.trainers, s.merchantsChecked, s.merchants,
-            s.gains, s.attempts, s.points))
-    else
-        toggle()
-    end
-end

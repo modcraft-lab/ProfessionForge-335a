@@ -114,12 +114,13 @@ function Plan.For(line)
     local rawMode = Core.Option("planMode") or "cheap"
     local mode = (rawMode == "fish" and line ~= 185) and "cheap" or rawMode
     local useStock = Core.Option("planUseStock") == true
+    local useDE = Core.Option("planUseDE") == true
     local playerClass = select(2, UnitClass("player")) or ""
     local known = 0
     for _ in pairs(state and state.known or {}) do known = known + 1 end
     local key = table.concat({
         line, from, cap, known, Character.Side() or "", playerClass, mode,
-        useStock and 1 or 0, stockStamp(line), recipesHeld(line), toolSignature(),
+        useStock and 1 or 0, useDE and 1 or 0, stockStamp(line), recipesHeld(line), toolSignature(),
         Prices.HasAuctionData() and Prices.BestScanTime() or 0, Plan.stamp or 0,
     }, ":")
     if cache.key ~= key then
@@ -140,7 +141,7 @@ function Plan.For(line)
                 local price, kind = Prices.Item(item, 0, nil, line, true)
                 return price, kind == "guess" and auction
             end,
-            Sell = isFishMode and function() return 0 end or Prices.MerchantPays,
+            Sell = isFishMode and function() return 0 end or (useDE and Prices.LevellingRecovery or Prices.MerchantPays),
             Stock = useStock and Bags.CountWithBank or nil,
             Owned = owned,
             RawFor = rawFor(line),

@@ -4,6 +4,21 @@ Notable changes to **ProfessionForge (3.3.5a)**. Follows [Keep a Changelog](http
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Isolated Market, Profit & Shuffle Engine (Stage 1)** (`tools/lib/disenchant.mjs`, `tools/lib/market.mjs`, `Data/Disenchant.lua`, `Data/Market.lua`, `Data/Specs.lua`, `Engine/Disenchant.lua`, `Engine/Market.lua`, `Engine/Profit.lua`, `Engine/Shuffles.lua`, `Game/PriceHistory.lua`, `Game/Market.lua`, `UI/MarketDetails.lua`, `UI/MarketPanel.lua`, `UI/Slash.lua`):
+  - **AzerothCore Disenchant & Market datasets:** extracted all 56 `disenchant_loot_template` tables covering 1,493 craftable items (`RequiredDisenchantSkill`), 264 Enchanting scrolls mapped to exact `Armor/Weapon Vellum I–III` (`Spell.dbc`), 7 crafted loot containers (`Icy Prism`, `Brilliant Glass`, Darkmoon Tarot, `Box of Bombs`), 227 exact specialization proc rules (`skill_extra_item_template`), and complete forward Prospecting (including `Titanium Powder`), Milling and Shatter tables (`5,956` items, `0` missing Russian names).
+  - **Anti-manipulation & illiquid floor protection:** sales use conservative `min(DBMinBuyout, DBMarket)` after the 5% AH cut (plus a 24h deposit buffer on `Tier B`), warn on thin markets (`na <= 2`), buyout spikes and stale scans, integrate optional `TSM_Accounting` 30-day sales via `pcall`, and value illiquid `Tier C` crafted gear strictly by `max(vendorSell, expectedDE * 0.95)` by default.
+  - **Lazy full-window `Market` tab (`/pf market`, toggleable in `Settings`):** three sub-tabs (`Cooldowns` across all alts/synced accounts with best transmute and `Icy Prism`, `Shuffles` for Prospecting/Cloth/Leather/Smithing DE, Milling, Shatters, bag arbitrage and Dalaran swaps with character assignment and break-even `max buy` prices, and `Craft scanner` with specialization procs, Enchanting scrolls and one-click `To queue`).
+  - **Cross-character specs, local alt recipes, cooldowns & 30-day `PriceHistory`:** `Storage` records learned specializations, cooldowns and same-account known recipes; `Sync` exchanges `specs` and `cooldowns` via backward-compatible packet `K`; `Game/PriceHistory.lua` passively records compact daily snapshots for liquid `Tier A` items to power Stage 2 median & weekly cycle analytics.
+  - **Disenchant recovery (`+ DE`) in Levelling & recipe tooltips** (`Game/Prices.lua`, `Game/Plan.lua`, `UI/PlanPanel.lua`, `UI/PlanAlternatives.lua`, `UI/Sources.lua`): optional `+ DE` toggle on professions with disenchantable gear reduces net levelling cost by expected disenchant value, and recipe hover tooltips display expected disenchant value.
+
+**Eleven new files in `ProfessionForge.toc`: restart `WoW.exe`, `/reload` is not enough.**
+
+---
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

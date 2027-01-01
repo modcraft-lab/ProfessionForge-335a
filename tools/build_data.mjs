@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAcquisition } from './lib/acquire.mjs';
+import { readDisenchant } from './lib/disenchant.mjs';
 import { readGathering } from './lib/gather.mjs';
+import { readMarket } from './lib/market.mjs';
 import { readSpecs } from './lib/specs.mjs';
 import { readRecipes } from './lib/recipes.mjs';
 import { groupOf } from './lib/groups.mjs';
@@ -19,6 +21,10 @@ for (const id of acquisition.toolItems) ids.add(id);
 const specs = readSpecs(recipes, acquisition);
 const gathering = readGathering(ids, gatherIcons, acquisition.gatherRanks, acquisition.ranks[186], new Set(acquisition.goods.keys()), recipes);
 for (const id of gathering.extraItems) ids.add(id);
+const disenchant = readDisenchant(ids);
+for (const id of disenchant.extraItems) ids.add(id);
+const market = readMarket(recipes);
+for (const id of market.extraItems) ids.add(id);
 const allItems = readTable('item_template', ['entry', 'name', 'displayid', 'Quality', 'class', 'subclass', 'InventoryType', 'ItemLevel', 'RequiredLevel', 'SellPrice', 'bonding']).sort((a, b) => a.entry - b.entry);
 const items = allItems.filter((r) => ids.has(r.entry));
 // Items that only need a name: recipe items, what they are found in, what they cost, and specialization quest turn-ins.
@@ -164,6 +170,53 @@ ${rows(specs.byLine)}
 --   needsItem, forbidsItem, needsSpell, forbidsSpell, givers, items = { { item, count }, ... } }
 PF.Data.specQuests = {
 ${rows(specs.quests)}
+}
+
+-- Per-recipe extra item proc rules from AzerothCore skill_extra_item_template.
+-- [spell] = { specSpellId, additionalCreateChance (0..100), additionalMaxNum }
+PF.Data.specProcs = {
+${rows(specs.procs)}
+}
+`);
+
+write('Data/Disenchant.lua', `${head}
+-- Disenchant loot tables from AzerothCore disenchant_loot_template.
+-- [disenchantId] = { { itemId, probability (0..1), minCount, maxCount }, ... }
+PF.Data.disenchantLoot = {
+${rows(disenchant.loot)}
+}
+
+-- Crafted & tracked items that can be disenchanted (item_template.DisenchantID + RequiredDisenchantSkill).
+-- [itemId] = { disenchantId, reqEnchantingSkill }
+PF.Data.disenchantItem = {
+${rows(disenchant.items)}
+}
+`);
+
+write('Data/Market.lua', `${head}
+-- Enchanting recipes mapped to their tradeable scroll item and required vellum (Spell.dbc + item_template).
+-- [recipeSpellId] = { scrollItemId, vellumItemId }
+PF.Data.scrolls = {
+${rows(market.scrolls)}
+}
+
+-- Crafted container items and their expected loot yield (item_loot_template + reference_loot_template).
+-- [containerItemId] = { { itemId, expectedCount }, ... }
+PF.Data.containers = {
+${rows(market.containers)}
+}
+
+-- Complete forward processing tables for Milling (per 5 herbs), Prospecting (per 5 ore) and Shatters (per cast).
+PF.Data.processes = {
+prosp={
+${rows(market.processes.prosp)}
+},
+mill={
+${rows(market.processes.mill)}
+},
+shatter={
+${rows(market.processes.shatter)}
+},
 }
 `);
 

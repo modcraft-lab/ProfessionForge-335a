@@ -72,6 +72,56 @@ local function decodeProfs(text)
     return out
 end
 
+local function encodeSpecs(specs)
+    local parts = {}
+    for id, known in pairs(specs or {}) do
+        if known then table.insert(parts, to36(id)) end
+    end
+    table.sort(parts)
+    return table.concat(parts, ",")
+end
+
+local function decodeSpecs(text)
+    local out = {}
+    for idStr in (text or ""):gmatch("[^,]+") do
+        local id = from36(idStr)
+        if id > 0 then out[id] = true end
+    end
+    return out
+end
+
+local function encodeCooldowns(cds)
+    local parts = {}
+    for key, e in pairs(cds or {}) do
+        if type(e) == "table" and e.recipe and e.line then
+            local k = key == "transmute" and "T" or to36(tonumber(key) or e.recipe)
+            table.insert(parts, table.concat({
+                k, to36(e.recipe), to36(e.line), to36(e.readyAt or 0), to36(e.duration or 0),
+            }, ":"))
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, ",")
+end
+
+local function decodeCooldowns(text)
+    local out = {}
+    for k, r, l, ra, dur in (text or ""):gmatch("([^,:]+):([^,:]+):([^,:]+):([^,:]+):([^,:]+)") do
+        local recipe, line = from36(r), from36(l)
+        if recipe > 0 and line > 0 then
+            local key = k == "T" and "transmute" or from36(k)
+            if key == "transmute" or (type(key) == "number" and key > 0) then
+                out[key] = {
+                    recipe = recipe, line = line,
+                    group = key == "transmute" and "transmute" or recipe,
+                    readyAt = from36(ra), duration = from36(dur),
+                }
+            end
+        end
+    end
+    return out
+end
+
 Codec.To36 = to36
 Codec.From36 = from36
 Codec.FactionCode = factionCode
@@ -81,3 +131,7 @@ Codec.EncodeMap = encodeMap
 Codec.DecodeMap = decodeMap
 Codec.EncodeProfs = encodeProfs
 Codec.DecodeProfs = decodeProfs
+Codec.EncodeSpecs = encodeSpecs
+Codec.DecodeSpecs = decodeSpecs
+Codec.EncodeCooldowns = encodeCooldowns
+Codec.DecodeCooldowns = decodeCooldowns

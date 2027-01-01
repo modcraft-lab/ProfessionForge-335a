@@ -2365,11 +2365,18 @@ test("UI redesign: workspaces, filter popover, unified checklist, collapsible tr
     assert(list2[#list2].ready and list2[#list2].missing == 0)
     wipe(Client.bags)
 
-    -- 3. Unified top header workspace tabs (strictly equal widths) switch cleanly across Craft, Levelling, Specializations and Settings.
+    -- 3. Unified top header workspace tabs: 4 proportional tabs summing to G.column (372 px) when Market is enabled,
+    --    and 3 strictly equal tabs (124 px each) when Market is disabled in Settings.
     local window = ProfessionForgeWindow
     PF.UI.OpenProfession(JEWELCRAFTING)
-    equal(window.modes.craft.width, window.modes.plan.width, "Craft and Levelling tabs have equal width")
-    equal(window.modes.plan.width, window.modes.specs.width, "Levelling and Specializations tabs have equal width")
+    local sum4 = window.modes.craft.width + window.modes.plan.width + window.modes.specs.width + window.modes.market.width
+    assert(math.abs(sum4 - PF.UI.grid.column) < 1, "4 workspace tabs fit strictly inside G.column (372 px)")
+    assert(window.modes.market:IsShown(), "Market tab is shown by default")
+    PF.Core.SetOption("marketTab", false)
+    equal(window.modes.craft.width, window.modes.plan.width, "3-tab mode: Craft and Levelling tabs have equal width")
+    equal(window.modes.plan.width, window.modes.specs.width, "3-tab mode: Levelling and Specializations tabs have equal width")
+    assert(not window.modes.market:IsShown(), "3-tab mode hides Market tab")
+    PF.Core.SetOption("marketTab", true)
     -- Vertical left profession rail: 15 large 30x30 icons in one symmetrical column, strictly non-overlapping inside rail bounds.
     assert(window.rail and window.favDiv and window.profDiv, "vertical profession rail and both dividers exist")
     local railL, railB, railR, railT = Client.Rect(window.rail)
@@ -5464,6 +5471,320 @@ test("bidirectional reagent conversions, profession splits, exact skill gates an
     startQueue({})
     Storage.Invalidate()
     PF.Game.Plan.Forget()
+end)
+
+test("market stage 1: disenchant tables, container loot and levelling DE toggle", function()
+    local Disenchant, Prices, Plan = PF.Engine.Disenchant, PF.Game.Prices, PF.Game.Plan
+    -- 1. WotLK green armor DE 15 (Frostwoven Cowl 41521): 75% 1-3 Dust, 22% 1-2 Lesser Cosmic, 3% Small Dream Shard
+    local deId, reqSkill = Disenchant.Can(41521)
+    assert(deId == 15 and reqSkill == 325, "Frostwoven Cowl maps to WotLK DE 15 (skill 325)")
+    local mats = { [34054] = 20000, [34056] = 50000, [34053] = 15000 } -- 2g Dust, 5g Lesser Cosmic, 1.5g Small Dream Shard
+    local net, gross, guessed, breakdown = Disenchant.ExpectedValue(41521, function(id) return mats[id] or 0, mats[id] == nil end, 0.95)
+    -- Expected gross = 0.75*2*20000 + 0.22*1.5*50000 + 0.03*1*15000 = 30000 + 16500 + 450 = 46950; net = floor(46950*0.95+0.5) = 44603
+    equal(gross, 46950, "exact DE 15 expected gross")
+    equal(net, 44603, "exact DE 15 expected net (95%)")
+    equal(guessed, false, "DE 15 has zero guessed mats")
+    equal(#breakdown, 3, "DE 15 returns 3 loot entries")
+
+    -- 2. Icy Prism container loot (44943): 6 rare gems (2.5 total) + 0.1 Dragon's Eye + 6 epic gems (0.07 total).
+    local cont = Disenchant.ContainerLoot(44943)
+    assert(cont and #cont == 13, "Icy Prism has 13 expected gem drops in Data/Market.lua")
+    local cNet, cGross, cGuess = Disenchant.ContainerValue(44943, function(id)
+        if id == 42225 then return 1000000, false end -- 100g Dragon's Eye
+        return 200000, false -- 20g per gem
+    end, 0.95)
+    -- Expected gross ~= 2.5*200000 + 0.1*1000000 + 0.07*200000 = 614000
+    assert(cGross >= 610000 and cGross <= 618000 and cNet == math.floor(cGross * 0.95 + 0.5) and not cGuess, "Icy Prism container value matches AzerothCore loot")
+
+    -- 3. Levelling DE toggle (+ DE): recovery rises from vendorSell to expected DE net when enabled.
+    local now = time()
+    _G.TSM_AuctionDB_GetRealmData = function()
+        return {
+            ["i:34054"] = { mb = 30000, mkt = 30000, mv = 30000, na = 50, ts = now },
+            ["i:34056"] = { mb = 80000, mkt = 80000, mv = 80000, na = 20, ts = now },
+            ["i:34053"] = { mb = 20000, mkt = 20000, mv = 20000, na = 15, ts = now },
+            ["i:34055"] = { mb = 240000, mkt = 240000, mv = 240000, na = 25, ts = now },
+            ["i:34052"] = { mb = 60000, mkt = 60000, mv = 60000, na = 25, ts = now },
+            ["i:34057"] = { mb = 300000, mkt = 300000, mv = 300000, na = 20, ts = now },
+            ["i:33470"] = { mb = 8000, mkt = 8000, mv = 8000, na = 200, ts = now },
+        }
+    end
+    Prices.ForgetScan()
+    local vendorSell = Prices.MerchantPays(43248)
+    local rec = Prices.LevellingRecovery(43248)
+    assert(rec > vendorSell, "LevellingRecovery returns DE value above vendor sell")
+
+    PF.Core.SetOption("planUseDE", false)
+    ProfessionForgeCharDB.trades[197] = { rank = 350, max = 450, known = {} }
+    Plan.Forget()
+    local totalNoDe = PF.Engine.Levelling.Total(Plan.For(197))
+    PF.Core.SetOption("planUseDE", true)
+    Plan.Forget()
+    local totalWithDe = PF.Engine.Levelling.Total(Plan.For(197))
+    assert(totalWithDe < totalNoDe, "planUseDE reduces net Tailoring 350-450 levelling cost")
+
+    -- Recipe tooltip shows expected Disenchant value line for disenchantable crafted items.
+    PF.UI.ShowSourcesTooltip(UIParent, 55907) -- Frostwoven Cowl (41521 -> DE 15, skill 325)
+    local tipText = table.concat(Client.tooltip.lines or {}, "\n")
+    assert(tipText:find(PF.L["Disenchant (%d)"]:format(325), 1, true), "ShowSourcesTooltip prints Disenchant line")
+
+    -- PlanPanel shows "+ DE" on Tailoring (has DE gear) and hides it on Cooking (no DE gear).
+    ProfessionForgeCharDB.tab = "plan"
+    PF.UI.OpenProfession(197)
+    assert(Client.Visible(PF.L["+ DE"]), "+ DE toggle button visible on Tailoring plan")
+    PF.UI.OpenProfession(185)
+    assert(not Client.Visible(PF.L["+ DE"]), "+ DE toggle button hidden on Cooking plan")
+
+    PF.Core.SetOption("planUseDE", false)
+    _G.TSM_AuctionDB_GetRealmData = nil
+    Prices.ForgetScan()
+    Plan.Forget()
+end)
+
+test("market stage 1: liquidity tiers, Tier C floor protection, anti-manipulation, procs, scrolls and TSM_Accounting", function()
+    local Market, Profit, Prices = PF.Engine.Market, PF.Engine.Profit, PF.Game.Prices
+    -- 1. Liquidity tiers.
+    equal(Market.Tier(34054), "A", "Infinite Dust is Tier A")
+    equal(Market.Tier(46377), "A", "Flask of Endless Rage is Tier A")
+    equal(Market.Tier(41611), "A", "Eternal Belt Buckle is Tier A")
+    equal(Market.Tier(44493, 59621), "A", "WotLK Berserking scroll is Tier A")
+    equal(Market.Tier(41600), "B", "Glacial Bag is Tier B")
+    equal(Market.Tier(42336), "C", "Green Bloodstone Band is Tier C")
+    equal(Market.Tier(25843), "C", "Adamantite Rod (enchanting tool blank) is Tier C, never Tier A")
+    equal(Market.Tier(39682), "B", "Overcharged Capacitor (engineering part) is Tier B, not Tier A")
+    equal(Market.Tier(39938), "C", "Uncommon cut green gem is Tier C, hidden from default Craft scanner")
+
+    -- 2. Anti-manipulation & thin market risk.
+    local now = time()
+    local saleSpike = Market.SellPrice(46377, { mb = 500000, mkt = 100000, na = 1, ts = now, source = "tsm4" }, "A", now)
+    equal(saleSpike.gross, 100000, "SellPrice caps inflated minBuyout to DBMarket")
+    equal(saleSpike.net, 95000, "Tier A net deducts 5% AH cut")
+    equal(saleSpike.risk, "high", "na=1 + price_spike produces high risk")
+    local hasSpike, hasThin = false, false
+    for _, f in ipairs(saleSpike.flags) do
+        if f == "price_spike" then hasSpike = true end
+        if f == "thin_market" then hasThin = true end
+    end
+    assert(hasSpike and hasThin, "price_spike and thin_market flags are recorded")
+
+    -- Tier B deducts 24h AH deposit buffer.
+    local dep = Market.Deposit24h(41600)
+    local saleB = Market.SellPrice(41600, { mb = 200000, mkt = 200000, na = 8, ts = now, source = "tsm4" }, "B", now)
+    equal(saleB.net, 190000 - dep, "Tier B net includes 24h deposit buffer")
+
+    -- 3. Iron-clad Tier C floor protection: fake 5000g AH listing on Bloodstone Band (56193 -> 42336) is ignored.
+    local mockPrices = {
+        [42336] = { mb = 50000000, mkt = 50000000, na = 1, ts = now, source = "tsm4" }, -- 5000g bait!
+        [36917] = { mb = 15000, mkt = 15000, na = 50, ts = now, source = "tsm4" }, -- Bloodstone
+        [37701] = { mb = 10000, mkt = 10000, na = 80, ts = now, source = "tsm4" }, -- Crystalline Earth
+        [34054] = { mb = 25000, mkt = 25000, na = 90, ts = now, source = "tsm4" }, -- Infinite Dust
+        [34056] = { mb = 60000, mkt = 60000, na = 40, ts = now, source = "tsm4" }, -- Lesser Cosmic Essence
+        [34053] = { mb = 15000, mkt = 15000, na = 20, ts = now, source = "tsm4" }, -- Small Dream Shard
+        [44493] = { mb = 6000000, mkt = 6500000, na = 10, ts = now, source = "tsm4" }, -- Scroll Berserking
+        [43146] = { mb = 20000, mkt = 20000, na = 20, ts = now, source = "tsm4" }, -- Weapon Vellum III
+        [34057] = { mb = 300000, mkt = 300000, na = 30, ts = now, source = "tsm4" }, -- Abyss Crystal
+        [34055] = { mb = 150000, mkt = 150000, na = 30, ts = now, source = "tsm4" }, -- Greater Cosmic Essence
+        [34052] = { mb = 50000, mkt = 50000, na = 30, ts = now, source = "tsm4" }, -- Dream Shard
+    }
+    local baseCtx = {
+        now = now,
+        priceInfo = function(id) return mockPrices[id] end,
+        goodsPrice = function() return nil end,
+        fallbackPrice = function() return 0 end,
+        activeSpecs = {},
+        knows = function() return true end,
+    }
+    local evSafe = Profit.EvaluateRecipe(56193, baseCtx) -- Bloodstone Band (Tier C)
+    assert(evSafe and evSafe.bestExit == "disenchant" and evSafe.revenue < 100000, "Tier C ignores 5000g AH bait and uses DE floor")
+    baseCtx.includeRisky = true
+    local evRisky = Profit.EvaluateRecipe(56193, baseCtx)
+    assert(evRisky and evRisky.risk == "high" and evRisky.floorValue < 100000, "includeRisky marks Tier C as high risk with floor reference")
+    baseCtx.includeRisky = false
+
+    -- 4. Exact spec proc multipliers (Alchemy & Tailoring).
+    local tMult, tSpec, tAct = Profit.ProcMultiplier(56001, { [26798] = true }) -- Moonshroud + Mooncloth Tailoring
+    equal(tMult, 2, "Moonshroud specialization yields exact 2x")
+    equal(tSpec, 26798); equal(tAct, true)
+    local fMult = Profit.ProcMultiplier(53901, { [28677] = true }) -- Flask of the Frost Wyrm + Elixir Master
+    assert(fMult > 1.204 and fMult < 1.206, "Elixir Master yields ~1.205x on WotLK flasks")
+    local xMult = Profit.ProcMultiplier(66659, { [28672] = true }) -- Transmute: Cardinal Ruby + Transmute Master
+    assert(xMult > 1.189 and xMult < 1.191, "Transmute Master yields ~1.190x on epic gem transmutes")
+    local noMult = Profit.ProcMultiplier(66659, {})
+    equal(noMult, 1, "without matching spec multiplier is 1.0x")
+
+    -- 5. Enchanting Scroll valuation + Vellum cost + break-even maxBuy accuracy.
+    local evScroll = Profit.EvaluateRecipe(59621, baseCtx) -- Enchant Weapon - Berserking
+    assert(evScroll and evScroll.product == 44493 and evScroll.vellum == 43146, "Berserking maps to scroll 44493 + Weapon Vellum III 43146")
+    local hasVellum = false
+    for _, rg in ipairs(evScroll.reagents) do
+        if rg.item == 43146 and rg.isVellum then hasVellum = true end
+        local checkProfit = evScroll.revenue - (evScroll.cost - rg.total + rg.maxBuy * rg.count)
+        assert(checkProfit >= 0 and checkProfit < rg.count, "maxBuy is exact break-even ceiling for reagent " .. rg.item)
+    end
+    assert(hasVellum, "Vellum is included in scroll reagent cost")
+
+    -- 6. Optional TSM_Accounting integration reduces risk for proven sellers.
+    _G.TSMAddon = { Accounting = { Transactions = { GetSaleStats = function(str)
+        if str == "i:46377" then return 18, 235000 end
+        return 0, 0
+    end } } }
+    local sInfo = Prices.SalesInfo(46377)
+    assert(sInfo and sInfo.sold30d == 18 and sInfo.avgSell == 235000, "SalesInfo reads TSM 4 Accounting via pcall")
+    local saleProven = Market.SellPrice(46377, { mb = 230000, mkt = 230000, na = 3, ts = now, source = "tsm4" }, "A", now, sInfo)
+    equal(saleProven.risk, "low", "proven TSM_Accounting sales lower risk from med to low")
+    _G.TSMAddon = nil
+end)
+
+test("market stage 1: shuffles (ore prospecting, cloth/leather/bs DE, shatter, conversions) and alt assignment", function()
+    local Shuffles = PF.Engine.Shuffles
+    local now = time()
+    local px = {
+        -- Cheap raw inputs, healthy DE & gem outputs so every major WotLK shuffle shows clearly.
+        [36912] = { mb = 10000, mkt = 11000, na = 120, ts = now, source = "tsm4" }, -- Saronite Ore 1g
+        [36910] = { mb = 80000, mkt = 85000, na = 40, ts = now, source = "tsm4" }, -- Titanium Ore 8g
+        [46849] = { mb = 120000, mkt = 130000, na = 25, ts = now, source = "tsm4" }, -- Titanium Powder 12g
+        [36917] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Bloodstone 1.5g
+        [36920] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Sun Crystal
+        [36923] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Chalcedony
+        [36926] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Shadow Crystal
+        [36929] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Huge Citrine
+        [36932] = { mb = 15000, mkt = 16000, na = 40, ts = now, source = "tsm4" }, -- Dark Jade
+        [36918] = { mb = 250000, mkt = 260000, na = 20, ts = now, source = "tsm4" }, -- Scarlet Ruby 25g
+        [36921] = { mb = 180000, mkt = 190000, na = 20, ts = now, source = "tsm4" },
+        [36924] = { mb = 160000, mkt = 170000, na = 20, ts = now, source = "tsm4" },
+        [36927] = { mb = 190000, mkt = 200000, na = 20, ts = now, source = "tsm4" },
+        [36930] = { mb = 170000, mkt = 180000, na = 20, ts = now, source = "tsm4" },
+        [36933] = { mb = 150000, mkt = 160000, na = 20, ts = now, source = "tsm4" },
+        [36919] = { mb = 1500000, mkt = 1600000, na = 15, ts = now, source = "tsm4" }, -- Cardinal Ruby 150g
+        [36922] = { mb = 1200000, mkt = 1300000, na = 15, ts = now, source = "tsm4" }, -- King's Amber
+        [36925] = { mb = 1000000, mkt = 1100000, na = 15, ts = now, source = "tsm4" }, -- Majestic Zircon
+        [36928] = { mb = 1300000, mkt = 1400000, na = 15, ts = now, source = "tsm4" }, -- Dreadstone
+        [36931] = { mb = 1400000, mkt = 1500000, na = 15, ts = now, source = "tsm4" }, -- Ametrine
+        [36934] = { mb = 1100000, mkt = 1200000, na = 15, ts = now, source = "tsm4" }, -- Eye of Zul
+        [37701] = { mb = 8000, mkt = 9000, na = 100, ts = now, source = "tsm4" }, -- Crystalline Earth 0.8g
+        [35624] = { mb = 120000, mkt = 120000, na = 40, ts = now, source = "tsm4" }, -- Eternal Earth 12g (arbitrage vs 10*0.8g!)
+        [33470] = { mb = 3000, mkt = 3500, na = 200, ts = now, source = "tsm4" }, -- Frostweave Cloth 30s
+        [33568] = { mb = 8000, mkt = 9000, na = 150, ts = now, source = "tsm4" }, -- Borean Leather 80s
+        [38425] = { mb = 50000, mkt = 55000, na = 60, ts = now, source = "tsm4" }, -- Heavy Borean Leather 5g
+        [44128] = { mb = 750000, mkt = 800000, na = 20, ts = now, source = "tsm4" }, -- Arctic Fur 75g (swap 10 Heavy = 50g -> 75g!)
+        [34054] = { mb = 35000, mkt = 38000, na = 120, ts = now, source = "tsm4" }, -- Infinite Dust 3.5g
+        [34056] = { mb = 90000, mkt = 95000, na = 50, ts = now, source = "tsm4" }, -- Lesser Cosmic Essence 9g
+        [34055] = { mb = 270000, mkt = 280000, na = 45, ts = now, source = "tsm4" }, -- Greater Cosmic Essence 27g
+        [34053] = { mb = 25000, mkt = 27000, na = 25, ts = now, source = "tsm4" }, -- Small Dream Shard 2.5g
+        [34052] = { mb = 80000, mkt = 85000, na = 40, ts = now, source = "tsm4" }, -- Dream Shard 8g
+        [34057] = { mb = 300000, mkt = 320000, na = 35, ts = now, source = "tsm4" }, -- Abyss Crystal 30g (shatter = 6*3.5 + 2*27 = 75g!)
+    }
+    local ctx = {
+        now = now,
+        priceInfo = function(id) return px[id] end,
+        goodsPrice = function(id) local g = PF.Data.goods[id]; return g and (g[1] / g[2]) or nil end,
+    }
+    local chars = {
+        { name = "AlchChar", own = false, remote = false, professions = { [171] = { 450, 450 } }, specs = { [28672] = true } },
+        { name = "TailorEnch", own = true, remote = false, professions = { [197] = { 450, 450 }, [333] = { 450, 450 } }, specs = { [26798] = true } },
+        { name = "JcChar", own = false, remote = false, professions = { [755] = { 450, 450 } }, specs = {} },
+        { name = "LwChar", own = false, remote = false, professions = { [165] = { 450, 450 } }, specs = {} },
+    }
+    local list = Shuffles.Scan(ctx, chars, { category = "all", onlyMyProfs = true, positiveOnly = true })
+    local byId = {}
+    for _, s in ipairs(list) do byId[s.id] = s end
+
+    -- Saronite prospecting shuffle must upgrade green gems via JC craft -> Disenchant when DE beats direct gem sale.
+    local sar = byId["prosp:36912"]
+    assert(sar and sar.profitStack > 0 and sar.maxBuyUnit > px[36912].mb, "Saronite Prospecting shuffle is profitable with valid maxBuyUnit")
+    local usedDe = false
+    for _, o in ipairs(sar.outputs) do if o.viaDe then usedDe = true end end
+    assert(usedDe, "Saronite shuffle automatically routes cheap green gems through JC ring/neck Disenchant")
+
+    -- Titanium prospecting includes Titanium Powder (46849).
+    local tit = byId["prosp:36910"]
+    local hasPowder = false
+    for _, o in ipairs(tit and tit.outputs or {}) do if o.item == 46849 then hasPowder = true end end
+    assert(tit and hasPowder, "Titanium Prospecting shuffle includes Titanium Powder (46849)")
+
+    -- Frostweave Cloth -> Disenchant detects Tailoring + Enchanting on the same character (no mail needed).
+    local clothSh
+    for _, s in ipairs(list) do if s.category == "cloth" and s.inputItem == 33470 then clothSh = s; break end end
+    assert(clothSh and clothSh.profitStack > 0 and clothSh.sameChar and clothSh.sameChar.name == "TailorEnch",
+        "Frostweave DE shuffle flags same-character Tailoring+Enchanting")
+
+    -- Abyssal Shatter, Crystallized->Eternal Earth arbitrage, and Heavy Borean Leather -> Arctic Fur swap all appear.
+    assert(byId["shatter:69412"] and byId["shatter:69412"].profitStack > 0, "Abyssal Shatter shuffle detected")
+    assert(byId["bag:37701:35624"] and byId["bag:37701:35624"].profitStack > 0, "Crystallized -> Eternal Earth arbitrage detected")
+    assert(byId["swap:38425:44128"] and byId["swap:38425:44128"].profitStack > 0, "Heavy Borean Leather -> Arctic Fur Dalaran swap detected")
+end)
+
+test("market stage 1: Storage specs/known/cooldowns, Sync packet K, PriceHistory 30d window and lazy Market UI", function()
+    local Storage, Sync, Codec, History, GameMarket =
+        PF.Game.Storage, PF.Game.Sync, PF.Game.SyncCodec, PF.Game.PriceHistory, PF.Game.Market
+    local now = time()
+    local realm = ProfessionForgeDB.characters[GetRealmName()]
+
+    -- 1. SyncCodec round-trip for specs & cooldowns + Sync packet K handling (never overwrites local alts).
+    local encSp = Codec.EncodeSpecs({ [28672] = true, [26798] = true })
+    local decSp = Codec.DecodeSpecs(encSp)
+    assert(decSp[28672] and decSp[26798], "SyncCodec round-trips specialization IDs")
+    local encCd = Codec.EncodeCooldowns({
+        transmute = { recipe = 66659, line = 171, group = "transmute", readyAt = now + 3600, duration = 72000 },
+        [62242] = { recipe = 62242, line = 755, group = 62242, readyAt = 0, duration = 72000 },
+    })
+    local decCd = Codec.DecodeCooldowns(encCd)
+    assert(decCd.transmute and decCd.transmute.recipe == 66659 and decCd[62242] and decCd[62242].line == 755,
+        "SyncCodec round-trips shared transmute and individual cooldowns")
+
+    realm.RemotePeer = { faction = UnitFactionGroup("player"), items = {}, mail = {}, professions = { [171] = { 450, 450 } }, seen = now, remote = true }
+    assert(Storage.MergeRemoteMeta("RemotePeer", UnitFactionGroup("player"), now, decSp, decCd), "MergeRemoteMeta stores remote specs and cooldowns")
+    assert(realm.RemotePeer.specs[28672] and realm.RemotePeer.cooldowns.transmute.recipe == 66659, "RemotePeer holds synced specs and cooldowns")
+    -- Local alt must never be overwritten by remote meta packet.
+    realm.LocalAlt = { faction = UnitFactionGroup("player"), localAccount = true, items = {}, mail = {}, professions = { [171] = { 450, 450 } }, specs = { [28677] = true }, known = { [66659] = true }, seen = now }
+    assert(not Storage.MergeRemoteMeta("LocalAlt", UnitFactionGroup("player"), now + 10, decSp, decCd), "MergeRemoteMeta refuses to overwrite localAccount alt")
+
+    -- 2. PriceHistory records Tier A daily snapshots, prunes beyond 30 days, and computes 14d median.
+    _G.TSM_AuctionDB_GetRealmData = function()
+        return {
+            ["i:34054"] = { mb = 25000, mkt = 27000, mv = 26000, na = 100, ts = now },
+            ["i:36919"] = { mb = 1800000, mkt = 1900000, mv = 1850000, na = 15, ts = now },
+            ["i:36918"] = { mb = 200000, mkt = 210000, mv = 205000, na = 20, ts = now },
+            ["i:36860"] = { mb = 180000, mkt = 190000, mv = 185000, na = 25, ts = now },
+        }
+    end
+    PF.Game.Prices.ForgetScan()
+    local side = PF.Game.Prices.Side()
+    ProfessionForgeDB.priceHistory[side] = { days = {}, items = { [34054] = {} } }
+    for d = 1, 32 do
+        local dayKey = string.format("2026-10-%02d", d)
+        table.insert(ProfessionForgeDB.priceHistory[side].days, { day = dayKey, dow = (d % 7) + 1, ts = now - (40 - d) * 86400 })
+        ProfessionForgeDB.priceHistory[side].items[34054][dayKey] = { 20000 + d * 1000, 22000 + d * 1000, 50 }
+    end
+    local recN = History.Record(true)
+    assert(recN >= 4, "PriceHistory records tracked Tier A items")
+    equal(History.DaysCount(), 30, "PriceHistory enforces strict 30-day rolling cap")
+    local med, samples = History.Median(34054, 14)
+    assert(samples == 14 and med and med > 40000, "PriceHistory.Median computes 14-day rolling median")
+
+    -- 3. Market UI tab toggle (Settings marketTab) & /pf market sub-tabs + alt known recipes visible.
+    PF.Core.SetOption("marketTab", false)
+    PF.UI.OpenProfession(171)
+    assert(not Client.Visible(PF.L["Market"]), "Market tab hidden when marketTab option is false")
+    slash("market")
+    assert(PF.Core.Option("marketTab") == true and Client.Visible(PF.L["Market"]), "/pf market re-enables and opens Market tab")
+    assert(Client.Visible(PF.L["Shuffles"]) and Client.Visible(PF.L["Craft scanner"]), "Market segmented sub-tabs render cleanly")
+    -- Cooldowns list includes LocalAlt with Cardinal Ruby transmute profit.
+    local cds = GameMarket.Cooldowns({})
+    local foundAlt = false
+    for _, c in ipairs(cds) do
+        if c.charName == "LocalAlt" and c.recipe == 66659 and c.profit and c.profit > 0 then foundAlt = true end
+    end
+    assert(foundAlt, "Market.Cooldowns evaluates same-account alt known transmute recipe")
+
+    -- Clean up test fixtures.
+    realm.RemotePeer, realm.LocalAlt = nil, nil
+    ProfessionForgeDB.priceHistory[side] = nil
+    _G.TSM_AuctionDB_GetRealmData = nil
+    PF.Game.Prices.ForgetScan()
+    GameMarket.Invalidate()
+    Storage.Invalidate()
+    PF.UI.OpenProfession(JEWELCRAFTING)
 end)
 
 function ListTests() return table.concat(order, "\n") end

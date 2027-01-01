@@ -18,6 +18,8 @@ local OPTIONS = {
     mapPins = true,        -- show unlearned recipe pins on the world map
     planMode = "cheap",    -- levelling strategy: "cheap" (by market & availability) or "wowhead" (Wowhead 1-450 guide)
     planUseStock = false,  -- prioritize reagents already in bags and bank before buying
+    planUseDE = false,     -- count expected disenchant value of crafted gear in the levelling plan
+    marketTab = true,      -- show the Market & Profit analysis tab in the main window
     autoQueue = true,      -- the queue panel opens for a queue and closes at merchants, the bank, the mail and so on
     autoBuy = false,       -- spends money without a click
     autoTake = false,      -- takes items from the bank without a click
@@ -119,6 +121,7 @@ function Core.LoadDatabase()
     account.syncId = account.syncId or ("%x%02x"):format(time(), math.random(0, 255))
     account.syncAccounts = account.syncAccounts or {}
     account.syncPrices = account.syncPrices or {}
+    account.priceHistory = account.priceHistory or {}
     account.audit = account.audit or {
         enabled = false,
         recipes = {}, trainers = {}, merchants = {}, skillups = {},

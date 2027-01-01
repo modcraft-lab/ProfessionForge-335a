@@ -4,6 +4,8 @@ local Codec = PF.Game.SyncCodec
 local to36, from36, factionCode, factionFromCode = Codec.To36, Codec.From36, Codec.FactionCode, Codec.FactionFromCode
 local splitUtf8, encodeMap, decodeMap = Codec.SplitUtf8, Codec.EncodeMap, Codec.DecodeMap
 local encodeProfs, decodeProfs = Codec.EncodeProfs, Codec.DecodeProfs
+local encodeSpecs, decodeSpecs = Codec.EncodeSpecs, Codec.DecodeSpecs
+local encodeCds, decodeCds = Codec.EncodeCooldowns, Codec.DecodeCooldowns
 PF.Game.Sync = {}
 local Sync = PF.Game.Sync
 
@@ -196,6 +198,16 @@ local function buildDigest(kind, key)
     return kind .. ";" .. f .. ";" .. to36(PriceSync.Got(key)) .. ";" .. table.concat(chars, ",")
 end
 
+local function sendMeta(target, name, rec)
+    local metaSeen = rec.metaSeen or rec.seen or 0
+    if metaSeen <= 0 or (not next(rec.specs or {}) and not next(rec.cooldowns or {})) then return end
+    local payload = table.concat({
+        "K", name, factionCode(rec.faction), to36(metaSeen),
+        encodeSpecs(rec.specs), encodeCds(rec.cooldowns),
+    }, ";")
+    enqueueWhisper(target, payload, "K:" .. name .. ":" .. metaSeen)
+end
+
 local function sendCharacter(target, name, rec)
     local payload = table.concat({
         "C", name, factionCode(rec.faction),
@@ -203,6 +215,7 @@ local function sendCharacter(target, name, rec)
         encodeMap(rec.items), encodeMap(rec.mail), encodeProfs(rec.professions),
     }, ";")
     enqueueWhisper(target, payload, "C:" .. name .. ":" .. (rec.seen or 0) .. ":" .. (rec.mailSeen or 0))
+    sendMeta(target, name, rec)
 end
 
 -- Prices scanned after `since`. What is still in the queue for this peer is not sent twice.
@@ -282,6 +295,8 @@ local function handleDigest(sender, kind, rest)
         local rSeen, rMail = r and r.seen or 0, r and r.mailSeen or 0
         if (rec.seen or 0) > rSeen or (rec.mailSeen or 0) > rMail then
             sendCharacter(sender, name, rec)
+        elseif (rec.metaSeen or 0) > 0 then
+            sendMeta(sender, name, rec)
         end
     end
     sendPrices(sender, from36(gotStr))
@@ -307,18 +322,21 @@ local function handlePrices(sender, rest)
     end
 end
 
+local function handleMeta(_, rest)
+    local name, fCode, sStr, spStr, cdStr = rest:match("^([^;]+);([^;]*);([^;]*);([^;]*);(.*)$")
+    if name and Storage.MergeRemoteMeta(name, factionFromCode(fCode), from36(sStr), decodeSpecs(spStr), decodeCds(cdStr)) then
+        Core.Emit("SYNC_CHANGED")
+    end
+end
+
 local function processPayload(sender, payload)
     local kind, rest = payload:match("^([^;]+);(.*)$")
-    if kind == "D1" or kind == "D2" then
-        handleDigest(sender, kind, rest)
-    elseif kind == "C" then
-        handleCharacter(sender, rest)
-    elseif kind == "I" then
-        handleItems(sender, rest)
-    elseif kind == "Q" then
-        handlePrices(sender, rest)
-    elseif kind == "H" then
-        if rest == factionCode(UnitFactionGroup("player")) then sendDigestTo(sender, "D1") end
+    if kind == "D1" or kind == "D2" then handleDigest(sender, kind, rest)
+    elseif kind == "C" then handleCharacter(sender, rest)
+    elseif kind == "K" then handleMeta(sender, rest)
+    elseif kind == "I" then handleItems(sender, rest)
+    elseif kind == "Q" then handlePrices(sender, rest)
+    elseif kind == "H" and rest == factionCode(UnitFactionGroup("player")) then sendDigestTo(sender, "D1")
     end
 end
 
@@ -528,9 +546,7 @@ Core.OnEvent("FRIENDLIST_UPDATE", onRosterChanged)
 Core.OnEvent("GUILD_ROSTER_UPDATE", onRosterChanged)
 Core.OnEvent("PARTY_MEMBERS_CHANGED", onRosterChanged)
 Core.OnEvent("RAID_ROSTER_UPDATE", onRosterChanged)
-Core.OnEvent("PLAYER_REGEN_DISABLED", function()
-    combatStartedAt = GetTime()
-end)
+Core.OnEvent("PLAYER_REGEN_DISABLED", function() combatStartedAt = GetTime() end)
 Core.OnEvent("PLAYER_REGEN_ENABLED", function()
     if combatStartedAt then
         local dt = math.max(0, GetTime() - combatStartedAt)
@@ -548,8 +564,7 @@ Core.OnEvent("PLAYER_ENTERING_WORLD", function()
     Core.After(3, function()
         local peers = peerTable()
         if not peers or next(peers) == nil then return end
-        Sync.RequestRoster()
-        Sync.Now(false)
+        Sync.RequestRoster(); Sync.Now(false)
     end)
 end)
 -- Whoever trades with us is online, also without a common guild, group or friend list.
@@ -565,21 +580,12 @@ local atAuction, watchUntil, lastScan = false, 0, nil
 local function watchScan()
     Prices.ForgetScan()
     local scan = Prices.BestScanTime()
-    if lastScan and scan > lastScan then
-        wipe(digestSentAt)
-        Sync.Now(false)
-    end
+    if lastScan and scan > lastScan then wipe(digestSentAt); Sync.Now(false) end
     lastScan = scan
     if atAuction or GetTime() < watchUntil then Core.Debounce("sync_scan", SCAN_INTERVAL, watchScan) end
 end
-Core.OnEvent("AUCTION_HOUSE_SHOW", function()
-    atAuction = true
-    watchScan()
-end)
-Core.OnEvent("AUCTION_HOUSE_CLOSED", function()
-    atAuction, watchUntil = false, GetTime() + SCAN_TAIL
-    Core.After(1, watchScan)
-end)
+Core.OnEvent("AUCTION_HOUSE_SHOW", function() atAuction = true; watchScan() end)
+Core.OnEvent("AUCTION_HOUSE_CLOSED", function() atAuction, watchUntil = false, GetTime() + SCAN_TAIL; Core.After(1, watchScan) end)
 Core.On("OWN_ITEMS_CHANGED", function(items, from)
     local peers = peerTable()
     if not peers or next(peers) == nil then return end
@@ -587,6 +593,4 @@ Core.On("OWN_ITEMS_CHANGED", function(items, from)
     for item, amount in pairs(items) do unsent[item] = amount end
     Core.Debounce("sync_items", math.max(0, lastItemsAt + ITEMS_INTERVAL - GetTime()), sendItems)
 end)
-Core.On("STORAGE_CHANGED", function()
-    Core.Debounce("sync_push", 5, function() Sync.Now(false) end)
-end)
+Core.On("STORAGE_CHANGED", function() Core.Debounce("sync_push", 5, function() Sync.Now(false) end) end)

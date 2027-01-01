@@ -1,9 +1,23 @@
 local _, PF = ...
 local UI, L, Locales, Core = PF.UI, PF.L, PF.Locales, PF.Core
 local C, G = UI.colors, UI.grid
-local Recipes, Levelling, Guides, Gather = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Guides, PF.Engine.Gather
+local Recipes, Levelling, Guides, Gather, Disenchant = PF.Engine.Recipes, PF.Engine.Levelling, PF.Engine.Guides, PF.Engine.Gather, PF.Engine.Disenchant
 local Plan, Prices, Queue, TradeSkill =
     PF.Game.Plan, PF.Game.Prices, PF.Game.Queue, PF.Game.TradeSkill
+
+local profHasDECache = {}
+local function profHasDE(prof)
+    if not prof or prof == UI.FAVOURITES then return false end
+    if profHasDECache[prof] == nil then
+        local found = false
+        for _, id in ipairs(Recipes.List(prof)) do
+            local prod = not Recipes.IsEnchant(id) and Recipes.Product(id)
+            if prod and Disenchant.Can(prod) then found = true; break end
+        end
+        profHasDECache[prof] = found
+    end
+    return profHasDECache[prof]
+end
 
 local ROUTE_DEF, MIN_ROUTE, MIN_MAT = 584, 490, 440 -- Levelling split inside 1132 px content (default 584 + 8 + 540)
 local RANKS = { "Apprentice", "Journeyman", "Expert", "Artisan", "Master", "Grand Master" }
@@ -58,10 +72,14 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
     shopBtn:SetPoint("TOPRIGHT", -8, -6)
     local infoBtn = UI.PlanInfoButton(topBar)
     infoBtn:SetPoint("RIGHT", shopBtn, "LEFT", -G.space, 0)
+    local deBtn = UI.Button(topBar, 74, function()
+        Core.SetOption("planUseDE", not Core.Option("planUseDE"))
+    end)
+    deBtn:SetPoint("RIGHT", infoBtn, "LEFT", -G.space, 0)
     local stockBtn = UI.Button(topBar, 88, function()
         Core.SetOption("planUseStock", not Core.Option("planUseStock"))
     end)
-    stockBtn:SetPoint("RIGHT", infoBtn, "LEFT", -G.space, 0)
+    stockBtn:SetPoint("RIGHT", deBtn, "LEFT", -G.space, 0)
     local urlBtn = UI.Button(topBar, 70, function()
         if line and line ~= UI.FAVOURITES then
             wowheadPopup:ToggleFor(line)
@@ -376,6 +394,8 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         local rawMode = Core.Option("planMode") or "cheap"
         local isFish = rawMode == "fish" and line == 185
         local wowhead = not isFish and rawMode == "wowhead"
+        local showDE = hasPlan and not isFish and profHasDE(line)
+        local useDE = showDE and Core.Option("planUseDE") == true and Prices.HasAuctionData()
         cost:SetText("")
         if line == UI.FAVOURITES then
             summary:SetText(L["Choose a profession to see its plan."])
@@ -393,8 +413,9 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
             local priceTag = isFish and "" or (auction and (UI.Paint(L[", auction prices"], C.muted) .. (stale and UI.Paint(L[" (old scan)"], C.vendor) or ""))
                 or UI.Paint(L[", rough prices"], C.muted))
             local modeTag = isFish and UI.Paint(L[", + Fishing"], C.enough) or wowhead and UI.Paint(L[Guides.IsWowhead(line) and ", Wowhead guide" or ", own route (no Wowhead guide)"], C.title) or ""
+            local deTag = useDE and UI.Paint(L[", + DE"], C.bank) or ""
             local shownTotal = math.abs(total) >= 10000 and UI.CompactMoney(math.abs(total)) or money(math.abs(total))
-            cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(shownTotal) .. modeTag .. priceTag)
+            cost:SetText((total >= 0 and L["reagents ~%s"] or L["profit ~%s"]):format(shownTotal) .. modeTag .. deTag .. priceTag)
             empty:SetText("")
             matEmpty:SetText(#checklist == 0 and L["Everything for the plan is in the bags."] or "")
         end
@@ -423,6 +444,12 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         urlBtn:SetWidth(math.max(62, urlBtn.label:GetStringWidth() + 16))
         urlBtn:SetActive(wowheadPopup:IsShown())
 
+        deBtn.label:SetText(L["+ DE"])
+        deBtn.hint = L["Count expected disenchant value of crafted gear in levelling cost"]
+        deBtn:SetWidth(math.max(66, deBtn.label:GetStringWidth() + 16))
+        deBtn:SetActive(Core.Option("planUseDE") == true)
+        stockBtn:ClearAllPoints()
+        stockBtn:SetPoint("RIGHT", showDE and deBtn or infoBtn, "LEFT", -G.space, 0)
         stockBtn.label:SetText(L["Use stock"])
         stockBtn.hint = L["Use reagents already in bags and bank first"]
         stockBtn:SetWidth(math.max(82, stockBtn.label:GetStringWidth() + 16))
@@ -437,6 +464,7 @@ function UI.PlanPanel(parent, onOpen, onSelectProf)
         UI.Toggle(fishBtn, showFish)
         UI.Toggle(urlBtn, hasGuideUrl)
         UI.Toggle(stockBtn, hasPlan)
+        UI.Toggle(deBtn, showDE)
         UI.Toggle(infoBtn, hasPlan)
         UI.Toggle(shopBtn, hasPlan)
 

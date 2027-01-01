@@ -103,8 +103,10 @@ export function readSpecs(recipes, acquisition) {
     }
   }
 
-  // Extra item procs from AzerothCore skill_extra_item_template.
+  // Extra item procs from AzerothCore skill_extra_item_template (both spec aggregates and exact per-recipe map).
+  const recipeIdSet = new Set(recipes.map((r) => r.id));
   const extraBySpec = new Map();
+  const procs = new Map();
   for (const row of readTable('skill_extra_item_template', ['spellId', 'requiredSpecialization', 'additionalCreateChance', 'additionalMaxNum'])) {
     if (!specIds.has(row.requiredSpecialization)) continue;
     const e = extraBySpec.get(row.requiredSpecialization) ?? { count: 0, chance: row.additionalCreateChance, max: row.additionalMaxNum };
@@ -112,6 +114,9 @@ export function readSpecs(recipes, acquisition) {
     e.chance = Math.max(e.chance, row.additionalCreateChance);
     e.max = Math.max(e.max, row.additionalMaxNum);
     extraBySpec.set(row.requiredSpecialization, e);
+    if (recipeIdSet.has(row.spellId)) {
+      procs.set(row.spellId, [row.requiredSpecialization, row.additionalCreateChance, row.additionalMaxNum]);
+    }
   }
 
   // AzerothCore quest tables + all 12 DungeonJourney quest availability conditions.
@@ -315,5 +320,5 @@ export function readSpecs(recipes, acquisition) {
   client.close();
   ruClient.close();
   places.close();
-  return { byLine, quests: questData, items: extraItems, names };
+  return { byLine, quests: questData, procs, items: extraItems, names };
 }
